@@ -7,6 +7,21 @@ use std::io::Write;
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 
+#[cfg(test)]
+static REV008_WRITE_COUNT: std::sync::atomic::AtomicUsize =
+    std::sync::atomic::AtomicUsize::new(0);
+
+#[cfg(test)]
+fn kill_during_write(file: &mut std::fs::File, bytes: &[u8]) -> std::io::Result<()> {
+    use std::sync::atomic::Ordering;
+    let index = REV008_WRITE_COUNT.fetch_add(1, Ordering::SeqCst) + 1;
+    if std::env::var("REV008_KILL_ON_WRITE_N").ok().as_deref() == Some(index.to_string().as_str()) {
+        file.write_all(&bytes[..bytes.len() / 2])?;
+        unsafe { libc::raise(libc::SIGKILL); }
+    }
+    Ok(())
+}
+
 
 #[cfg(test)]
 std::thread_local! {
@@ -15,9 +30,37 @@ std::thread_local! {
 
     pub(crate) static REV006_FAIL_SYNC_AT: std::cell::Cell<usize> =
         const { std::cell::Cell::new(0) };
+
+    pub(crate) static REV008_FAULT: std::cell::Cell<Option<(FaultPoint, usize, i32)>> =
+        const { std::cell::Cell::new(None) };
+
+    pub(crate) static REV008_SWAP_TEMP_TO: std::cell::RefCell<Option<PathBuf>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+#[cfg(test)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum FaultPoint { Write, FileSync, Rename, DirSync }
+
+#[cfg(test)]
+fn maybe_fault(point: FaultPoint) -> std::io::Result<()> {
+    REV008_FAULT.with(|fault| {
+        if let Some((selected, remaining, errno)) = fault.get() {
+            if selected == point {
+                if remaining == 1 {
+                    fault.set(None);
+                    return Err(std::io::Error::from_raw_os_error(errno));
+                }
+                fault.set(Some((selected, remaining - 1, errno)));
+            }
+        }
+        Ok(())
+    })
 }
 
 pub(crate) fn sync_parent(path: &Path) -> Result<()> {
+    #[cfg(test)]
+    maybe_fault(FaultPoint::DirSync)?;
     #[cfg(test)]
     if REV006_FAIL_DIR_SYNC.with(|flag| flag.replace(false)) {
         return Err(KeyRootError::Io);
@@ -70,16 +113,32 @@ pub fn write_atomic(path: &Path, bytes: &[u8], verify: impl FnOnce(&[u8]) -> boo
             .write(true)
             .create_new(true)
             .mode(0o600)
-            .custom_flags(libc::O_NOFOLLOW)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC)
             .open(&tmp)?;
         owns_tmp = true;
+        #[cfg(test)]
+        maybe_fault(FaultPoint::Write)?;
+        #[cfg(test)]
+        kill_during_write(&mut file, bytes)?;
         file.write_all(bytes)?;
+        #[cfg(test)]
+        maybe_fault(FaultPoint::FileSync)?;
         file.sync_all()?;
         drop(file);
-        let back = fs::read(&tmp)?;
+        #[cfg(test)]
+        REV008_SWAP_TEMP_TO.with(|slot| -> Result<()> {
+            if let Some(target) = slot.borrow_mut().take() {
+                fs::remove_file(&tmp)?;
+                std::os::unix::fs::symlink(target, &tmp)?;
+            }
+            Ok(())
+        })?;
+        let back = crate::keydir::read_private_file(&tmp)?;
         if back != bytes || !verify(&back) {
             return Err(KeyRootError::Corrupt);
         }
+        #[cfg(test)]
+        maybe_fault(FaultPoint::Rename)?;
         fs::rename(&tmp, path)?;
         sync_parent(path)?;
         Ok(())
@@ -104,6 +163,8 @@ fn rename_noreplace(
     source: &Path,
     destination: &Path,
 ) -> std::io::Result<()> {
+    #[cfg(test)]
+    maybe_fault(FaultPoint::Rename)?;
     use std::ffi::CString;
     use std::os::unix::ffi::OsStrExt;
 
@@ -152,8 +213,16 @@ fn create_new_file_inner(
         .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC)
         .open(&tmp)?;
 
-    let prepared = file.write_all(bytes)
-        .and_then(|_| file.sync_all());
+    let prepared = (|| {
+        #[cfg(test)]
+        maybe_fault(FaultPoint::Write)?;
+        #[cfg(test)]
+        kill_during_write(&mut file, bytes)?;
+        file.write_all(bytes)?;
+        #[cfg(test)]
+        maybe_fault(FaultPoint::FileSync)?;
+        file.sync_all()
+    })();
 
     drop(file);
 
@@ -180,7 +249,7 @@ fn create_new_file_inner(
 
 /// Copy `path` to `<name>.<label>-<counter>` next to it, exclusively (an earlier backup is never overwritten). Returns the copy.
 pub fn backup_copy(path: &Path, label: &str) -> Result<PathBuf> {
-    let bytes = fs::read(path)?;
+    let bytes = crate::keydir::read_private_file(path)?;
     let name = path
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
@@ -241,7 +310,7 @@ mod rev006_tests {
         let d = tempfile::tempdir().unwrap();
         let path = d.path().join("sample");
 
-        fs::write(&path, b"original").unwrap();
+        create_new_file(&path, b"original").unwrap();
 
         inject_failure();
 
@@ -311,6 +380,25 @@ mod rev006_tests {
 }
 
 #[cfg(test)]
+mod rev008_temp_link_tests {
+    use super::*;
+
+    #[test]
+    fn temporary_symlink_must_not_be_read_or_published() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("active");
+        let outside = tmp.path().join("outside");
+        fs::write(&path, b"original").unwrap();
+        fs::write(&outside, b"replacement").unwrap();
+        REV008_SWAP_TEMP_TO.with(|slot| *slot.borrow_mut() = Some(outside.clone()));
+        assert!(write_atomic(&path, b"replacement", |_| true).is_err());
+        assert!(fs::symlink_metadata(&path).unwrap().is_file());
+        assert!(fs::read(&path).unwrap() == b"original");
+        assert!(fs::read(&outside).unwrap() == b"replacement");
+    }
+}
+
+#[cfg(test)]
 mod rev006_extended_tests {
     use super::*;
 
@@ -319,7 +407,7 @@ mod rev006_extended_tests {
         let d = tempfile::tempdir().unwrap();
         let path = d.path().join("sample");
 
-        fs::write(&path, b"original").unwrap();
+        create_new_file(&path, b"original").unwrap();
 
         REV006_FAIL_DIR_SYNC.with(|flag| flag.set(true));
 
@@ -341,7 +429,7 @@ mod rev006_extended_tests {
         let d = tempfile::tempdir().unwrap();
         let path = d.path().join("sample");
 
-        fs::write(&path, b"current").unwrap();
+        create_new_file(&path, b"current").unwrap();
 
         let previous = d.path().join("sample.test-000");
 

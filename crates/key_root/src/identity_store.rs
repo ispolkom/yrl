@@ -6,7 +6,6 @@
 //!
 //! The rule of this module: **a failure to open an existing identity is never a reason to make a new one.** `load_or_initialize`
 //! creates only when nothing identity-like exists in the key directory, and it never overwrites.
-use crate::atomic::{create_new_file, write_atomic};
 use crate::error::{KeyRootError, Result};
 use crate::keydir::{read_private_file, KeyDir};
 use crate::machine::MachineContext;
@@ -294,8 +293,21 @@ pub fn open_identity(bytes: &[u8], ctx: &OpenContext) -> Result<IdentityMaterial
 
 /// Read and open the identity of `port` from the key directory. `NotFound` only if the file really is absent.
 pub fn load_identity(dir: &KeyDir, port: u16, ctx: &OpenContext) -> Result<IdentityMaterial> {
+    let _transaction = dir.transaction_lock()?;
+    dir.ensure_clean()?;
     let bytes = read_private_file(&dir.identity_file(port))?;
     open_identity(&bytes, ctx)
+}
+
+fn verify_local_root_context(dir: &KeyDir, ctx: &OpenContext) -> Result<()> {
+    let Some(expected) = ctx.root else { return Ok(()); };
+    let auth = read_private_file(&dir.auth_file())?;
+    let doc = crate::root::RootDocument::parse(&auth)?;
+    let device = read_private_file(&dir.file("device.key"))?;
+    let device: [u8; 32] = device.try_into().map_err(|_| KeyRootError::Corrupt)?;
+    let opened = doc.unlock_with_device(&device, ctx.machine)?;
+    if *opened != *expected { return Err(KeyRootError::Corrupt); }
+    Ok(())
 }
 
 pub struct Loaded {
@@ -332,6 +344,7 @@ pub fn load_or_initialize(
             if !others.is_empty() {
                 return Err(KeyRootError::Refused("identity files exist here but not for this port; refusing to create a second identity"));
             }
+            verify_local_root_context(dir, ctx)?;
             let identity = make();
             let bytes = match ctx.root {
                 Some(root) => seal_identity_v3(root, &identity),
@@ -340,7 +353,12 @@ pub fn load_or_initialize(
                     seal_identity_legacy(&identity, &pass)?
                 }
             };
-            create_new_file(&path, &bytes)?; // create_new: an existing file (a race) is an error, never overwritten
+            crate::transaction::prepare_with_context(
+                dir, crate::transaction::Kind::Identity,
+                vec![(format!("node_identity_{port}.json"), bytes)],
+                Some(ctx.machine.id()), Some(port),
+                Some(crate::transaction::identity_digest(&identity)),
+            )?.apply(dir)?;
             Ok(Loaded {
                 identity,
                 created: true,
@@ -356,6 +374,7 @@ fn upgrade_plaintext(
     ctx: &OpenContext,
     identity: &IdentityMaterial,
 ) -> Result<()> {
+    verify_local_root_context(dir, ctx)?;
     let bytes = match ctx.root {
         Some(root) => seal_identity_v3(root, identity),
         None => seal_identity_legacy(
@@ -363,9 +382,53 @@ fn upgrade_plaintext(
             &legacy_passphrase(ctx.env_password, ctx.machine, &identity.address),
         )?,
     };
-    write_atomic(&dir.identity_file(port), &bytes, |written| {
-        open_identity(written, ctx)
-            .map(|m| m.same_identity(identity))
-            .unwrap_or(false)
-    })
+    if !open_identity(&bytes, ctx)?.same_identity(identity) { return Err(KeyRootError::Corrupt); }
+    crate::transaction::prepare_with_context(
+        dir, crate::transaction::Kind::Identity,
+        vec![(format!("node_identity_{port}.json"), bytes)],
+        Some(ctx.machine.id()), Some(port),
+        Some(crate::transaction::identity_digest(identity)),
+    )?.apply(dir)
+}
+
+#[cfg(test)]
+mod rev008_root_context_tests {
+    use super::*;
+
+    #[test]
+    fn root_identity_creation_without_local_wrapper_must_fail_before_publication() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = KeyDir::open(tmp.path()).unwrap();
+        let machine = crate::FixedMachine("rev008-context".into());
+        let root = [7u8; 32];
+        let ctx = OpenContext { machine: &machine, env_password: None, root: Some(&root) };
+        let result = load_or_initialize(&dir, 1234, &ctx, || IdentityMaterial {
+            address: [1; 32], public_key: [2; 32], signing_public_key: [3; 32],
+            created_at: "test".into(), private_key: Zeroizing::new([4; 32]),
+            signing_private_key: Zeroizing::new([5; 32]),
+        });
+        assert!(result.is_err());
+        assert!(!dir.identity_file(1234).exists());
+        assert!(dir.ensure_clean().is_ok());
+    }
+
+    #[test]
+    fn root_identity_creation_with_verified_local_wrapper_reopens() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = KeyDir::open(tmp.path()).unwrap();
+        let machine = crate::FixedMachine("rev008-context".into());
+        let device = crate::FileDeviceKey::new(dir.file("device.key"));
+        let root = crate::transaction::retry_string_lock_for_test(|| crate::login::create_keys(&dir, &machine, &device, "test-login", "test-recovery-phrase",
+            crate::KdfParams { memory_kib: 32, iterations: 1, parallelism: 1 }, &crate::KdfPolicy::for_tests())).unwrap();
+        let ctx = OpenContext { machine: &machine, env_password: None, root: Some(&root) };
+        let first = crate::transaction::retry_lock_for_test(|| load_or_initialize(&dir, 1234, &ctx, || IdentityMaterial {
+            address: [1; 32], public_key: [2; 32], signing_public_key: [3; 32],
+            created_at: "test".into(), private_key: Zeroizing::new([4; 32]),
+            signing_private_key: Zeroizing::new([5; 32]),
+        })).unwrap();
+        assert!(first.created);
+        let second = crate::transaction::retry_lock_for_test(|| load_identity(&dir, 1234, &ctx)).unwrap();
+        assert!(first.identity.same_identity(&second));
+        assert!(dir.ensure_clean().is_ok());
+    }
 }

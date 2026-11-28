@@ -42,6 +42,10 @@ pub fn login_hash_of(json: &str) -> Result<String, String> {
 
 /// Is `password` the login password of the account in `dir`? `Err` when there is no account or its file cannot be read.
 pub fn verify_login_in(dir: &KeyDir, password: &str) -> Result<bool, String> {
+    let _transaction = dir.transaction_lock()
+        .map_err(|_| "Хранилище ключей недоступно".to_string())?;
+    dir.ensure_clean()
+        .map_err(|_| "Хранилище ключей недоступно".to_string())?;
     let bytes = crate::keydir::read_private_file(&dir.auth_file()).map_err(|e| match e {
         KeyRootError::NotFound => "Вход ещё не настроен".to_string(),
         _ => "Файл ключей недоступен".to_string(),
@@ -114,8 +118,11 @@ pub fn create_keys(
 
 
     let auth_path = dir.auth_file();
+    if !dir.identity_artifacts().is_empty() {
+        return Err("В каталоге уже есть идентичность; создание ключей отменено".to_string());
+    }
     ensure_no_existing_auth(&auth_path)?;
-    if device.load().map(|k| k.is_some()).unwrap_or(true) {
+    if device.load_locked().map(|k| k.is_some()).unwrap_or(true) {
         return Err("В каталоге ключей уже есть ключ устройства; настройка не выполнена, чтобы ничего не затереть".to_string());
     }
     let root = Zeroizing::new(crate::wrap::random_bytes::<32>());
@@ -134,56 +141,28 @@ pub fn create_keys(
         "Не удалось проверить параметры ключей: {}", e
     ))?;
 
-    dir.begin_pending()
-        .map_err(|_| {
-            "Не удалось начать транзакцию ключей".to_string()
-        })?;
-
-    let device_key = device
-        .create()
-        .map_err(|_| {
-            "Создание ключа устройства не подтверждено; требуется локальная проверка"
-                .to_string()
-        })?;
-    let created = (|| -> Result<(), String> {
-        let doc = RootDocument::create(
-            &root,
-            &login_hash,
-            &device_key,
-            device.name(),
-            machine,
-            master_password,
-            params,
-            policy,
-        )
-        .map_err(|e| format!("Не удалось создать ключи: {}", e))?;
-        crate::atomic::create_new_file(&auth_path, &doc.to_json())
-            .map_err(|_| "Не удалось записать файл ключей".to_string())?;
-        // both ways in must open the very root that was just made, read back from disk
-        let bytes = crate::keydir::read_private_file(&auth_path)
-            .map_err(|_| "Файл ключей не прочитался".to_string())?;
-        let doc = RootDocument::parse(&bytes)
-            .map_err(|_| "Файл ключей не прошёл проверку".to_string())?;
-        let by_device = doc
-            .unlock_with_device(&device_key, machine)
-            .map_err(|_| "Ключ устройства не открывает корень".to_string())?;
-        let by_password = doc
-            .unlock_with_password(master_password, policy)
-            .map_err(|_| "Мастер-пароль не открывает корень".to_string())?;
-        if *by_device != *root || *by_password != *root {
-            return Err("Проверка ключей не прошла".to_string());
-        }
-        Ok(())
-    })();
-    // Publication may already have happened despite an error.
-    // Preserve all artifacts and leave the pending marker intact.
-    created?;
-
-    dir.finish_pending()
-        .map_err(|_| {
-            "Завершение транзакции ключей не подтверждено; требуется локальная проверка"
-                .to_string()
-        })?;
+    if device.transaction_file() != Some(dir.file("device.key").as_path()) {
+        return Err("Ключ устройства не поддерживает безопасную транзакцию".to_string());
+    }
+    let device_key = Zeroizing::new(crate::wrap::random_bytes::<32>());
+    let doc = RootDocument::create(
+        &root, &login_hash, &device_key, device.name(), machine,
+        master_password, params, policy,
+    ).map_err(|_| "Не удалось создать ключи".to_string())?;
+    let by_device = doc.unlock_with_device(&device_key, machine)
+        .map_err(|_| "Ключ устройства не открывает корень".to_string())?;
+    let by_password = doc.unlock_with_password(master_password, policy)
+        .map_err(|_| "Мастер-пароль не открывает корень".to_string())?;
+    if *by_device != *root || *by_password != *root {
+        return Err("Проверка ключей не прошла".to_string());
+    }
+    crate::transaction::prepare_with_context(
+        dir,
+        crate::transaction::Kind::Setup,
+        vec![("device.key".into(), device_key.to_vec()), ("auth.json".into(), doc.to_json())],
+        Some(machine.id()), None, None,
+    ).and_then(|plan| plan.apply(dir))
+    .map_err(|_| "Транзакция ключей не подтверждена; требуется локальная проверка".to_string())?;
 
     Ok(root)
 }
@@ -243,13 +222,18 @@ pub fn reset_login(
     let auth_path = dir.auth_file();
     crate::atomic::backup_copy(&auth_path, "before-login-reset")
         .map_err(|_| "Не удалось сохранить копию ключей; ничего не изменено".to_string())?;
-    crate::atomic::write_atomic(&auth_path, &next, |written| {
-        RootDocument::parse(written)
-            .and_then(|d| {
-                Ok(d.login_hash == hash && *d.unlock_with_password(&secret, policy)? == *root)
-            })
-            .unwrap_or(false)
-    })
+    let valid = crate::root::RootDocument::parse(&next).and_then(|d| {
+        Ok(d.login_hash == hash && *d.unlock_with_password(&secret, policy)? == *root)
+    }).unwrap_or(false);
+    if !valid {
+        return Err("Новый файл ключей не прошёл проверку".to_string());
+    }
+    let plan = crate::transaction::prepare(
+        dir,
+        crate::transaction::Kind::LoginReset,
+        vec![("auth.json".into(), next)],
+    ).map_err(|_| "Не удалось подготовить транзакцию ключей".to_string())?;
+    plan.apply(dir)
     .map_err(|_| "Не удалось подтвердить запись нового пароля; проверьте состояние ключей".to_string())?;
     Ok(())
 }
@@ -415,7 +399,22 @@ mod rev006_setup_tests {
     }
 
     #[test]
-    fn failed_marker_publication_prevents_setup() {
+    fn backup_only_directory_must_not_create_a_new_root() {
+        let d = tempfile::tempdir().unwrap();
+        let dir = KeyDir::open(d.path()).unwrap();
+        let backup = dir.file("auth.json.before-recovery-000");
+        crate::atomic::create_new_file(&backup, b"sole-recovery-copy").unwrap();
+        let machine = FixedMachine("test-machine".into());
+        let device = FileDeviceKey::new(dir.file("device.key"));
+        assert!(create_keys(&dir, &machine, &device, LOGIN, MASTER, PARAMS,
+            &KdfPolicy::for_tests()).is_err());
+        assert!(!dir.auth_file().exists());
+        assert!(!dir.file("device.key").exists());
+        assert!(backup.exists());
+    }
+
+    #[test]
+    fn failed_initial_directory_sync_prevents_setup() {
         let d = tempfile::tempdir().unwrap();
         let dir = KeyDir::open(d.path()).unwrap();
 
@@ -444,7 +443,7 @@ mod rev006_setup_tests {
 
         let reopened = KeyDir::open(d.path()).unwrap();
 
-        assert!(reopened.ensure_clean().is_err());
+        assert!(reopened.ensure_clean().is_ok());
     }
 }
 
@@ -501,77 +500,30 @@ mod rev006_setup_fault_tests {
             }
         );
 
-        assert!(
-            dir.file(".key-root.pending").exists()
-        );
-
-        assert_eq!(
-            dir.file("device.key").exists(),
-            stage >= 2
-        );
-
-        assert_eq!(
-            dir.auth_file().exists(),
-            stage >= 3
-        );
-
-        let key_before =
-            std::fs::read(dir.file("device.key")).ok();
-
-        let auth_before =
-            std::fs::read(dir.auth_file()).ok();
-
         let reopened = KeyDir::open(d.path()).unwrap();
-
-        assert!(reopened.ensure_clean().is_err());
-
-        assert!(
-            crate::unlock_root(
-                &reopened,
-                &machine,
-                &device
-            ).is_err()
-        );
-
-        assert!(
-            create_keys(
-                &reopened,
-                &machine,
-                &device,
-                "another-synthetic-login",
-                "another-synthetic-recovery",
-                PARAMS,
-                &policy,
-            ).is_err()
-        );
-
-        assert_eq!(
-            std::fs::read(
-                reopened.file("device.key")
-            ).ok(),
-            key_before
-        );
-
-        assert_eq!(
-            std::fs::read(
-                reopened.auth_file()
-            ).ok(),
-            auth_before
-        );
+        if reopened.ensure_clean().is_err() {
+            assert!(crate::unlock_root(&reopened, &machine, &device).is_err());
+        }
+        crate::transaction::recover_pending(&reopened).unwrap();
+        assert!(reopened.ensure_clean().is_ok());
+        assert_eq!(reopened.auth_file().exists(), reopened.file("device.key").exists());
+        if reopened.auth_file().exists() {
+            crate::unlock_root(&reopened, &machine, &device).unwrap();
+        }
     }
 
     #[test]
-    fn marker_sync_failure_prevents_key_creation() {
+    fn first_sync_failure_recovers_consistently() {
         check_failure(1);
     }
 
     #[test]
-    fn device_sync_failure_preserves_published_file() {
+    fn second_sync_failure_recovers_consistently() {
         check_failure(2);
     }
 
     #[test]
-    fn auth_sync_failure_preserves_both_files() {
+    fn third_sync_failure_recovers_consistently() {
         check_failure(3);
     }
 }
@@ -631,7 +583,7 @@ mod rev006_completion_tests {
     }
 
     #[test]
-    fn completion_sync_failure_preserves_key_material() {
+    fn fourth_sync_failure_recovers_consistently() {
         let d = tempfile::tempdir().unwrap();
         let dir = KeyDir::open(d.path()).unwrap();
 
@@ -643,10 +595,8 @@ mod rev006_completion_tests {
 
         let policy = KdfPolicy::for_tests();
 
-        // 1: pending marker
-        // 2: device file
-        // 3: auth document
-        // 4: transaction completion
+        // Inject a fault at the fourth persistence boundary of the new
+        // transaction protocol, then verify the resulting state by recovery.
         crate::atomic::REV006_FAIL_SYNC_AT.with(
             |counter| counter.set(4)
         );
@@ -660,36 +610,17 @@ mod rev006_completion_tests {
             |counter| assert_eq!(counter.get(), 0)
         );
 
-        assert!(dir.auth_file().exists());
-        assert!(dir.file("device.key").exists());
-        assert!(dir.file(".key-root.pending").exists());
-
         let reopened = KeyDir::open(d.path()).unwrap();
-
-        assert!(reopened.ensure_clean().is_err());
-
-        assert!(crate::unlock_root(
-            &reopened, &machine, &device
-        ).is_err());
-
-        // Verify integrity without modifying the
-        // synthetic test files.
-        let doc = RootDocument::parse(
-            &std::fs::read(
-                reopened.auth_file()
-            ).unwrap()
-        ).unwrap();
-
-        let key = device.load().unwrap().unwrap();
-
-        let first = doc.unlock_with_device(
-            &key, &machine
-        ).unwrap();
-
-        let second = doc.unlock_with_password(
-            MASTER, &policy
-        ).unwrap();
-
-        assert!(*first == *second);
+        if reopened.ensure_clean().is_err() {
+            assert!(crate::unlock_root(&reopened, &machine, &device).is_err());
+        }
+        crate::transaction::recover_pending(&reopened).unwrap();
+        assert!(reopened.ensure_clean().is_ok());
+        assert_eq!(reopened.auth_file().exists(), reopened.file("device.key").exists());
+        if reopened.auth_file().exists() {
+            let (root, _) = crate::unlock_root(&reopened, &machine, &device).unwrap();
+            let doc = RootDocument::parse(&std::fs::read(reopened.auth_file()).unwrap()).unwrap();
+            assert_eq!(*doc.unlock_with_password(MASTER, &policy).unwrap(), *root);
+        }
     }
 }

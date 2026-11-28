@@ -444,3 +444,148 @@ Limits:
 - The legacy/negotiated wire incompatibility remains a functional migration
   failure even though mixed connections fail closed.
 - Physical hardware and power-loss behavior of REV-007 were not tested.
+
+## REV-008: Key Root interrupted-transaction recovery
+
+Scope: the copied `crates/key_root` library. Its directory and stable
+`.key-root.lock` are distinct from `crates/yrl/src/keylife.rs`'s state-directory
+`service_guard`/`offline_guard`; no installed YRL role service uses this new
+Key Root transaction journal. The transaction states, write order, trust
+boundary and allowed recovery actions are specified in
+`docs/REV008_KEY_ROOT_MODEL.md`.
+
+### Reproduced defects and corrections
+
+- **CRITICAL:** `keydir.rs`'s REV-006 pending marker contained no transaction
+  identity, generation or phase, so it could only refuse startup. A durable
+  journal, private staged copies, manifest generations and verified forward
+  completion now cover setup, legacy migration, device recovery, login reset,
+  recovery-code change and identity creation/upgrade.
+- **CRITICAL:** Removing the active state manifest left existing keys accepted
+  as an unanchored baseline (red regression reproduced). Key material without
+  a manifest now fails closed. Explicit adoption requires an independently
+  trusted inventory digest; computing the digest from the same live directory
+  is not an authentication step.
+- **HIGH:** `load_identity`, login verification, status and direct device-key
+  loading could read across a pending multi-file transaction; three focused
+  reader regressions failed before the lock/manifest checks. The public raw
+  `FileDeviceKey::create/replace` paths now refuse unjournaled writes.
+- **HIGH:** Staging copies, including superseded device keys, survived normal
+  completion. Cleanup now follows durable activation and journal removal;
+  orphan staging closes readers until verified cleanup completes. Recovery
+  never restores a revoked device-key hash.
+- **HIGH:** A process killed inside `write_all` left a secret-bearing temp file
+  outside the old cleanup path. The new regression failed before the temp-file
+  correction and passed for all ten setup write sites after it. Recognized
+  partial temps now close readers and are removed after active-state checks.
+  A separate red/green test covered the previously omitted login-reset backup
+  temp name.
+- **HIGH:** A symbolic staging *directory* was checked only during cleanup.
+  The red test showed target `auth.json` was published before refusal. The
+  staging inode, owner and mode are now checked before any recovery read or
+  publication. The focused green test passes without revealing key bytes.
+- **HIGH:** `atomic::write_atomic` read its prepared temp through a following
+  path. The red test replaced that temp by a symlink and showed it could be
+  published. Read-back now uses the private no-follow descriptor check; the
+  same test passes and the original destination remains intact.
+- **HIGH:** `load_or_initialize` could publish a v3 identity for a supplied
+  root without a local auth/device wrapper; its later semantic check failed
+  and stranded a pending transaction. The red test reproduced publication
+  before refusal. Creation and plaintext upgrade now verify that the local
+  wrapper opens the supplied root before any new identity file is staged.
+- **HIGH:** A directory containing only an old `auth.json` backup was treated
+  as empty and permitted a new root setup. The red test reproduced this;
+  unanchored backup artifacts now close the store and the sole recovery copy
+  remains untouched.
+- **HIGH:** The old backup reader accepted a hard-linked key source. The
+  private-file reader now validates the opened descriptor and unique inode;
+  a hard-link regression failed before and passed after the correction.
+- **TEST INFRASTRUCTURE:** A forked test subprocess inherited an open `flock`
+  description and briefly retained it after its parent exited. This explains
+  the prior parallel Key Root lock failure: it was reproduced in parallel and
+  disappeared when subprocess tests were excluded. A dedicated fork/SIGKILL
+  regression and bounded test-only reacquisition cover the race. Production
+  lock acquisition remains nonblocking and fail-closed.
+- The first new parallel Key Root run after adding recovery tests had 72 PASS,
+  2 FAIL (2 ignored), and a later run had 73 PASS, 1 FAIL (2 ignored); these
+  were transient lock acquisition immediately after other test subprocesses
+  forked. A subsequent run was interrupted by the newly added red identity
+  regression. All initial FAIL logs are retained. The final Key Root suite
+  passed 79/79 sequentially and in five consecutive 8-thread runs, with
+  2 ignored helper tests in each run.
+
+No automatic rollback to old `auth.json` or device keys is performed. The
+REV-006 backup files are retained outside the active inventory and cannot
+serve as an automatic recovery source. Full directory rollback by a privileged
+owner remains beyond local manifest protection without an independent anchor.
+
+### Verification and acceptance limits
+
+- Before correction: 3/3 direct-reader regressions and the hard-linked backup
+  regression failed as intended; missing-manifest acceptance was reproduced.
+- Real operation subprocesses were killed at setup, migration, device-recovery
+  and cleanup phases. Repeated SIGKILL during recovery passed. Simulated
+  ENOSPC, EDQUOT, EIO, file/directory fsync and rename failures passed the
+  setup recovery matrix. A separate `virsh destroy` of the Client guest after
+  publishing `device.key` preserved pending + partial state across boot;
+  forward recovery, staging cleanup and opening by device and recovery secret
+  passed. This is a QEMU guest power cut, not physical host power loss.
+- The final default workspace: **566 PASS, 0 FAIL, 8 IGNORED, 0 SKIP** across
+  58 test groups. `cargo check --workspace --all-targets`: PASS. An earlier
+  default workspace passed 555/0/8 before the additional REV-008 regressions.
+  Full `crypto-profiles`:
+  447 PASS, 0 FAIL, 6 IGNORED. Full `pq-hybrid`: 448 PASS, 0 FAIL,
+  6 IGNORED. Full `hybrid-signatures,fido2`: 456 PASS, 0 FAIL,
+  6 IGNORED. Full default-off `opaque-rfc9807`: 447 PASS, 0 FAIL,
+  6 IGNORED. TPM compilation is **BLOCKED** on the review host: the
+  `tss-esapi-sys` build cannot find the `tss2-sys >= 2.4.6` pkg-config
+  development library. This is an environment limit, not a TPM runtime PASS.
+  The corrected `login::l7` also passed one focused run in each of the four
+  feature configurations.
+- An intermediate default workspace attempt stopped at `login::l7` after 364 PASS,
+  1 FAIL and 5 IGNORED in completed groups: known 421 µs versus unknown
+  146 µs exceeded the test's twofold timing bound. This unrelated timing
+  observation was reproduced in 2/20 isolated runs. Source inspection showed
+  `l7` sent LOGIN on the outer Gatekeeper channel, which rejects it before
+  Executor account lookup; the microsecond ratio measured an unrelated
+  rejection path. The test now uses the existing authenticated inner Executor
+  fixture, asserts LOGIN_FAIL, and passed 20/20 isolated runs. The initial
+  full-workspace FAIL remains in the record and is not counted as a Key Root
+  cryptographic failure.
+- Red and green test logs, complete suite logs, QEMU pre-cut/post-boot records,
+  guest recovery and verification logs, and build provenance are preserved
+  under `/home/iam/yrl-review-builds/REV008-20261128-043558/`.
+- Optional `cargo fmt --all -- --check`: **FAIL** on 117 files, including
+  untouched baseline files outside REV-008. No repository-wide reformat was
+  made in this security change; `git diff --check` passed. This formatting
+  result is separate from the functional regression counts.
+- Current profile IDs order classical `0x00010001`, PQ hybrid `0x00020001`,
+  hybrid plus mutual signatures `0x00030001`; the numeric rank matches these
+  three definitions, but future suites need explicit security properties and
+  permitted transitions rather than an assumed total order. No wire change
+  is included in REV-008.
+- The default-off `opaque-ke 5.0.0-pre.0` remains a pre-release dependency
+  requiring a separate evaluation before final acceptance; it was not
+  updated. The legacy/negotiated rolling migration remains FAIL. The original
+  `resume::r14` impaired-network FAIL remains open for REV-011 despite its
+  successful repeat.
+- `docs/WIRE.md` describes the hybrid-signature proof but omits the explicit
+  `0x00030001` profile ID now recognized by `crypto_profile.rs`. This
+  documentation gap is registered for a crypto-profile documentation review;
+  no wire-format change belongs in REV-008.
+
+The QEMU power cut covered one ext4/QCOW2 point after the first setup file,
+not physical host power failure or every storage-controller write-cache mode.
+ENOSPC, EDQUOT, EIO and syscall errors were injected in the test binary; no
+real exhausted quota or defective disk was used. Physical TPM/FIDO2 devices
+and the installed multi-user YRL architecture remain outside this Key Root
+result. Pre-REV-008 directories require explicit adoption from an independent
+inventory digest; no automatic trusted legacy enrollment is provided. The
+local manifest cannot prevent wholesale rollback by a privileged owner
+without an external anchor. Historical backup copies are retained but never
+chosen automatically as an active generation.
+
+Status: **CONDITIONALLY ACCEPTED** for the copied Key Root library and the
+listed local, process and QEMU tests. REV-009 remains pending review of these
+results; this status does not accept `keylife` backup/restore or installed
+component isolation.

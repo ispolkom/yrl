@@ -36,7 +36,7 @@ pub fn unlock_root(
         },
         AuthFormat::RootV2 => {
             let doc = RootDocument::parse(&bytes)?;
-            match device.load()? {
+            match device.load_locked()? {
                 Some(key) => Ok((doc.unlock_with_device(&key, machine)?, RootSource::Device)),
                 None => Err(KeyRootError::RecoveryRequired),
             }
@@ -53,6 +53,18 @@ pub struct KeyStoreStatus {
 }
 
 pub fn status(dir: &KeyDir, port: u16) -> KeyStoreStatus {
+    let guard = dir.transaction_lock().and_then(|guard| {
+        dir.ensure_clean()?;
+        Ok(guard)
+    });
+    let _guard = match guard {
+        Ok(guard) => guard,
+        Err(e) => return KeyStoreStatus {
+            auth: Err(e.clone()),
+            identity: Err(e),
+            other_identity_files: vec![],
+        },
+    };
     let auth = match read_private_file(&dir.auth_file()) {
         Ok(b) => auth_format(&b).map(Some),
         Err(KeyRootError::NotFound) => Ok(None),

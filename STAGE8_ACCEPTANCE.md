@@ -216,7 +216,13 @@ After the tests, the temporary lab password was reverted to the exact earlier `u
 
 - **PASS:** Cross-build same-format and fail-closed protocol checks; existing profile-policy regressions; ten-minute impaired TCP/UDP/Relay workload, 12 file round trips, ordered PTYs and explicit RESUME; separate-host encrypted recovery with an external Audit anchor and rollback detection; power-cut upload retry; power-cut update recovery at staging and pointer-switch boundaries; applicable post-change checks.
 - **FAIL:** Mixed legacy/negotiated builds cannot interoperate during a rolling migration (LAB-PROTO-03). This is an intentional current wire design but does not satisfy staged cross-version migration. No new compatibility mechanism was added under the instruction not to add functionality.
+
 - **BLOCKED:** Physical TPM and FIDO2 checks until owner hardware is available.
 - **NOT RUN:** Complete installed-service activation of the restored state on the second guest; soak beyond ten minutes and broader WAN/NAT conditions; independent architecture and security review. These are not implied by the focused passes.
 
 Stage 8 remains conditional and is not ready for an unconditional acceptance claim. The repository is prepared for independent review with the mixed-version migration failure and remaining scope explicitly recorded.
+
+REV-008 is a separate independent review of the copied `key_root` library.
+Its Client-VM power-cut experiment and forward recovery do not change the
+installed YRL/keylife acceptance recorded here. REV-008 status and evidence
+are in `SECURITY_REVIEW.md` and `docs/REV008_KEY_ROOT_MODEL.md`.

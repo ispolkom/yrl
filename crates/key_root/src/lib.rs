@@ -8,17 +8,18 @@
 //! `/etc/machine-id` is public. Here it is only associated data (a binding label), never a key and never a source of entropy.
 #![cfg(unix)]
 
-pub mod atomic;
+mod atomic;
 pub mod device;
 pub mod error;
 pub mod identity_store;
-pub mod keydir;
+mod keydir;
 pub mod legacy;
 pub mod login;
 pub mod machine;
 pub mod migrate;
 pub mod recovery_code;
 pub mod root;
+pub mod transaction;
 pub mod unlock;
 pub mod wrap;
 

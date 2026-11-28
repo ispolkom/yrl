@@ -2,13 +2,14 @@
 
 ## Independent BSI security review sequence
 
-REV-001 through REV-006 are recorded in `SECURITY_REVIEW.md`. REV-007 covers
-cross-build crypto policy and the persistent role identities used by CLI
-`serve`. The follow-up order remains appropriate for the code as reviewed:
+REV-001 through REV-008 are recorded in `SECURITY_REVIEW.md`. REV-008 has
+conditional acceptance for the copied Key Root library; its state model is in
+`docs/REV008_KEY_ROOT_MODEL.md`. REV-009 must await review of those results.
+The follow-up order remains appropriate for the code as reviewed:
 
 | Review | Next scope | Reason for order |
 |---|---|---|
-| REV-008 | Recover interrupted Key Root transactions | REV-006 detects pending transactions but does not provide a complete recovery journal. Resolve this before relying on update or restore recovery. |
+| REV-008 | Recover interrupted Key Root transactions | Conditionally accepted for the copied Key Root library after journal, concurrency, fault and one QEMU guest power-cut test. This does not accept `keylife` or the updater. |
 | REV-009 | Update, restore and rollback safety | The signed updater has lab power-cut evidence, but transaction boundaries, trust anchoring and recovered-state activation still need independent review. |
 | REV-010 | Installed component isolation | `yrld serve` is a single-process test path. The separate Gatekeeper, Executor, Broker, Audit and Firewall identities and filesystem policies require installed acceptance. |
 | REV-011 | Long-duration load and impaired networks | The earlier ten-minute three-route workload is a useful baseline, not a soak or WAN acceptance. |

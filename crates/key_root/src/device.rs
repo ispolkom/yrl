@@ -4,11 +4,10 @@
 //! it keeps the key from other users and from a copy of the encrypted files taken without it, but not from anyone who can read
 //! the owner's whole home directory. An operating-system key store or a hardware module can be added behind the same trait
 //! (none is available offline in this build; nothing else changes when it is).
-use crate::atomic::{backup_copy, create_new_file, write_atomic};
 use crate::error::{KeyRootError, Result};
 use crate::keydir::read_private_file;
-use crate::wrap::random_bytes;
 use std::path::PathBuf;
+use std::path::Path;
 use zeroize::Zeroizing;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -34,10 +33,18 @@ pub trait DeviceKeyProvider {
     fn protection(&self) -> DeviceProtection;
     /// The device key, or `None` if this device has none (a new machine, a lost key). Never creates one.
     fn load(&self) -> Result<Option<Zeroizing<[u8; 32]>>>;
-    /// A brand-new key; refuses if one already exists.
+    /// Call only while the caller holds the KeyDir transaction guard.
+    fn load_locked(&self) -> Result<Option<Zeroizing<[u8; 32]>>> { self.load() }
+    /// Legacy direct-creation hook. The file backend refuses it; use the
+    /// journaled Key Root setup operation instead.
     fn create(&self) -> Result<Zeroizing<[u8; 32]>>;
-    /// Replace the key (recovery): the old one is kept as a backup, never destroyed.
+    /// Legacy direct-replacement hook. The file backend refuses it; use the
+    /// journaled Key Root recovery operation instead.
     fn replace(&self) -> Result<Zeroizing<[u8; 32]>>;
+    /// Only file-backed keys in the managed key directory can join a durable
+    /// multi-file transaction. Other providers fail closed until they offer
+    /// equivalent prepare/commit guarantees.
+    fn transaction_file(&self) -> Option<&Path> { None }
 }
 
 pub struct FileDeviceKey {
@@ -51,6 +58,7 @@ impl FileDeviceKey {
 }
 
 impl DeviceKeyProvider for FileDeviceKey {
+    fn transaction_file(&self) -> Option<&Path> { Some(&self.path) }
     fn name(&self) -> &'static str {
         "file-v1"
     }
@@ -60,6 +68,14 @@ impl DeviceKeyProvider for FileDeviceKey {
     }
 
     fn load(&self) -> Result<Option<Zeroizing<[u8; 32]>>> {
+        let parent = self.path.parent().ok_or(KeyRootError::Corrupt)?;
+        let dir = crate::KeyDir::open(parent)?;
+        let _guard = dir.transaction_lock()?;
+        dir.ensure_clean()?;
+        self.load_locked()
+    }
+
+    fn load_locked(&self) -> Result<Option<Zeroizing<[u8; 32]>>> {
         match read_private_file(&self.path) {
             Ok(bytes) => {
                 let key =
@@ -72,17 +88,34 @@ impl DeviceKeyProvider for FileDeviceKey {
     }
 
     fn create(&self) -> Result<Zeroizing<[u8; 32]>> {
-        let key = Zeroizing::new(random_bytes::<32>());
-        create_new_file(&self.path, key.as_slice())?;
-        Ok(key)
+        Err(KeyRootError::Refused("device key creation requires a key-root transaction"))
     }
 
     fn replace(&self) -> Result<Zeroizing<[u8; 32]>> {
-        if self.path.exists() {
-            backup_copy(&self.path, "replaced")?;
+        Err(KeyRootError::Refused("device key replacement requires a key-root transaction"))
+    }
+}
+
+#[cfg(test)]
+mod rev008_protocol_tests {
+    use super::*;
+    use crate::atomic::create_new_file;
+
+    #[test]
+    fn direct_device_reader_refuses_pending_and_raw_writers_refuse() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = crate::KeyDir::open(tmp.path()).unwrap();
+        let device = FileDeviceKey::new(dir.file("device.key"));
+        create_new_file(&dir.file("device.key"), &[7; 32]).unwrap();
+        crate::transaction::adopt_fixture(&dir);
+        assert!(device.load().unwrap().is_some());
+        {
+            let _guard = dir.transaction_lock().unwrap();
+            dir.begin_pending().unwrap();
         }
-        let key = Zeroizing::new(random_bytes::<32>());
-        write_atomic(&self.path, key.as_slice(), |bytes| bytes == key.as_slice())?;
-        Ok(key)
+        assert!(device.load().is_err());
+        assert!(device.create().is_err());
+        assert!(device.replace().is_err());
+        assert_eq!(read_private_file(&dir.file("device.key")).unwrap(), [7; 32]);
     }
 }

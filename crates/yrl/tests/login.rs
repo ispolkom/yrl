@@ -103,15 +103,15 @@ async fn l6_the_throttle_table_stays_bounded() {
 async fn l7_unknown_and_known_logins_cost_the_same_time() {
     let r = rig_with("exec", |c| c.with_lock(1000, Duration::from_secs(1), Duration::from_secs(1))).await;
     let time = |login: &'static str| {
-        let addr = r.addr.clone();
-        let (client, sp) = (r.client.clone(), r.server_pub.clone());
+        let r = &r;
         async move {
             let mut v = vec![];
             for _ in 0..9 {
-                let mut s = TcpStream::connect(&addr).await.unwrap();
-                let sec = yrl::session::client_handshake_context(&mut s, &client, &sp, yrl::session::REKEY_EVERY, yrl::crypto_profile::Context::Gatekeeper, yrl::crypto_profile::Policy::default()).await.unwrap();
+                // Password checks run inside Executor. The outer Gatekeeper
+                // channel rejects LOGIN before looking up an account.
+                let (mut s, sec) = raw(r).await;
                 let t = Instant::now();
-                raw_login(&mut s, &sec, login, b"wrong password").await;
+                assert!(fail(&raw_login(&mut s, &sec, login, b"wrong password").await));
                 v.push(t.elapsed());
             }
             v.sort();

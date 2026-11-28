@@ -1,12 +1,12 @@
 //! The two operations that change the key chain: `migrate` (legacy → root v2 + identity v3, on the machine where everything still
 //! opens) and `recover` (a new machine or a lost device key: the recovery password → the SAME root → a new device wrapper).
 //!
-//! Both are built so that a failure at any point leaves the owner's data openable: every original is backed up before it is
-//! touched (a copy, never overwritten, never removed), every new file is written beside the old one and read back before it
-//! replaces anything. Migration attempts to restore originals after a failed
-//! verification and reports incomplete rollback explicitly.
-//! Individual atomic writes do not constitute a multi-file transaction.
-use crate::atomic::{backup_copy, write_atomic};
+//! Each change is staged under a durable journal, verified, and published
+//! forward while readers are closed. Recovery completes the verified forward
+//! transition; it never rewinds a partially published generation.
+use crate::atomic::backup_copy;
+#[cfg(test)]
+use crate::atomic::write_atomic;
 use crate::device::{DeviceKeyProvider, DeviceProtection};
 use crate::error::{KeyRootError, Result};
 use crate::identity_store::{
@@ -23,6 +23,7 @@ use zeroize::Zeroizing;
 
 // Attempt every restoration even if an earlier one failed.
 // Never claim a successful rollback unless every write succeeded.
+#[cfg(test)]
 fn restore_originals(
     originals: &[(&std::path::Path, &[u8])],
     mut restore: impl FnMut(
@@ -106,11 +107,12 @@ impl Migration<'_> {
             self.policy,
         )?;
 
-        self.dir.begin_pending()?;
-
-        let (device_key, device_key_created) = match self.device.load()? {
+        if self.device.transaction_file() != Some(self.dir.file("device.key").as_path()) {
+            return Err(KeyRootError::Refused("device provider cannot join a durable transaction"));
+        }
+        let (device_key, device_key_created) = match self.device.load_locked()? {
             Some(k) => (k, false),
-            None => (self.device.create()?, true),
+            None => (zeroize::Zeroizing::new(crate::wrap::random_bytes::<32>()), true),
         };
         let doc = RootDocument::create(
             &root,
@@ -124,52 +126,25 @@ impl Migration<'_> {
         )?;
         let doc_bytes = doc.to_json();
         let new_identity = seal_identity_v3(&root, &material);
-        // in memory first: both ways in must open the root, and the identity must open with it
-        self.check(&doc_bytes, &new_identity, &root, &material)?;
+        // Both wrappers and the preserved identity must open before publication.
+        self.check_disk(&doc_bytes, &new_identity, &device_key, &root, &material)?;
 
         let mut backups = vec![backup_copy(&auth_path, "legacy")?];
         if !already_v3 {
             backups.push(backup_copy(&identity_path, "legacy")?);
         }
-        let committed = (|| -> Result<()> {
-            if !already_v3 {
-                write_atomic(&identity_path, &new_identity, |w| {
-                    open_identity(w, &ctx)
-                        .map(|m| m.same_identity(&material))
-                        .unwrap_or(false)
-                })?;
-            }
-            write_atomic(&auth_path, &doc_bytes, |w| RootDocument::parse(w).is_ok())?;
-            // and once more from disk, through the device provider as the node will use it
-            let on_disk_auth = read_private_file(&auth_path)?;
-            let on_disk_identity = read_private_file(&identity_path)?;
-            let key_now = self.device.load()?.ok_or(KeyRootError::RecoveryRequired)?;
-            self.check_disk(&on_disk_auth, &on_disk_identity, &key_now, &root, &material)
-        })();
-        if let Err(e) = committed {
-            // restore the originals (the backups are copies of them; the in-memory bytes are the originals themselves)
-            let mut originals: Vec<(
-                &std::path::Path, &[u8]
-            )> = vec![(&auth_path, &auth_bytes)];
-
-            if !already_v3 {
-                originals.push((
-                    &identity_path, &identity_bytes
-                ));
-            }
-
-            restore_originals(
-                &originals,
-                |path, bytes| {
-                    write_atomic(path, bytes, |written| {
-                        written == bytes
-                    })
-                },
-            )?;
-
-            return Err(e);
+        let mut changes = vec![("auth.json".to_owned(), doc_bytes)];
+        if !already_v3 {
+            changes.push((format!("node_identity_{}.json", self.port), new_identity));
         }
-        self.dir.finish_pending()?;
+        if device_key_created {
+            changes.push(("device.key".to_owned(), device_key.to_vec()));
+        }
+        crate::transaction::prepare_with_context(
+            self.dir, crate::transaction::Kind::Migration, changes,
+            Some(self.machine.id()), Some(self.port),
+            Some(crate::transaction::identity_digest(&material)),
+        )?.apply(self.dir)?;
 
         Ok(MigrationReport {
             node_id: hex::encode(&material.address[..8]),
@@ -178,31 +153,6 @@ impl Migration<'_> {
             device_protection: self.device.protection(),
             resumed: already_v3,
         })
-    }
-
-    fn check(
-        &self,
-        doc_bytes: &[u8],
-        identity_bytes: &[u8],
-        root: &[u8; 32],
-        material: &IdentityMaterial,
-    ) -> Result<()> {
-        let doc = RootDocument::parse(doc_bytes)?;
-        let key = self.device.load()?.ok_or(KeyRootError::RecoveryRequired)?;
-        let by_device = doc.unlock_with_device(&key, self.machine)?;
-        let by_password = doc.unlock_with_password(self.recovery_password, self.policy)?;
-        if *by_device != *root || *by_password != *root {
-            return Err(KeyRootError::Corrupt);
-        }
-        let ctx = OpenContext {
-            machine: self.machine,
-            env_password: None,
-            root: Some(root),
-        };
-        if !open_identity(identity_bytes, &ctx)?.same_identity(material) {
-            return Err(KeyRootError::Corrupt);
-        }
-        Ok(())
     }
 
     fn check_disk(
@@ -271,35 +221,24 @@ impl Recovery<'_> {
         };
         let material = open_identity(&identity_bytes, &ctx)?;
 
-        self.dir.begin_pending()?;
-
+        if self.device.transaction_file() != Some(self.dir.file("device.key").as_path()) {
+            return Err(KeyRootError::Refused("device provider cannot join a durable transaction"));
+        }
         let mut backups = vec![backup_copy(&auth_path, "before-recovery")?];
-        let new_key = match self.device.load() {
-            Ok(Some(_)) => self.device.replace()?,
-            Ok(None) => self.device.create()?,
-            Err(KeyRootError::Corrupt) | Err(KeyRootError::PermissionDenied) => {
-                self.device.replace()?
-            }
-            Err(e) => return Err(e),
-        };
+        let new_key = zeroize::Zeroizing::new(crate::wrap::random_bytes::<32>());
         let next = doc.rewrapped_for_device(&root, &new_key, self.device.name(), self.machine)?;
         let next_bytes = next.to_json();
-        write_atomic(&auth_path, &next_bytes, |w| {
-            RootDocument::parse(w)
-                .and_then(|d| d.unlock_with_device(&new_key, self.machine))
-                .map(|r| *r == *root)
-                .unwrap_or(false)
-        })?;
-        // the next start must work with no password: prove it from disk, through the provider
-        let key_now = self.device.load()?.ok_or(KeyRootError::RecoveryRequired)?;
-        let again = RootDocument::parse(&read_private_file(&auth_path)?)?
-            .unlock_with_device(&key_now, self.machine)?;
-        if *again != *root || !open_identity(&identity_bytes, &ctx)?.same_identity(&material) {
-            let _ = write_atomic(&auth_path, &auth_bytes, |_| true);
+        if *next.unlock_with_device(&new_key, self.machine)? != *root
+            || *next.unlock_with_password(self.password, self.policy)? != *root {
             return Err(KeyRootError::Corrupt);
         }
+        crate::transaction::prepare_with_context(
+            self.dir, crate::transaction::Kind::DeviceRecovery,
+            vec![("device.key".into(), new_key.to_vec()), ("auth.json".into(), next_bytes)],
+            Some(self.machine.id()), Some(self.port),
+            Some(crate::transaction::identity_digest(&material)),
+        )?.apply(self.dir)?;
         backups.retain(|b| fs::metadata(b).is_ok());
-        self.dir.finish_pending()?;
 
         Ok(RecoveryReport {
             node_id: hex::encode(&material.address[..8]),
@@ -333,6 +272,8 @@ impl PendingRecovery {
 
 impl NewRecoveryCode<'_> {
     pub fn prepare(&self) -> Result<PendingRecovery> {
+        let _transaction = self.dir.transaction_lock()?;
+        self.dir.ensure_clean()?;
         let bytes = read_private_file(&self.dir.auth_file())?;
         match auth_format(&bytes)? {
             AuthFormat::RootV2 => {}
@@ -343,7 +284,7 @@ impl NewRecoveryCode<'_> {
             }
         }
         let doc = RootDocument::parse(&bytes)?;
-        let key = self.device.load()?.ok_or(KeyRootError::RecoveryRequired)?;
+        let key = self.device.load_locked()?.ok_or(KeyRootError::RecoveryRequired)?;
         doc.unlock_with_device(&key, self.machine)?; // only the device may replace the recovery secret
         Ok(PendingRecovery {
             code: crate::recovery_code::RecoveryCode::generate(),
@@ -363,20 +304,22 @@ impl NewRecoveryCode<'_> {
         let auth_path = self.dir.auth_file();
         let bytes = read_private_file(&auth_path)?;
         let doc = RootDocument::parse(&bytes)?;
-        let key = self.device.load()?.ok_or(KeyRootError::RecoveryRequired)?;
+        let key = self.device.load_locked()?.ok_or(KeyRootError::RecoveryRequired)?;
         let root = doc.unlock_with_device(&key, self.machine)?;
         let next = doc.with_new_recovery(&root, pending.code.secret(), self.params, self.policy)?;
         let next_bytes = next.to_json();
         let backup = backup_copy(&auth_path, "before-new-code")?;
-        write_atomic(&auth_path, &next_bytes, |w| {
-            RootDocument::parse(w)
-                .and_then(|d| {
-                    let by_code = d.unlock_with_password(pending.code.secret(), self.policy)?;
-                    let by_device = d.unlock_with_device(&key, self.machine)?;
-                    Ok(*by_code == *root && *by_device == *root)
-                })
-                .unwrap_or(false)
-        })?;
+        let valid = RootDocument::parse(&next_bytes).and_then(|d| {
+            let by_code = d.unlock_with_password(pending.code.secret(), self.policy)?;
+            let by_device = d.unlock_with_device(&key, self.machine)?;
+            Ok(*by_code == *root && *by_device == *root)
+        }).unwrap_or(false);
+        if !valid { return Err(KeyRootError::Corrupt); }
+        crate::transaction::prepare(
+            self.dir,
+            crate::transaction::Kind::RecoveryCode,
+            vec![("auth.json".into(), next_bytes)],
+        )?.apply(self.dir)?;
         Ok(backup)
     }
 }
@@ -563,6 +506,8 @@ mod rev006_lifecycle_tests {
             &bytes,
         ).unwrap();
 
+        crate::transaction::adopt_fixture(dir);
+
         (root, identity)
     }
 
@@ -640,6 +585,8 @@ mod rev006_lifecycle_tests {
             &restored.identity_file(PORT),
             &identity_bytes,
         ).unwrap();
+
+        crate::transaction::adopt_fixture(&restored);
 
         let other_machine =
             FixedMachine("synthetic-destination".into());

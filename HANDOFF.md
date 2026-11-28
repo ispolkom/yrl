@@ -273,3 +273,35 @@ The review sequence continues with Key Root recovery (REV-008), update and
 restore rollback safety (REV-009), installed isolation (REV-010), long-duration
 load/network tests (REV-011), performance (REV-012) and final security
 acceptance (REV-013). The known rolling-migration incompatibility remains open.
+
+## Independent BSI review: REV-008
+
+The Key Root state and recovery model is in `docs/REV008_KEY_ROOT_MODEL.md`;
+current defects, fixes and gate results are in `SECURITY_REVIEW.md`. The
+pending-only REV-006 path has been replaced in production operations by a
+forward-only journal and generation manifest. Missing active state with key
+material, damaged staging, unsafe links and ambiguous generations close the
+store. Existing unmanifested directories require explicit adoption against an
+independently trusted inventory digest. Staging cleanup is crash resumable.
+
+The default, `crypto-profiles`, `pq-hybrid` and `hybrid-signatures,fido2` full
+suites passed during REV-008, as did default-off OPAQUE. TPM
+compilation is blocked on the host by missing `tss2-sys` development files.
+A Client VM `virsh destroy` after
+the first setup file publication left a durable pending + partial state;
+recovery after boot completed forward and both root wrappers opened. Keep the
+original parallel Key Root failure and `resume::r14` result in the record.
+The final default workspace passed 566/0/8; Key Root passed 79/0/2 in five
+consecutive parallel runs, and all default workspace targets compiled.
+REV-008 is conditionally accepted within the copied Key Root library scope;
+the remaining trust-anchor, installed-service, physical-power and TPM limits
+are in `SECURITY_REVIEW.md`. Evidence lives at
+`/home/iam/yrl-review-builds/REV008-20261128-043558/`. Do not begin REV-009
+or change `main` until the REV-008 results have been reviewed.
+
+One post-change default workspace attempt also exposed a pre-existing
+`login::l7` test error: it timed a LOGIN rejected by the outer Gatekeeper,
+not the Executor password path. That test failed 2/20 isolated old runs.
+After switching it to the established inner-channel fixture, 20/20 isolated
+runs and the final full workspace passed. The original FAIL is retained in
+the review evidence.
