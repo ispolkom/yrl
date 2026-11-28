@@ -30,7 +30,10 @@ release directory and syncs both parent directories. It replaces the current
 symlink, syncs its parent, saves the ledger, runs another layout check and
 writes Audit before removing the update marker. The owner restarts services
 separately. The layout check confirms neither a service restart nor the
-health of the running service set.
+health of the running service set. It checks the installed path, owner and
+mode layout. It does not compare the release's supported crypto profiles
+with persisted peer minima or evaluate whether operator configuration will
+remain usable across an authorized binary rollback.
 
 ## Local state transitions
 
@@ -80,9 +83,16 @@ to it. The static unit mounts service state read-only for its main command.
   together. The current TPM NV counter belongs to the sealed role key
   protocol. It does not anchor releases. Owner-held Audit and trust records
   can support offline verification but no enforced updater anchor exists.
-- **NOT RUN:** Automatic activation of restored service state, fault matrix
-  for apply and Release Root, and guest power-cut regression of these
-  changes. Historical Stage 8 evidence covers its original build.
+- **FAIL:** The first QEMU staging test began immediately after service
+  initialization. On boot Audit refused its IPC identity because
+  `service/ipc/audit.pub` was empty while the private key file survived.
+  `ipc::init_keys` writes these public files without a file sync or a
+  transaction binding the public and private portions. The updater could
+  not perform Audit-dependent recovery in this trial.
+- **NOT RUN:** Automatic activation of restored service state, apply and
+  Release Root filesystem error matrix, and guest power cuts during trust
+  publication or during recovery itself. Historical Stage 8 evidence
+  covers its original build.
 
 ## Evidence from this review
 
@@ -93,19 +103,59 @@ to it. The static unit mounts service state read-only for its main command.
 | Focused updater, each of four requested feature configurations | 7 | 0 | 1 | Scoped tests only. |
 | First default workspace attempt | 370 | 1 | 7 | Stopped at `nft_stack`. The inner client timed out after SPA. |
 | Repeated default workspace | 569 | 0 | 9 | Includes rollback interruption. The final relative path change was tested separately in release suites. |
+| Full `crypto-profiles` YRL suite | 451 | 0 | 7 | Includes the final relative path change. |
+| `pq-hybrid`, initial parallel | 230 | 1 | 4 | Stopped in install suite. |
+| `pq-hybrid`, serial install rerun | 16 | 0 | 0 | Repeats the entire install target. |
+| `pq-hybrid`, remaining integration targets | 221 | 0 | 3 | Completes the integration targets beyond install. |
+| Full `hybrid-signatures,fido2` YRL suite | 460 | 0 | 7 | No hardware acceptance. |
+| Full `opaque-rfc9807` YRL suite | 451 | 0 | 7 | Software verification. |
 | Release relative path test before repair | 0 | 1 | 0 | The documented key generation command returned ENOENT after the private file rename. |
 | Final release, default | 3 | 0 | 0 | Includes relative path CLI test. |
 | Final release, hybrid signatures and FIDO2 | 4 | 0 | 0 | Includes both signature members, revocation and emergency recovery. |
 
-`cargo check --locked --workspace --all-targets` passed for the updater
-change. The standalone CLI smoke test passed two signed applies, signed
+`cargo check --locked --workspace --all-targets` passed on the final code. The standalone CLI smoke test passed two signed applies, signed
 rollback, repeat release refusal and verification of six active Audit
 records. Its signed synthetic artifact was `/bin/true`, so the smoke test
 covered updater and Audit IPC, with service health outside its scope.
-Hardware-backed TPM and FIDO2 checks are **BLOCKED** in this environment.
-The current guest power-cut and injected filesystem-error matrix are
-**NOT RUN**.
+The host TPM build is **BLOCKED** by the missing TPM2-TSS development
+package. Physical TPM and FIDO2 ceremony tests are **NOT RUN**. The
+hybrid feature suite covers software verification.
+The first guest trial retained release 1 and the pending release 2
+transaction. Audit refused startup, so the first recovery attempt remains
+**FAIL**. The repeat used a separate copy and synchronized initialization
+before starting release 2. The updater was stopped after creating
+staging and before copying metadata. After `virsh destroy` and normal
+guest boot, the updater quarantined incomplete staging, retained release
+1 and accepted an explicit signed retry of release 2. Eight Audit
+records verified. This narrowly scoped guest staging trial is **PASS**.
+A second cut placed after the update's pointer rename preserved the
+release 3 pointer and the release 2 ledger. Recovery verified release
+3, updated the ledger and refused replay. An analogous cut during
+manual rollback recovered release 2 with trusted maximum 3 and refused
+replay. The hook selected the interruption point only. All three
+cases used QEMU guest cuts and signed synthetic executable fixtures.
+
+Real ENOSPC during artifact copy on a 128 KiB tmpfs left release 1
+active. Injected EDQUOT on an artifact write and EIO on artifact fsync,
+release directory rename and directory fsync also left release 1 active.
+A new updater process accepted a signed retry or reconciled the pending
+transaction. These tests cover syscall error handling without establishing
+power-loss durability after a failed fsync.
+
+Six CLI rejection cases covered damaged manifest and signature, a missing
+or changed artifact, and symlink and hardlink artifacts. None switched
+the active pointer or created a transaction. Two competing CLI processes
+(apply and recover) were refused by the ledger lock while a primary apply
+was stopped after its pointer rename. The first concurrency attempt
+stopped before the test because Audit did not report readiness within
+the wait window. The retry exercised the lock. The first post-cut pointer
+recovery command could not find its recently uploaded test script.
+Re-uploading the script let the existing pending update recover.
+
 
 Logs are stored in
 `/home/iam/yrl-review-builds/REV009-20261128/`. The successful default
-repeat does not explain the original `nft_stack` failure.
+repeat does not explain the original `nft_stack` failure. The parallel
+`pq-hybrid` install failure read `YRL_SOCKET_GROUP=no-such-group-yrl`
+from the environment while a test in the same executable changed that
+variable. Serial success does not remove the test isolation defect.

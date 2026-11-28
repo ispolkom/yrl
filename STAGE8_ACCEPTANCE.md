@@ -234,3 +234,17 @@ build and boundaries. The independent review found remaining gaps in apply
 recovery, start coordination, release trust durability and rollback anchoring.
 See [the REV-009 model](docs/REV009_UPDATE_SECURITY_MODEL.md). Full update
 acceptance remains **FAIL**.
+
+REV-009 staging power cut on `yrl-test-02`: **FAIL** on the initial
+fresh-state trial because Audit refused an empty IPC public key after
+restart. **PASS** on a separate synchronized baseline: the previous
+release survived, incomplete staging was quarantined, and signed retry
+advanced the ledger and pointer. Both results apply to QEMU guest cuts
+at the staging boundary. See the REV-009 model and guest logs.
+
+Additional REV-009 guest cuts after the apply and rollback pointer
+renames both passed recovery and replay checks. Manual rollback
+preserved maximum release 3 while selecting release 2. Real ENOSPC
+and four injected I/O failures preserved the active release until a
+signed retry or recovery. The evidence applies to the tested boundaries
+with a synthetic executable and a temporary Audit service.

@@ -601,3 +601,11 @@ and preserves the maximum and freshness floors.
 The unresolved apply, installed startup, release trust, Audit and anchor
 boundaries are recorded in [the REV-009 model](docs/REV009_UPDATE_SECURITY_MODEL.md).
 Evidence directory: `/home/iam/yrl-review-builds/REV009-20261128/`.
+
+Verified guest boundaries include incomplete staging, apply pointer rename,
+and rollback pointer rename. A separate fresh-state power-cut trial failed
+because Audit could not load its IPC identity. Real ENOSPC and four injected
+I/O failures preserved the active release. Default workspace passed on
+repeat, and three full feature suites passed. The original default
+`nft_stack` and parallel `pq-hybrid` install failures remain in the evidence.
+The serial install rerun and remaining `pq-hybrid` integration targets passed.
