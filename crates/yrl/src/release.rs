@@ -24,7 +24,13 @@ fn atomic(path: &Path, bytes: &[u8], mode: u32) -> Result<()> {
     f.write_all(bytes)?;
     f.sync_all()?;
     fs::rename(&tmp, path)?;
-    File::open(path.parent().context("path has no parent")?)?.sync_all()?;
+    let parent = path.parent().context("path has no parent")?;
+    let parent = if parent.as_os_str().is_empty() {
+        Path::new(".")
+    } else {
+        parent
+    };
+    File::open(parent)?.sync_all()?;
     Ok(())
 }
 

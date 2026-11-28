@@ -305,3 +305,12 @@ not the Executor password path. That test failed 2/20 isolated old runs.
 After switching it to the established inner-channel fixture, 20/20 isolated
 runs and the final full workspace passed. The original FAIL is retained in
 the review evidence.
+
+## REV-009 update review
+
+REV-009 remains **FAIL** for acceptance. Local ledger and manual
+rollback fixes are scoped to the updater. The
+[REV-009 model](docs/REV009_UPDATE_SECURITY_MODEL.md) records the installed
+startup, apply recovery, Release Root, Audit and anchor gaps.
+Keep the historical Stage 8 and REV-008 results as evidence for their
+original builds and scopes.

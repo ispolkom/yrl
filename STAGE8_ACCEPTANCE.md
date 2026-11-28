@@ -226,3 +226,11 @@ REV-008 is a separate independent review of the copied `key_root` library.
 Its Client-VM power-cut experiment and forward recovery do not change the
 installed YRL/keylife acceptance recorded here. REV-008 status and evidence
 are in `SECURITY_REVIEW.md` and `docs/REV008_KEY_ROOT_MODEL.md`.
+
+## REV-009 review of Stage 8 update evidence
+
+The historical LAB-UPD and LAB-POWER results describe the original tested
+build and boundaries. The independent review found remaining gaps in apply
+recovery, start coordination, release trust durability and rollback anchoring.
+See [the REV-009 model](docs/REV009_UPDATE_SECURITY_MODEL.md). Full update
+acceptance remains **FAIL**.

@@ -589,3 +589,15 @@ Status: **CONDITIONALLY ACCEPTED** for the copied Key Root library and the
 listed local, process and QEMU tests. REV-009 remains pending review of these
 results; this status does not accept `keylife` backup/restore or installed
 component isolation.
+
+## REV-009 — Update and rollback safety
+
+Full acceptance remains **FAIL**. The updater rejects ambiguous ledger
+initialization and checks the active pointer against the ledger on clean
+entry. Manual rollback journals the authorized source, target, maximum
+and manifest digest before switching. Recovery re-verifies the target
+and preserves the maximum and freshness floors.
+
+The unresolved apply, installed startup, release trust, Audit and anchor
+boundaries are recorded in [the REV-009 model](docs/REV009_UPDATE_SECURITY_MODEL.md).
+Evidence directory: `/home/iam/yrl-review-builds/REV009-20261128/`.

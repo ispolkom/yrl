@@ -152,3 +152,16 @@ fn hybrid_release_requires_both_signatures_at_every_trust_boundary() {
     assert_eq!(store.minimum_root, 2);
     assert!(parse_delegation(&historical, &store).is_err());
 }
+
+#[test]
+fn rev009_release_keygen_accepts_names_in_the_current_directory() {
+    let directory = tempfile::tempdir().unwrap();
+    let result = std::process::Command::new(env!("CARGO_BIN_EXE_yrl-release"))
+        .current_dir(directory.path())
+        .args(["keygen", "root.key", "root.pub"])
+        .output()
+        .unwrap();
+    assert!(result.status.success());
+    assert!(directory.path().join("root.key").is_file());
+    assert!(directory.path().join("root.pub").is_file());
+}

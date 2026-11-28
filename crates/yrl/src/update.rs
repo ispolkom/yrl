@@ -2,7 +2,7 @@
 use crate::auditlog::{Event, LEVEL_NONE, RESULT_ERROR, RESULT_OK};
 use anyhow::{bail, Context, Result};
 use std::fs::{self, File, OpenOptions};
-use std::io::Write;
+use std::io::{Read, Write};
 use std::os::fd::AsRawFd;
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
@@ -49,14 +49,25 @@ impl State {
         if f.len() != 7 || f[0] != "YRL-UPDATE-STATE-1" {
             bail!("invalid update state")
         };
-        Ok(Self {
+        let state = Self {
             max: f[1].parse()?,
             current: unopt(f[2])?,
             previous: unopt(f[3])?,
             time_floor: f[4].parse()?,
             data_format: f[5].parse()?,
             metadata_expiry: f[6].parse()?,
-        })
+        };
+        if state.data_format != 1
+            || [state.current, state.previous]
+                .into_iter()
+                .flatten()
+                .any(|n| n > state.max)
+            || state.previous.is_some()
+                && (state.current.is_none() || state.current == state.previous)
+        {
+            bail!("inconsistent update state");
+        }
+        Ok(state)
     }
 }
 fn opt(v: Option<u64>) -> String {
@@ -80,30 +91,98 @@ fn atomic(path: &Path, bytes: &[u8]) -> Result<()> {
     File::open(path.parent().context("no parent")?)?.sync_all()?;
     Ok(())
 }
-fn load_state(dir: &Path) -> Result<State> {
-    let p = dir.join("state");
-    let mut file = match OpenOptions::new()
+fn read_private(path: &Path) -> std::io::Result<File> {
+    let f = OpenOptions::new()
         .read(true)
-        .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC)
-        .open(&p)
-    {
-        Ok(f) => f,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(State::default()),
-        Err(e) => return Err(e.into()),
-    };
-    let m = file.metadata()?;
+        .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC | libc::O_NONBLOCK)
+        .open(path)?;
+    let m = f.metadata()?;
     if !m.is_file()
         || m.nlink() != 1
         || m.uid() != unsafe { libc::geteuid() }
         || m.permissions().mode() & 0o077 != 0
         || m.len() > 4096
     {
-        bail!("unsafe update state file");
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            "unsafe update metadata file",
+        ));
     }
-    let mut bytes = Vec::new();
-    use std::io::Read;
-    file.read_to_end(&mut bytes)?;
-    State::parse(&bytes)
+    Ok(f)
+}
+
+fn read_metadata(path: &Path) -> std::io::Result<String> {
+    let mut text = String::new();
+    read_private(path)?.take(4097).read_to_string(&mut text)?;
+    if text.len() > 4096 {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            "oversized update metadata file",
+        ));
+    }
+    Ok(text)
+}
+
+fn load_state(dir: &Path) -> Result<State> {
+    State::parse(read_metadata(&dir.join("state"))?.as_bytes())
+}
+
+fn entry_exists(path: &Path) -> Result<bool> {
+    match fs::symlink_metadata(path) {
+        Ok(_) => Ok(true),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(e) => Err(e.into()),
+    }
+}
+
+fn pointer(n: u64) -> PathBuf {
+    PathBuf::from(format!("releases/{n:020}/artifacts"))
+}
+
+fn active_pointer(root: &Path) -> Result<Option<PathBuf>> {
+    match fs::read_link(root.join("current")) {
+        Ok(path) if path == Path::new("unconfigured") => Ok(None),
+        Ok(path) => Ok(Some(path)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e.into()),
+    }
+}
+
+fn require_current(root: &Path, expected: Option<u64>) -> Result<()> {
+    if active_pointer(root)? != expected.map(pointer) {
+        bail!("active release pointer disagrees with update ledger");
+    }
+    Ok(())
+}
+
+fn load_for_apply(root: &Path, ledger: &Path) -> Result<State> {
+    if entry_exists(&ledger.join("state"))? {
+        let state = load_state(ledger)?;
+        require_current(root, state.current)?;
+        return Ok(state);
+    }
+    let active = active_pointer(root)?;
+    if active.as_ref().is_some_and(|path| *path != pointer(0)) {
+        bail!("update ledger missing for an initialized installation");
+    }
+    for entry in fs::read_dir(root.join("releases"))? {
+        if entry?.file_name() != "00000000000000000000" {
+            bail!("update ledger missing with existing release directories");
+        }
+    }
+    for entry in fs::read_dir(root)? {
+        if entry?
+            .file_name()
+            .to_string_lossy()
+            .starts_with(".staging-")
+        {
+            bail!("update ledger missing with existing staging directories");
+        }
+    }
+    Ok(State {
+        current: active.map(|_| 0),
+        ..State::default()
+    })
 }
 fn save_state(dir: &Path, s: &State) -> Result<()> {
     atomic(&dir.join("state"), &s.encode())
@@ -118,6 +197,14 @@ fn lock_ledger(ledger: &Path) -> Result<File> {
         .mode(0o600)
         .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC)
         .open(ledger.join("lock"))?;
+    let metadata = lock.metadata()?;
+    if !metadata.is_file()
+        || metadata.nlink() != 1
+        || metadata.uid() != unsafe { libc::geteuid() }
+        || metadata.permissions().mode() & 0o077 != 0
+    {
+        bail!("unsafe update lock file");
+    }
     if unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
         return Err(std::io::Error::last_os_error()).context("cannot lock update ledger");
     }
@@ -134,6 +221,10 @@ fn ensure_dir(path: &Path, mode: u32) -> Result<()> {
         fs::create_dir_all(path)?;
         fs::set_permissions(path, fs::Permissions::from_mode(mode))?;
     }
+    check_dir(path)
+}
+
+fn check_dir(path: &Path) -> Result<()> {
     let m = fs::symlink_metadata(path)?;
     if !m.is_dir() || m.uid() != unsafe { libc::geteuid() } || m.permissions().mode() & 0o022 != 0 {
         bail!("unsafe update directory {}", path.display())
@@ -203,7 +294,9 @@ fn health(release: &Path, yrl_state: &Path) -> Result<()> {
     };
     let mut command = Command::new(yrld);
     command.args(["install", "check"]).arg(yrl_state);
-    if std::env::var_os("YRL_UPDATE_RESTRICTED_HEALTH").as_deref() == Some(std::ffi::OsStr::new("1")) {
+    if std::env::var_os("YRL_UPDATE_RESTRICTED_HEALTH").as_deref()
+        == Some(std::ffi::OsStr::new("1"))
+    {
         command.args(["/run/yrl", "--restricted-update-health"]);
     }
     let mut child = command
@@ -265,6 +358,13 @@ fn verify_installed(
 }
 
 fn verify_staged(dir: &Path, trust: &Path, now: u64) -> Result<crate::release::Manifest> {
+    for path in [
+        dir.to_path_buf(),
+        dir.join("metadata"),
+        dir.join("artifacts"),
+    ] {
+        check_dir(&path)?;
+    }
     let meta = dir.join("metadata");
     crate::release::verify_release(
         &dir.join("artifacts"),
@@ -278,7 +378,9 @@ fn verify_staged(dir: &Path, trust: &Path, now: u64) -> Result<crate::release::M
 
 fn verify_rollback(root: &Path, n: u64, trust: &Path) -> Result<crate::release::Manifest> {
     let dir = release_dir(root, n);
+    check_dir(&dir)?;
     let meta = dir.join("metadata");
+    check_dir(&meta)?;
     let manifest = crate::release::Manifest::parse(&fs::read(meta.join("manifest.txt"))?)?;
     let store = crate::release::load_trust(trust)?;
     let delegation = crate::release::parse_delegation(&meta.join("delegation.txt"), &store)?;
@@ -301,15 +403,10 @@ pub async fn apply(
     ensure_dir(root, 0o755)?;
     ensure_dir(&root.join("releases"), 0o755)?;
     let _lock = lock_ledger(ledger)?;
-    if ledger.join("transaction").exists() {
+    if entry_exists(&ledger.join("transaction"))? {
         bail!("an interrupted update exists; run yrl-update recover first")
     }
-    let mut state = load_state(ledger)?;
-    if state.current.is_none()
-        && fs::read_link(root.join("current")).is_ok_and(|p| p == Path::new("releases/00000000000000000000/artifacts"))
-    {
-        state.current = Some(0);
-    }
+    let mut state = load_for_apply(root, ledger)?;
     if now < state.time_floor {
         bail!("system time moved behind the trusted update time floor")
     }
@@ -356,7 +453,8 @@ pub async fn apply(
     }
     let final_dir = release_dir(root, manifest.number);
     fs::rename(&stage, &final_dir)?;
-    File::open(&root.join("releases"))?.sync_all()?;
+    File::open(root.join("releases"))?.sync_all()?;
+    File::open(root)?.sync_all()?;
     switch(root, Some(manifest.number))?;
     let old = state.current;
     state.previous = old;
@@ -395,9 +493,22 @@ pub async fn recover(
     now: u64,
     audit: &crate::audit::AuditClient,
 ) -> Result<()> {
+    check_dir(root)?;
+    check_dir(&root.join("releases"))?;
     let _lock = lock_ledger(ledger)?;
-    let tx = fs::read_to_string(ledger.join("transaction"))?;
+    let tx = read_metadata(&ledger.join("transaction"))?;
     let f: Vec<_> = tx.split_whitespace().collect();
+    if f.len() == 5 && f[0] == "YRL-UPDATE-ROLLBACK-1" {
+        return finish_rollback(
+            root,
+            ledger,
+            trust,
+            f[1].parse()?,
+            f[2].parse()?,
+            f[3].parse()?,
+            f[4],
+        );
+    }
     if f.len() != 4 || f[0] != "YRL-UPDATE-TXN-1" {
         bail!("invalid update transaction")
     };
@@ -407,10 +518,20 @@ pub async fn recover(
     if n < state.max || now < state.time_floor {
         bail!("interrupted release is behind the trusted release or time floor");
     }
+    let active = active_pointer(root)?;
+    if (state.current != old && state.current != Some(n))
+        || (active != old.map(pointer) && active != Some(pointer(n)))
+    {
+        bail!("interrupted update disagrees with active release or ledger");
+    }
     let final_dir = release_dir(root, n);
-    if !final_dir.exists() {
+    if !entry_exists(&final_dir)? {
+        require_current(root, old)?;
+        if state.current != old || state.max >= n {
+            bail!("published update is missing its release directory");
+        }
         let stage = root.join(format!(".staging-{n:020}"));
-        if !stage.exists() {
+        if !entry_exists(&stage)? {
             note(audit, "update_failed", n, RESULT_ERROR).await?;
             clear_transaction(ledger)?;
             bail!("update interrupted before staging; active release unchanged")
@@ -418,12 +539,13 @@ pub async fn recover(
         let manifest = verify_staged(&stage, trust, now);
         match manifest {
             Ok(manifest)
-                if manifest.number == n && blake3::hash(&manifest.encode()).to_hex().as_str()
-                    == f[3] =>
+                if manifest.number == n
+                    && blake3::hash(&manifest.encode()).to_hex().as_str() == f[3] =>
             {
                 health(&stage, yrl_state)?;
                 fs::rename(&stage, &final_dir)?;
-                File::open(&root.join("releases"))?.sync_all()?;
+                File::open(root.join("releases"))?.sync_all()?;
+                File::open(root)?.sync_all()?;
             }
             _ => {
                 let quarantine = root.join(format!(".failed-{n:020}-{}", std::process::id()));
@@ -435,9 +557,7 @@ pub async fn recover(
         }
     }
     let manifest = verify_installed(root, n, trust, now)?;
-    if blake3::hash(&manifest.encode()).to_hex().as_str()
-        != f[3]
-    {
+    if blake3::hash(&manifest.encode()).to_hex().as_str() != f[3] {
         bail!("published manifest differs from transaction")
     }
     health(&final_dir, yrl_state)?;
@@ -466,23 +586,89 @@ pub async fn rollback(
     yrl_state: &Path,
     audit: &crate::audit::AuditClient,
 ) -> Result<()> {
+    check_dir(root)?;
+    check_dir(&root.join("releases"))?;
     let _lock = lock_ledger(ledger)?;
-    if ledger.join("transaction").exists() {
+    if entry_exists(&ledger.join("transaction"))? {
         bail!("an interrupted update exists; run yrl-update recover first");
     }
-    let mut state = load_state(ledger)?;
+    let state = load_state(ledger)?;
+    require_current(root, state.current)?;
+    let source = state.current.context("no active release")?;
     let target = state
         .previous
         .context("no pre-authorized rollback release")?;
-    let dir = release_dir(root, target);
-    verify_rollback(root, target, trust)?;
-    health(&dir, yrl_state)?;
+    let manifest = verify_rollback(root, target, trust)?;
+    health(&release_dir(root, target), yrl_state)?;
+    let digest = blake3::hash(&manifest.encode()).to_hex();
+    // Audit acknowledges the authorized transition before the journal can
+    // publish it. Recovery must still verify the target under current trust.
     note(audit, "update_rollback", target, RESULT_OK).await?;
-    switch(root, Some(target))?;
-    state.current = Some(target);
-    state.previous = None;
-    save_state(ledger, &state)?;
-    Ok(())
+    begin_rollback(ledger, source, target, state.max, digest.as_str())?;
+    finish_rollback(
+        root,
+        ledger,
+        trust,
+        source,
+        target,
+        state.max,
+        digest.as_str(),
+    )
+}
+
+fn begin_rollback(ledger: &Path, source: u64, target: u64, max: u64, digest: &str) -> Result<()> {
+    atomic(
+        &ledger.join("transaction"),
+        format!("YRL-UPDATE-ROLLBACK-1 {source} {target} {max} {digest}\n").as_bytes(),
+    )
+}
+
+fn rollback_state(root: &Path, state: &State, source: u64, target: u64, max: u64) -> Result<()> {
+    let active = active_pointer(root)?;
+    if source == target || source > max || target > max || max != state.max {
+        bail!("rollback transaction has invalid release bounds");
+    }
+    match (state.current, state.previous) {
+        (Some(current), Some(previous))
+            if current == source
+                && previous == target
+                && (active == Some(pointer(source)) || active == Some(pointer(target))) =>
+        {
+            Ok(())
+        }
+        (Some(current), None) if current == target && active == Some(pointer(target)) => Ok(()),
+        _ => bail!("rollback transaction disagrees with active release or ledger"),
+    }
+}
+
+fn finish_rollback(
+    root: &Path,
+    ledger: &Path,
+    trust: &Path,
+    source: u64,
+    target: u64,
+    max: u64,
+    digest: &str,
+) -> Result<()> {
+    let mut state = load_state(ledger)?;
+    rollback_state(root, &state, source, target, max)?;
+    let manifest = verify_rollback(root, target, trust)?;
+    if blake3::hash(&manifest.encode()).to_hex().as_str() != digest {
+        bail!("rollback target differs from verified transaction");
+    }
+    if state.current != Some(target) {
+        switch(root, Some(target))?;
+        #[cfg(test)]
+        if std::env::var_os("YRL_TEST_KILL_AFTER_ROLLBACK_SWITCH").as_deref()
+            == Some(root.as_os_str())
+        {
+            unsafe { libc::raise(libc::SIGKILL) };
+        }
+        state.current = Some(target);
+        state.previous = None;
+        save_state(ledger, &state)?;
+    }
+    clear_transaction(ledger)
 }
 
 #[cfg(test)]
@@ -530,5 +716,131 @@ mod tests {
         assert!(lock_ledger(&ledger).is_err());
         drop(first);
         lock_ledger(&ledger).unwrap();
+    }
+
+    #[test]
+    fn rev009_missing_ledger_must_not_reset_a_previous_release_floor() {
+        let d = tempfile::tempdir().unwrap();
+        let ledger = d.path().join("ledger");
+        fs::create_dir(&ledger).unwrap();
+        fs::create_dir(d.path().join("releases")).unwrap();
+        assert_eq!(load_for_apply(d.path(), &ledger).unwrap().max, 0);
+        fs::create_dir(release_dir(d.path(), 2)).unwrap();
+        assert!(load_for_apply(d.path(), &ledger).is_err());
+    }
+
+    #[test]
+    fn rev009_interrupted_rollback_keeps_the_release_floor() {
+        let d = tempfile::tempdir().unwrap();
+        let ledger = d.path().join("ledger");
+        fs::create_dir(&ledger).unwrap();
+        let mut state = State {
+            max: 3,
+            current: Some(2),
+            previous: Some(1),
+            time_floor: 100,
+            data_format: 1,
+            metadata_expiry: 200,
+        };
+        save_state(&ledger, &state).unwrap();
+        switch(d.path(), Some(2)).unwrap();
+        begin_rollback(&ledger, 2, 1, 3, "test").unwrap();
+        switch(d.path(), Some(1)).unwrap();
+        assert!(require_current(d.path(), state.current).is_err());
+        assert!(rollback_state(d.path(), &state, 2, 1, 3).is_ok());
+        assert!(rollback_state(d.path(), &state, 2, 1, 2).is_err());
+        state.current = Some(1);
+        state.previous = None;
+        save_state(&ledger, &state).unwrap();
+        assert!(rollback_state(d.path(), &load_state(&ledger).unwrap(), 2, 1, 3).is_ok());
+    }
+    #[test]
+    fn rev009_recover_signed_rollback() {
+        use crate::release::*;
+        let d = tempfile::tempdir().unwrap();
+        let root = d.path();
+        let trust = root.join("trust");
+        let ledger = root.join("ledger");
+        let release = release_dir(root, 1);
+        let artifacts = release.join("artifacts");
+        let metadata = release.join("metadata");
+        fs::create_dir_all(&artifacts).unwrap();
+        fs::create_dir(&metadata).unwrap();
+        fs::create_dir(&ledger).unwrap();
+        let (root_key, root_pub) = (root.join("root.key"), root.join("root.pub"));
+        let (delegate_key, delegate_pub) = (root.join("delegate.key"), root.join("delegate.pub"));
+        generate_key(&root_key, &root_pub).unwrap();
+        init_trust(&root_pub, &trust).unwrap();
+        generate_key(&delegate_key, &delegate_pub).unwrap();
+        let cert = metadata.join("delegation.txt");
+        let manifest = metadata.join("manifest.txt");
+        let signature = metadata.join("manifest.sig");
+        delegate(&trust, &root_key, &delegate_pub, 1, 10, 100, 1, 2, &cert).unwrap();
+        fs::write(artifacts.join("yrld"), b"synthetic artifact").unwrap();
+        create_manifest(
+            &artifacts,
+            1,
+            "1",
+            "linux",
+            std::env::consts::ARCH,
+            1,
+            1,
+            1,
+            20,
+            90,
+            1,
+            &manifest,
+        )
+        .unwrap();
+        sign_manifest(&manifest, &cert, &delegate_key, &signature, &trust).unwrap();
+
+        let state = State {
+            max: 2,
+            current: Some(2),
+            previous: Some(1),
+            time_floor: 100,
+            data_format: 1,
+            metadata_expiry: 200,
+        };
+        save_state(&ledger, &state).unwrap();
+        switch(root, Some(2)).unwrap();
+        let digest = blake3::hash(&verify_rollback(root, 1, &trust).unwrap().encode()).to_hex();
+        begin_rollback(&ledger, 2, 1, 2, digest.as_str()).unwrap();
+        use std::os::unix::process::ExitStatusExt;
+        for _ in 0..2 {
+            let exit = Command::new(std::env::current_exe().unwrap())
+                .args([
+                    "--exact",
+                    "update::tests::rev009_rollback_child",
+                    "--ignored",
+                ])
+                .env("YRL_TEST_KILL_AFTER_ROLLBACK_SWITCH", root)
+                .env("YRL_TEST_ROLLBACK_DIGEST", digest.as_str())
+                .status()
+                .unwrap();
+            assert_eq!(exit.signal(), Some(libc::SIGKILL));
+            require_current(root, Some(1)).unwrap();
+            assert_eq!(load_state(&ledger).unwrap().current, Some(2));
+            assert!(entry_exists(&ledger.join("transaction")).unwrap());
+        }
+
+        finish_rollback(root, &ledger, &trust, 2, 1, 2, digest.as_str()).unwrap();
+        let recovered = load_for_apply(root, &ledger).unwrap();
+        assert_eq!(recovered.current, Some(1));
+        assert_eq!(recovered.previous, None);
+        assert_eq!(recovered.max, 2);
+        assert_eq!(recovered.time_floor, 100);
+        assert_eq!(recovered.metadata_expiry, 200);
+        assert!(!entry_exists(&ledger.join("transaction")).unwrap());
+    }
+    #[test]
+    #[ignore = "subprocess for rev009_recover_signed_rollback"]
+    fn rev009_rollback_child() {
+        let root = PathBuf::from(std::env::var_os("YRL_TEST_KILL_AFTER_ROLLBACK_SWITCH").unwrap());
+        let digest = std::env::var("YRL_TEST_ROLLBACK_DIGEST").unwrap();
+        let ledger = root.join("ledger");
+        let _lock = lock_ledger(&ledger).unwrap();
+        finish_rollback(&root, &ledger, &root.join("trust"), 2, 1, 2, &digest).unwrap();
+        panic!("rollback subprocess did not stop at pointer publication");
     }
 }
