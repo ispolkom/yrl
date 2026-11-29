@@ -24,6 +24,10 @@ fn ensure_private_dir(dir: &Path) -> Result<()> {
         fs::create_dir_all(dir)?;
         fs::set_permissions(dir, fs::Permissions::from_mode(0o700))?;
     }
+    check_private_dir(dir)
+}
+
+fn check_private_dir(dir: &Path) -> Result<()> {
     let m = fs::symlink_metadata(dir)?;
     if !m.file_type().is_dir() || m.uid() != unsafe { libc::geteuid() } { bail!("key directory is not owned by this service: {}", dir.display()); }
     let mode = m.permissions().mode() & 0o777;
@@ -64,16 +68,39 @@ pub fn init(dir: &Path) -> Result<KeyPair> {
     }
     let mut f = fs::OpenOptions::new().write(true).create_new(true).mode(0o600).custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC).open(&path)?;
     std::io::Write::write_all(&mut f, body.as_bytes())?; f.sync_all()?;
+    fs::File::open(dir)?.sync_all()?;
     Ok(kp)
 }
 
+pub fn load_private_for_public_repair(dir: &Path) -> Result<KeyPair> {
+    let metadata = fs::symlink_metadata(dir)?;
+    if !metadata.is_dir() || metadata.mode() & 0o077 != 0
+        || (metadata.uid() != unsafe { libc::geteuid() } && unsafe { libc::geteuid() } != 0) {
+        bail!("unsafe IPC private key directory");
+    }
+    parse_key_file_with_owner(&key_path(dir), metadata.uid())
+}
+
 pub fn load(dir: &Path) -> Result<KeyPair> {
-    ensure_private_dir(dir)?;
+    check_private_dir(dir)?;
     let path = key_path(dir);
     let key = parse_key_file(&path)?;
     let public_path = dir.with_extension("pub");
-    if public_path.exists() && hex::decode(fs::read_to_string(&public_path)?.trim())? != key.public {
-        bail!("public key does not match private key in {}", dir.display());
+    if fs::symlink_metadata(&public_path).is_ok() {
+        use std::io::Read;
+        let mut file = fs::OpenOptions::new().read(true)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC | libc::O_NONBLOCK)
+            .open(&public_path)?;
+        let metadata = file.metadata()?;
+        if !metadata.is_file() || metadata.nlink() != 1 || metadata.len() > 128
+            || metadata.mode() & 0o022 != 0 {
+            bail!("unsafe public key in {}", dir.display());
+        }
+        let mut text = String::new();
+        file.read_to_string(&mut text)?;
+        if hex::decode(text.trim())? != key.public {
+            bail!("public key does not match private key in {}", dir.display());
+        }
     }
     Ok(key)
 }
@@ -82,7 +109,7 @@ pub fn load(dir: &Path) -> Result<KeyPair> {
 /// another user. The returned buffer clears itself when dropped.
 pub fn read_secret_hex(path: &Path, length: usize) -> Result<Zeroizing<Vec<u8>>> {
     use std::io::Read;
-    let mut f = fs::OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC).open(path)?;
+    let mut f = fs::OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC | libc::O_NONBLOCK).open(path)?;
     let m = f.metadata()?;
     if !m.file_type().is_file() || m.nlink() != 1 || m.uid() != unsafe { libc::geteuid() } || m.mode() & 0o077 != 0 || m.len() > (length * 2 + 2) as u64 {
         bail!("unsafe secret file {}", path.display());
@@ -95,6 +122,10 @@ pub fn read_secret_hex(path: &Path, length: usize) -> Result<Zeroizing<Vec<u8>>>
 }
 
 fn parse_key_file(path: &Path) -> Result<KeyPair> {
+    parse_key_file_with_owner(path, unsafe { libc::geteuid() })
+}
+
+fn parse_key_file_with_owner(path: &Path, expected_uid: u32) -> Result<KeyPair> {
     use std::io::Read;
     #[cfg(feature = "tpm2")]
     {
@@ -110,9 +141,9 @@ fn parse_key_file(path: &Path) -> Result<KeyPair> {
         }
         if policy.requirement == crate::tpm::Requirement::Required { bail!("required TPM key is missing") }
     }
-    let mut f = fs::OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC).open(path)?;
+    let mut f = fs::OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC | libc::O_NONBLOCK).open(path)?;
     let m = f.metadata()?;
-    if !m.file_type().is_file() || m.nlink() != 1 || m.uid() != unsafe { libc::geteuid() } || m.mode() & 0o077 != 0 || m.len() > 256 {
+    if !m.file_type().is_file() || m.nlink() != 1 || m.uid() != expected_uid || m.mode() & 0o077 != 0 || m.len() > 256 {
         bail!("private key {} has unsafe owner, mode, type or size", path.display());
     }
     let mut text = Zeroizing::new(String::new());

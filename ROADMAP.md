@@ -10,7 +10,7 @@ The follow-up order remains appropriate for the code as reviewed:
 | Review | Next scope | Reason for order |
 |---|---|---|
 | REV-008 | Recover interrupted Key Root transactions | Conditionally accepted for the copied Key Root library after journal, concurrency, fault and one QEMU guest power-cut test. This does not accept `keylife` or the updater. |
-| REV-009 | Update, restore and rollback safety | Independent review remains FAIL. The rollback journal preserves local version floors. Installed startup, apply recovery, Release Root durability and independent update anchoring remain open. See [the REV-009 model](docs/REV009_UPDATE_SECURITY_MODEL.md). |
+| REV-009 | Update, restore and rollback safety | Independent review remains FAIL. The rollback journal preserves local version floors. R1 is conditionally accepted for tested IPC identity publication, explicit public-key repair and mandatory installed Audit sources after independent follow-up (2,469 PASS, 0 FAIL, 37 IGNORED). Installed generation coordination, Release Root durability and independent update anchoring remain open. Review R1 before starting R2. See [the REV-009 model](docs/REV009_UPDATE_SECURITY_MODEL.md) and [the R1 model](docs/REV009_R1_IPC_AUDIT_MODEL.md). |
 | REV-010 | Installed component isolation | `yrld serve` is a single-process test path. The separate Gatekeeper, Executor, Broker, Audit and Firewall identities and filesystem policies require installed acceptance. |
 | REV-011 | Long-duration load and impaired networks | The earlier ten-minute three-route workload is a useful baseline, not a soak or WAN acceptance. |
 | REV-012 | Performance | Measure after correctness, recovery and resource behavior are settled. |

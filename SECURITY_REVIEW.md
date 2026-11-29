@@ -609,3 +609,56 @@ I/O failures preserved the active release. Default workspace passed on
 repeat, and three full feature suites passed. The original default
 `nft_stack` and parallel `pq-hybrid` install failures remain in the evidence.
 The serial install rerun and remaining `pq-hybrid` integration targets passed.
+
+## REV-009-R1 — IPC identity and Audit initialization
+
+R1 reproduced three CRITICAL defects: `ipc::init_keys` did not durably publish
+the seven public identities, `ipc::load_audit` silently omitted missing
+mandatory source keys, and IPC readers accepted a public file owned by a
+service account able to modify its trusted contents. On a fresh guest, the
+prior binary left all seven public files empty after QEMU guest power cut
+without global `sync`.
+The reviewed binary synchronizes private and public publication, refuses
+partial reinitialization, and offers explicit offline public-key repair only
+against an independently retained seven-key inventory. IPC readers require
+public files to have the protected directory's owner. `keylife::restore`
+and CLI `serve` use the same complete identity check. Installed Audit now
+refuses each of five mandatory sources separately when absent or malformed.
+Twenty-one initialization SIGKILL boundaries, seven repair SIGKILL
+boundaries, repeat interruption, concurrent initialization, guest cuts,
+installed separate-user startup and Audit-backed updater recovery passed.
+
+Independent R1 review reproduced three additional defects: repair accepted
+an internally spaced public key that services rejected; PID-based temporary
+names blocked recovery after a stale-file collision; and an installed Owner
+operation proceeded after loss of `audit.pub`. Repair now uses the same
+strict HEX parser as service loading, and publication reserves unpredictable
+`create_new` names while leaving stale files untouched. `audit_client`
+returns an error for damaged installed IPC state, while configurations
+without installed IPC retain their optional path. Installed Executor,
+Gatekeeper, Broker and Firewall require Audit credentials at startup;
+updater operations continue to require acknowledged Audit events. An
+additional red test found `device_revoke` missing from the Owner Audit event
+allowlist; the allowlist and security-journal classification were corrected.
+The root-only Cargo test that previously returned without checking ownership
+for nonroot runners was removed; ownership is evidenced by the installed VM
+test. The initial red tests, the intermediate `enroll::n9` regression and
+its fix, and the setup-limited health-check failure are retained in the
+R1 evidence directory. The exact caller boundaries and remaining gaps are
+in [the R1 model](docs/REV009_R1_IPC_AUDIT_MODEL.md).
+
+The previous source revision had 2,429 PASS / 0 FAIL / 37 IGNORED; it is
+retained as historical evidence. The final R1 source has **2,469 PASS /
+0 FAIL / 0 SKIP / 37 IGNORED**: default workspace 587/0/9;
+crypto-profiles 468/0/7; pq-hybrid 469/0/7;
+hybrid-signatures,fido2 477/0/7; opaque-rfc9807 468/0/7.
+`cargo check --workspace --all-targets` passed. The initial feature runs
+retain an unexplained intermittent `broker::b7` EOF and a `files::f13`
+throughput-threshold FAIL; isolated and complete repeats passed. R1 is
+**CONDITIONALLY ACCEPTED** for the tested software-key and installed IPC
+paths. It does not prove physical host power-loss durability, replacement
+of a partial private key without trusted backup, TPM-backed identity
+recovery, or a root-held inventory against full host rollback. Full
+REV-009 acceptance remains **FAIL**.
+See [the R1 model](docs/REV009_R1_IPC_AUDIT_MODEL.md) and evidence in
+`/home/iam/yrl-review-builds/REV009-R1-20261129/`.

@@ -32,7 +32,7 @@ async fn run(a: &[String]) -> Result<i32> {
         }
         Some("export") if a.len() == 4 => {
             let source = PathBuf::from(&a[2]);
-            let client = yrl::ipc::audit_client(&source, "owner").context("Audit owner IPC is not configured")?;
+            let client = yrl::ipc::audit_client(&source, "owner")?.context("Audit owner IPC is not configured")?;
             yrl::auditexport::export(&source, &PathBuf::from(&a[3]), &client).await?;
             println!("authenticated Audit export created"); Ok(0)
         }

@@ -314,3 +314,23 @@ rollback fixes are scoped to the updater. The
 startup, apply recovery, Release Root, Audit and anchor gaps.
 Keep the historical Stage 8 and REV-008 results as evidence for their
 original builds and scopes.
+
+## REV-009-R1 IPC and Audit initialization
+
+R1 is conditionally accepted for tested software-key installed IPC/Audit paths;
+full REV-009 remains FAIL. The final regression is 2,469 PASS, 0 FAIL,
+0 SKIP, 37 IGNORED across five configurations, with all-targets check PASS.
+The model and exact per-configuration counts are in
+[the R1 model](docs/REV009_R1_IPC_AUDIT_MODEL.md); evidence is in
+`/home/iam/yrl-review-builds/REV009-R1-20261129/`. The original fresh-guest
+failure with the old binary, both initial feature-suite failures, reviewed
+guest trials, and installed separate-user results are retained. Public-key
+repair requires an independently trusted seven-key inventory; a partial
+private key cannot be rebuilt automatically. The independent follow-up
+also closed strict public-key parsing, stale PID temporary collision,
+installed Audit fail-open and the missing Owner `device_revoke` allowlist
+entry. The intermediate `enroll::n9` FAIL is preserved with its fix.
+The final guest cut, installed service checks and Audit-dependent updater
+recovery passed with the final binaries. TPM remains BLOCKED; full-state
+rollback without an independent anchor remains outside R1. Do not start R2 until these
+R1 results have been independently reviewed.

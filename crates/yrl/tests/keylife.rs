@@ -36,6 +36,17 @@ fn encrypted_recovery_rotation_revocation_and_legacy_migration() {
     assert_eq!(keys::load(&restored).unwrap().public, server.public);
     assert_eq!(keys::load(&restored.join("ipc/executor")).unwrap().public, old_exec);
     drop(yrl::audit::AuditService::open(&restored, 5).unwrap());
+    std::fs::remove_file(restored.join("ipc/firewall.pub")).unwrap();
+    let rejected_rotation = root.path().join("missing-public-rotation.gpg");
+    assert!(keylife::rotate(&restored, "firewall", &rejected_rotation, &fingerprint).is_err());
+    assert!(!rejected_rotation.exists(), "rotation backed up an incomplete IPC identity");
+    let rejected_migration = root.path().join("missing-public-migration.gpg");
+    assert!(keylife::migrate(&restored, &rejected_migration, &fingerprint).is_err());
+    assert!(!rejected_migration.exists(), "migration backed up an incomplete IPC identity");
+    let incomplete_backup = root.path().join("missing-public.gpg");
+    keylife::backup(&restored, &incomplete_backup, &fingerprint).unwrap();
+    assert!(keylife::restore(&incomplete_backup, &root.path().join("missing-public-restored")).is_err(),
+        "a backup missing a published IPC identity was accepted");
     let mut damaged = ciphertext.clone();
     let middle = damaged.len() / 2;
     damaged[middle] ^= 1;

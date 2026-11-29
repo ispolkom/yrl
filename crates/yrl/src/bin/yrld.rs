@@ -73,12 +73,17 @@ async fn main() {
         },
         Some("audit") => audit(&a[2], &a).await,
         Some("firewall") => firewall(&a[2], &a).await,
+        Some("ipc-repair-public") if a.len() == 4 => {
+            let state = std::path::Path::new(&a[2]);
+            yrl::keylife::offline_guard(state).and_then(|_guard|
+                yrl::ipc::repair_public_keys(state, std::path::Path::new(&a[3])))
+        },
         Some("install") => install_cmd(&a),
         Some("executor") => executor(&a[2], &a).await,
         Some("broker") => broker(&a[2], &a).await,
         Some("gatekeeper") => gatekeeper(&a[2], &a[3], a.iter().position(|x| x == "--relay").and_then(|i| a.get(i + 1)).cloned(), &a).await,
         Some("serve") => serve(&a[2], &a[3], a.iter().position(|x| x == "--relay").and_then(|i| a.get(i + 1)).cloned()).await,
-        _ => Err(anyhow::anyhow!("usage: yrld keys backup|restore|rotate|migrate|revoke-device ... | firewall <dir> --ports 2222[,..] [--backend mock|nft] [--max-ttl N] [--allow-loopback] | install accounts|tmpfiles [run-dir]|layout <dir> [run-dir]|check <dir> [run-dir] | gatekeeper … [--spa udp-addr --work-port P] | audit <dir> | audit verify <dir> | audit repair <dir> | enroll enable <dir> [--ttl N] [--rights csv] | broker <dir> [--exec-uid N] [--exec-exe PATH] | executor <dir> [--gate-uid N] [--gate-exe PATH] | gatekeeper <dir> <addr:port|-> [--relay host:port] | init <dir> | authorize <dir> <client-public-hex> <label> <rights> | passwd <dir> <login> <rights|-> [system-user] (password from the terminal or stdin) | serve <dir> <addr:port|-> [--relay host:port]")),
+        _ => Err(anyhow::anyhow!("usage: yrld ipc-repair-public STATE TRUSTED_INVENTORY | keys backup|restore|rotate|migrate|revoke-device ... | firewall <dir> --ports 2222[,..] [--backend mock|nft] [--max-ttl N] [--allow-loopback] | install accounts|tmpfiles [run-dir]|layout <dir> [run-dir]|check <dir> [run-dir] | gatekeeper … [--spa udp-addr --work-port P] | audit <dir> | audit verify <dir> | audit repair <dir> | enroll enable <dir> [--ttl N] [--rights csv] | broker <dir> [--exec-uid N] [--exec-exe PATH] | executor <dir> [--gate-uid N] [--gate-exe PATH] | gatekeeper <dir> <addr:port|-> [--relay host:port] | init <dir> | authorize <dir> <client-public-hex> <label> <rights> | passwd <dir> <login> <rights|-> [system-user] (password from the terminal or stdin) | serve <dir> <addr:port|-> [--relay host:port]")),
     };
     if let Err(e) = r {
         eprintln!("error: {e}");
@@ -128,7 +133,7 @@ async fn fido_import(
         anyhow::bail!("account or device is not authorized")
     }
     let role = if root { "broker" } else { "executor" };
-    let audit = yrl::ipc::audit_client(&dir, role)
+    let audit = yrl::ipc::audit_client(&dir, role)?
         .ok_or_else(|| anyhow::anyhow!("Audit unavailable; refusing FIDO2 credential import"))?;
     audit
         .record_critical(
@@ -165,7 +170,7 @@ async fn fido_revoke(dir: &str, id: &str, root: bool) -> anyhow::Result<()> {
     let _guard = yrl::keylife::service_guard(&dir)?;
     let raw = hex::decode(id)?;
     let role = if root { "broker" } else { "executor" };
-    let audit = yrl::ipc::audit_client(&dir, role)
+    let audit = yrl::ipc::audit_client(&dir, role)?
         .ok_or_else(|| anyhow::anyhow!("Audit unavailable; refusing FIDO2 revocation"))?;
     audit
         .record_critical(
@@ -195,24 +200,10 @@ async fn serve(dir: &str, bind: &str, relay: Option<String>) -> anyhow::Result<(
     let dir = PathBuf::from(dir);
     let _key_guard = yrl::keylife::service_guard(&dir)?;
     let me = keys::load(&dir)?;
-    let executor_identity = keys::load(&dir.join("ipc/executor"))
+    let executor_identity = yrl::ipc::load_identity(&dir, "executor")
         .context("cannot load persistent Executor identity")?;
-    let broker_identity = keys::load(&dir.join("ipc/broker"))
+    let broker_identity = yrl::ipc::load_identity(&dir, "broker")
         .context("cannot load persistent Broker identity")?;
-
-    for (role, identity) in [
-        ("executor", &executor_identity),
-        ("broker", &broker_identity),
-    ] {
-        let published = std::fs::read_to_string(
-            dir.join("ipc").join(format!("{role}.pub")),
-        ).with_context(|| format!("cannot read {role} public key"))?;
-
-        anyhow::ensure!(
-            hex::decode(published.trim())? == identity.public,
-            "{role} public key does not match persistent identity"
-        );
-    }
 
     let mut cfg = server::ServerConfig::new(dir);
     cfg.exec_identity = Some(executor_identity);
@@ -332,7 +323,8 @@ async fn executor(dir: &str, a: &[String]) -> anyhow::Result<()> {
         "sudo",
     ));
     cfg.broker = yrl::ipc::load_executor_to_broker(&dir).ok(); // without a broker every ROOT step-up is refused
-    cfg.audit.exec = yrl::ipc::audit_client(&dir, "executor"); // reports to the audit process, if one has been set up
+    cfg.audit.exec = Some(yrl::ipc::audit_client(&dir, "executor")?
+        .context("installed Executor requires Audit")?);
     if std::env::var_os("YRL_SESSION_CGROUPS").is_some() {
         yrl::cgroup::prepare_delegation(&cfg.session_cgroup_limits)?;
     }
@@ -363,7 +355,8 @@ async fn gatekeeper(
     let me = keys::load_shared(&dir)?; // the state directory is shared with the other parts: the file must be ours and private
     let mut cfg = server::ServerConfig::new(dir.clone());
     cfg.gate = Some(yrl::ipc::load_gatekeeper(&dir)?);
-    cfg.audit.gate = yrl::ipc::audit_client(&dir, "gatekeeper");
+    cfg.audit.gate = Some(yrl::ipc::audit_client(&dir, "gatekeeper")?
+        .context("installed Gatekeeper requires Audit")?);
     cfg.audit_enabled = false; // a separate gatekeeper never starts a journal of its own
                                // the network gate: one datagram port that never answers, and a firewall program that is the only one to touch the firewall
     let spa_task = match (opt("--spa"), opt("--work-port")) {
@@ -490,7 +483,8 @@ async fn broker(dir: &str, a: &[String]) -> anyhow::Result<()> {
         &yrl::ipc::state_dir(&dir, "broker"),
         "root",
     ));
-    cfg.audit.broker = yrl::ipc::audit_client(&dir, "broker");
+    cfg.audit.broker = Some(yrl::ipc::audit_client(&dir, "broker")?
+        .context("installed Broker requires Audit")?);
     if std::env::var_os("YRL_NO_SANDBOX").is_none() {
         yrl::sandbox::apply()?;
     }
@@ -504,6 +498,7 @@ async fn enroll_enable(dir: &str, a: &[String]) -> anyhow::Result<()> {
     use std::io::BufRead;
     let dir = PathBuf::from(dir);
     let _key_guard = yrl::keylife::service_guard(&dir)?;
+    yrl::ipc::audit_client(&dir, "owner")?;
     let opt = |name: &str| {
         a.iter()
             .position(|x| x == name)
@@ -666,8 +661,8 @@ fn audit_verify(dir: &str, anchor_path: Option<&String>) -> anyhow::Result<()> {
 
 async fn audit_anchor(dir: &str, output: &str) -> anyhow::Result<()> {
     let dir = PathBuf::from(dir);
-    let client =
-        yrl::ipc::audit_client(&dir, "owner").context("Audit owner IPC is not configured")?;
+    let client = yrl::ipc::audit_client(&dir, "owner")?
+        .context("Audit owner IPC is not configured")?;
     let bytes = client.fetch_anchor().await?;
     let key = yrl::auditlog::load_verifying_key(&dir)?;
     yrl::auditsegments::TrustAnchor::decode(&bytes, Some(&key))?;
@@ -696,7 +691,7 @@ async fn owner_note(
     ev: yrl::auditlog::Event,
     critical: bool,
 ) -> anyhow::Result<()> {
-    let Some(c) = yrl::ipc::audit_client(dir, "owner") else {
+    let Some(c) = yrl::ipc::audit_client(dir, "owner")? else {
         return Ok(());
     }; // no audit process set up in this directory
     match c.record_critical(ev).await {
@@ -828,7 +823,8 @@ async fn firewall(dir: &str, a: &[String]) -> anyhow::Result<()> {
             Box::new(b)
         }
     };
-    let audit = yrl::ipc::audit_client(&dir, "firewall");
+    let audit = Some(yrl::ipc::audit_client(&dir, "firewall")?
+        .context("installed Firewall requires Audit")?);
     let svc = yrl::firewall::FirewallService::start(
         backend,
         policy,

@@ -218,6 +218,13 @@ fn a8_a_source_may_report_only_what_it_could_have_seen() {
     assert!(s.append(Source::Executor, ev("stepup_root", LEVEL_ROOT)).is_err() && s.append(Source::Executor, ev("exec", LEVEL_USER)).is_ok() && s.append(Source::Executor, ev("login", LEVEL_USER)).is_ok());
     assert!(s.append(Source::Executor, ev("checkpoint", LEVEL_NONE)).is_err(), "nobody but the audit process makes checkpoints");
     assert!(s.append(Source::Owner, ev("unlock", LEVEL_NONE)).is_ok() && s.append(Source::Owner, ev("exec", LEVEL_USER)).is_err());
+    assert!(s.append(Source::Owner, ev("device_revoke", LEVEL_NONE)).is_ok());
+    for source in [Source::Executor, Source::Broker] {
+        assert!(s.append(source, ev("fido_credential_import", LEVEL_NONE)).is_ok());
+        assert!(s.append(source, ev("fido_credential_revoke", LEVEL_NONE)).is_ok());
+    }
+    assert_eq!(Journal::of("device_revoke"), Journal::Security);
+    assert_eq!(Journal::of("fido_credential_import"), Journal::Security);
     assert!(s.append(Source::Gatekeeper, ev("made-up", LEVEL_NONE)).is_err());
     let _ = d;
 }

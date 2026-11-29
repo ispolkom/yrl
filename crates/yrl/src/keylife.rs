@@ -53,7 +53,7 @@ fn lock_state(dir: &Path, how: i32) -> Result<ServiceGuard> {
 pub fn service_guard(dir: &Path) -> Result<ServiceGuard> {
     lock_state(dir, libc::LOCK_SH)
 }
-fn offline_guard(dir: &Path) -> Result<ServiceGuard> {
+pub fn offline_guard(dir: &Path) -> Result<ServiceGuard> {
     lock_state(dir, libc::LOCK_EX)
 }
 
@@ -147,7 +147,7 @@ fn inventory(dir: &Path) -> Result<Vec<(PathBuf, u64)>> {
 fn private_file(path: &Path) -> Result<File> {
     let f = OpenOptions::new()
         .read(true)
-        .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC | libc::O_NONBLOCK)
         .open(path)?;
     let m = f.metadata()?;
     if !m.is_file() || m.nlink() != 1 {
@@ -306,6 +306,9 @@ pub fn rotate(dir: &Path, side: &str, recovery: &Path, recipient: &str) -> Resul
     if side != "server" && !SIDES.contains(&side) {
         bail!("unknown key role");
     }
+    if side != "server" {
+        crate::ipc::load_identity(dir, side)?;
+    }
     backup_unlocked(dir, recovery, recipient)?;
     let (path, public) = if side == "server" {
         (dir.join("static.key"), None)
@@ -347,6 +350,7 @@ pub fn rotate(dir: &Path, side: &str, recovery: &Path, recipient: &str) -> Resul
         f.sync_all()?;
         // A crash between these renames leaves a mismatch, which key loading refuses.
         fs::rename(&tmp, pub_path)?;
+        File::open(pub_path.parent().unwrap())?.sync_all()?;
     }
     replace_private(&path, &key)?;
     Ok(key.public.clone())
@@ -484,6 +488,9 @@ pub fn audit_revoke(
 /// The encrypted backup is mandatory, and the public identity does not change.
 pub fn migrate(dir: &Path, recovery: &Path, recipient: &str) -> Result<()> {
     let _guard = offline_guard(dir)?;
+    for side in SIDES {
+        crate::ipc::load_identity(dir, side)?;
+    }
     backup_unlocked(dir, recovery, recipient)?;
     for side in std::iter::once("server").chain(SIDES.iter().copied()) {
         let path = if side == "server" {
@@ -730,7 +737,7 @@ pub fn restore(input: &Path, destination: &Path) -> Result<()> {
         }
         crate::keys::load(&stage)?;
         for side in SIDES {
-            crate::keys::load(&stage.join("ipc").join(side))?;
+            crate::ipc::load_identity(&stage, side)?;
         }
         let signing = stage.join("audit/sign.key");
         if signing.exists() {

@@ -424,3 +424,298 @@ async fn g15_gatekeeper_impersonation_cannot_inject_an_exec_operation() {
     assert_eq!(recv(&mut client, &sec).await.unwrap().kind, wire::PONG, "the original session remains usable");
     assert!(!marker.exists(), "Executor ran an operation created by Gatekeeper rather than authenticated end-to-end from Client");
 }
+
+fn trusted_inventory(dir: &std::path::Path) -> std::path::PathBuf {
+    let path = dir.with_extension("trusted-ipc-inventory");
+    let mut lines = String::new();
+    for side in ["executor", "gatekeeper", "broker", "audit", "owner", "firewall", "firewall-door"] {
+        let public = std::fs::read_to_string(dir.join(format!("ipc/{side}.pub"))).unwrap();
+        lines.push_str(&format!("{side} {}\n", public.trim()));
+    }
+    std::fs::write(&path, lines).unwrap();
+    path
+}
+
+#[test]
+fn rev009_r1_audit_requires_every_installed_source() {
+    let d = tempfile::tempdir().unwrap();
+    ipc::init_keys(d.path()).unwrap();
+    std::fs::remove_file(d.path().join("ipc/firewall.pub")).unwrap();
+    assert!(ipc::load_audit(d.path(), None).is_err());
+}
+
+#[test]
+fn rev009_r1_missing_public_half_does_not_create_a_new_identity() {
+    let d = tempfile::tempdir().unwrap();
+    ipc::init_keys(d.path()).unwrap();
+    let key = yrl::keys::load(&d.path().join("ipc/audit")).unwrap().public;
+    let trusted = trusted_inventory(d.path());
+    std::fs::write(d.path().join("ipc/audit.pub"), "").unwrap();
+    assert!(ipc::load_audit(d.path(), None).is_err());
+    assert!(ipc::init_keys(d.path()).is_err());
+    assert_eq!(yrl::keys::load_private_for_public_repair(&d.path().join("ipc/audit")).unwrap().public, key);
+    ipc::repair_public_keys(d.path(), &trusted).unwrap();
+    assert_eq!(yrl::keys::load(&d.path().join("ipc/audit")).unwrap().public, key);
+}
+
+#[test]
+fn rev009_r1_repairs_all_seven_public_halves_without_rotation() {
+    let d = tempfile::tempdir().unwrap();
+    ipc::init_keys(d.path()).unwrap();
+    let sides = ["executor", "gatekeeper", "broker", "audit", "owner", "firewall", "firewall-door"];
+    let trusted = trusted_inventory(d.path());
+    let originals: Vec<_> = sides.iter().map(|side| {
+        yrl::keys::load(&d.path().join("ipc").join(side)).unwrap().public
+    }).collect();
+    for side in sides {
+        std::fs::remove_file(d.path().join(format!("ipc/{side}.pub"))).unwrap();
+        assert!(ipc::load_identity(d.path(), side).is_err(), "missing {side} public identity was accepted");
+    }
+    ipc::repair_public_keys(d.path(), &trusted).unwrap();
+    for (side, original) in sides.iter().zip(originals) {
+        assert_eq!(yrl::keys::load(&d.path().join("ipc").join(side)).unwrap().public, original);
+    }
+    assert_eq!(ipc::load_audit(d.path(), None).unwrap().sources.len(), 5);
+}
+
+#[test]
+fn rev009_r1_public_links_are_refused() {
+    use std::os::unix::fs::symlink;
+    let d = tempfile::tempdir().unwrap();
+    ipc::init_keys(d.path()).unwrap();
+    let base = d.path().join("ipc");
+    let pubfile = base.join("audit.pub");
+    let trusted = trusted_inventory(d.path());
+    let original = std::fs::read(&pubfile).unwrap();
+    std::fs::remove_file(&pubfile).unwrap();
+    symlink(base.join("owner.pub"), &pubfile).unwrap();
+    assert!(ipc::load_audit(d.path(), None).is_err());
+    assert!(ipc::repair_public_keys(d.path(), &trusted).is_err());
+    std::fs::remove_file(&pubfile).unwrap();
+    std::fs::write(&pubfile, original).unwrap();
+    std::fs::hard_link(&pubfile, base.join("alias.pub")).unwrap();
+    assert!(ipc::load_audit(d.path(), None).is_err());
+}
+
+#[test]
+fn rev009_r1_each_audit_source_is_mandatory() {
+    for side in ["gatekeeper", "executor", "broker", "owner", "firewall"] {
+        let d = tempfile::tempdir().unwrap();
+        ipc::init_keys(d.path()).unwrap();
+        let public = d.path().join(format!("ipc/{side}.pub"));
+        let original = std::fs::read(&public).unwrap();
+        std::fs::remove_file(&public).unwrap();
+        assert!(ipc::load_audit(d.path(), None).is_err(), "missing {side}");
+        std::fs::write(&public, b"bad").unwrap();
+        assert!(ipc::load_audit(d.path(), None).is_err(), "damaged {side}");
+        std::fs::write(&public, original).unwrap();
+        assert_eq!(ipc::load_audit(d.path(), None).unwrap().sources.len(), 5);
+    }
+}
+
+#[test]
+fn rev009_r1_repair_rejects_replaced_private_identity() {
+    use std::os::unix::fs::PermissionsExt;
+    let d = tempfile::tempdir().unwrap();
+    ipc::init_keys(d.path()).unwrap();
+    let trusted = trusted_inventory(d.path());
+    let side = d.path().join("ipc/audit");
+    let original = std::fs::read(side.join("static.key")).unwrap();
+    std::fs::remove_file(side.join("static.key")).unwrap();
+    let replacement = yrl::keys::generate();
+    std::fs::write(side.join("static.key"), format!("{}\n{}\n", hex::encode(&replacement.private), hex::encode(&replacement.public))).unwrap();
+    std::fs::remove_file(d.path().join("ipc/audit.pub")).unwrap();
+    assert!(ipc::repair_public_keys(d.path(), &trusted).is_err());
+    std::fs::write(side.join("static.key"), original).unwrap();
+    std::fs::set_permissions(side.join("static.key"), std::fs::Permissions::from_mode(0o600)).unwrap();
+    ipc::repair_public_keys(d.path(), &trusted).unwrap();
+}
+
+#[test]
+fn rev009_r1_repair_rejects_symlinked_trusted_inventory() {
+    let d = tempfile::tempdir().unwrap();
+    ipc::init_keys(d.path()).unwrap();
+    let trusted = trusted_inventory(d.path());
+    let link = d.path().with_extension("trusted-ipc-link");
+    std::os::unix::fs::symlink(&trusted, &link).unwrap();
+    assert!(ipc::repair_public_keys(d.path(), &link).is_err());
+    std::fs::remove_file(link).unwrap();
+}
+
+#[test]
+fn rev009_r1_audit_requires_its_own_public_half() {
+    let d = tempfile::tempdir().unwrap();
+    ipc::init_keys(d.path()).unwrap();
+    std::fs::remove_file(d.path().join("ipc/audit.pub")).unwrap();
+    assert!(ipc::load_audit(d.path(), None).is_err());
+}
+
+#[test]
+fn rev009_r1_repair_rejects_public_key_with_internal_whitespace() {
+    let d = tempfile::tempdir().unwrap();
+    ipc::init_keys(d.path()).unwrap();
+    let trusted = trusted_inventory(d.path());
+    let public = d.path().join("ipc/audit.pub");
+    let original = std::fs::read_to_string(&public).unwrap();
+    let malformed = format!("{} {}", &original[..16], &original[16..]);
+    std::fs::write(&public, malformed).unwrap();
+    assert!(ipc::load_identity(d.path(), "audit").is_err());
+    assert!(ipc::repair_public_keys(d.path(), &trusted).is_err(), "repair accepted a public key that services reject");
+}
+
+#[test]
+fn rev009_r1_repair_and_load_agree_on_damaged_public_keys() {
+    let d = tempfile::tempdir().unwrap();
+    ipc::init_keys(d.path()).unwrap();
+    let trusted = trusted_inventory(d.path());
+    let public = d.path().join("ipc/audit.pub");
+    let original = std::fs::read_to_string(&public).unwrap();
+    let private = std::fs::read(d.path().join("ipc/audit/static.key")).unwrap();
+    let wrong = hex::encode(yrl::keys::generate().public);
+    for damaged in [" ".to_string(), original[..16].to_string(), "zz".to_string(), "ab".to_string(), wrong] {
+        std::fs::write(&public, &damaged).unwrap();
+        assert!(ipc::load_identity(d.path(), "audit").is_err(), "loader accepted {damaged:?}");
+        assert!(yrl::keys::load(&d.path().join("ipc/audit")).is_err(), "key loader accepted {damaged:?}");
+        assert!(ipc::repair_public_keys(d.path(), &trusted).is_err(), "repair accepted {damaged:?}");
+        assert_eq!(std::fs::read(d.path().join("ipc/audit/static.key")).unwrap(), private);
+    }
+    std::fs::write(&public, "").unwrap();
+    ipc::repair_public_keys(d.path(), &trusted).unwrap();
+    assert!(ipc::load_identity(d.path(), "audit").is_ok());
+    assert!(yrl::keys::load(&d.path().join("ipc/audit")).is_ok());
+}
+
+#[test]
+fn rev009_r1_repair_survives_a_stale_pid_temporary_file() {
+    let d = tempfile::tempdir().unwrap();
+    ipc::init_keys(d.path()).unwrap();
+    let trusted = trusted_inventory(d.path());
+    let public = d.path().join("ipc/audit.pub");
+    std::fs::remove_file(&public).unwrap();
+    let stale = public.with_extension(format!("pub.tmp-{}", std::process::id()));
+    std::fs::write(&stale, b"previous interrupted repair").unwrap();
+    ipc::repair_public_keys(d.path(), &trusted).expect("a stale PID-named public temporary must not block repair");
+    assert_eq!(std::fs::read(&stale).unwrap(), b"previous interrupted repair");
+    assert!(ipc::load_identity(d.path(), "audit").is_ok());
+}
+
+#[test]
+fn rev009_r1_owner_revocation_refuses_missing_installed_audit_identity() {
+    let d = tempfile::tempdir().unwrap();
+    let state = d.path().join("state");
+    let binary = env!("CARGO_BIN_EXE_yrld");
+    assert!(std::process::Command::new(binary).arg("init").arg(&state).output().unwrap().status.success());
+    let device = yrl::keys::generate();
+    let public = hex::encode(&device.public);
+    yrl::keys::authorize(&state.join("authorized_keys"), &public, "test", "exec").unwrap();
+    let audit_public = std::fs::read(state.join("ipc/audit.pub")).unwrap();
+    std::fs::remove_file(state.join("ipc/audit.pub")).unwrap();
+    let result = std::process::Command::new(binary)
+        .args(["keys", "revoke-device"]).arg(&state).arg(&public).output().unwrap();
+    assert!(!result.status.success(), "installed Owner operation proceeded without mandatory Audit");
+    assert!(yrl::keys::read_authorized(&state.join("authorized_keys")).iter().any(|k| k.public == device.public));
+    std::fs::write(state.join("ipc/audit.pub"), audit_public).unwrap();
+    let unavailable = std::process::Command::new(binary)
+        .args(["keys", "revoke-device"]).arg(&state).arg(&public).output().unwrap();
+    assert!(!unavailable.status.success(), "Owner proceeded before Audit was running");
+    assert!(yrl::keys::read_authorized(&state.join("authorized_keys")).iter().any(|k| k.public == device.public));
+    let mut audit = std::process::Command::new(binary)
+        .arg("audit").arg(&state).stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null()).spawn().unwrap();
+    let socket = state.join("audit.sock");
+    for _ in 0..100 {
+        if socket.exists() { break; }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    assert!(socket.exists(), "Audit did not start after public-key restoration");
+    let accepted = std::process::Command::new(binary)
+        .args(["keys", "revoke-device"]).arg(&state).arg(&public).output().unwrap();
+    let _ = audit.kill();
+    let _ = audit.wait();
+    assert!(accepted.status.success(), "Owner did not resume after Audit restoration: {}", String::from_utf8_lossy(&accepted.stderr));
+    assert!(!yrl::keys::read_authorized(&state.join("authorized_keys")).iter().any(|k| k.public == device.public));
+}
+
+#[test]
+fn rev009_r1_legacy_state_without_installed_audit_keeps_explicit_optional_path() {
+    let d = tempfile::tempdir().unwrap();
+    let state = d.path().join("state");
+    yrl::keys::init(&state).unwrap();
+    std::fs::create_dir(state.join("audit")).unwrap(); // in-process serve may retain a journal without installed IPC
+    let device = yrl::keys::generate();
+    let public = hex::encode(&device.public);
+    yrl::keys::authorize(&state.join("authorized_keys"), &public, "test", "exec").unwrap();
+    let result = std::process::Command::new(env!("CARGO_BIN_EXE_yrld"))
+        .args(["keys", "revoke-device"]).arg(&state).arg(&public).output().unwrap();
+    assert!(result.status.success(), "legacy state without IPC Audit lost its optional configuration");
+}
+
+#[test]
+fn rev009_r1_audit_client_distinguishes_absence_from_corruption() {
+    let d = tempfile::tempdir().unwrap();
+    assert!(ipc::audit_client(d.path(), "owner").unwrap().is_none());
+    ipc::init_keys(d.path()).unwrap();
+    assert!(ipc::audit_client(d.path(), "owner").unwrap().is_some());
+    std::fs::remove_file(d.path().join("ipc/audit.pub")).unwrap();
+    assert!(ipc::audit_client(d.path(), "owner").is_err());
+}
+
+#[test]
+fn rev009_r1_installed_services_refuse_missing_audit_identity() {
+    let binary = env!("CARGO_BIN_EXE_yrld");
+    for (role, args) in [
+        ("executor", vec!["executor"]),
+        ("broker", vec!["broker"]),
+        ("gatekeeper", vec!["gatekeeper", "127.0.0.1:0"]),
+        ("firewall", vec!["firewall", "--ports", "2222", "--backend", "mock"]),
+    ] {
+        let d = tempfile::tempdir().unwrap();
+        let state = d.path().join("state");
+        assert!(std::process::Command::new(binary).arg("init").arg(&state).output().unwrap().status.success());
+        std::fs::remove_file(state.join("ipc/audit.pub")).unwrap();
+        let mut command = std::process::Command::new(binary);
+        command.arg(args[0]).arg(&state).args(&args[1..]);
+        command.env("YRL_NO_SANDBOX", "1");
+        let mut child = command.stdout(std::process::Stdio::null()).stderr(std::process::Stdio::piped()).spawn().unwrap();
+        let mut stopped = false;
+        for _ in 0..50 {
+            if child.try_wait().unwrap().is_some() {
+                stopped = true;
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        if !stopped {
+            child.kill().unwrap();
+        }
+        let result = child.wait_with_output().unwrap();
+        assert!(stopped && !result.status.success(), "{role} served with a missing installed Audit identity");
+    }
+}
+
+#[test]
+fn rev009_r1_private_key_reader_refuses_fifo_without_waiting_for_writer() {
+    use std::os::unix::ffi::OsStrExt;
+    use std::os::unix::fs::PermissionsExt;
+    let d = tempfile::tempdir().unwrap();
+    let dir = d.path().join("private");
+    std::fs::create_dir(&dir).unwrap();
+    std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let path = dir.join("static.key");
+    let name = std::ffi::CString::new(path.as_os_str().as_bytes()).unwrap();
+    assert_eq!(unsafe { libc::mkfifo(name.as_ptr(), 0o600) }, 0);
+    assert!(yrl::keys::load(&dir).is_err());
+}
+
+#[test]
+fn rev009_r1_private_change_with_old_public_is_rejected() {
+    let d = tempfile::tempdir().unwrap();
+    let dir = d.path().join("private");
+    yrl::keys::init(&dir).unwrap();
+    let path = dir.join("static.key");
+    let original = std::fs::read_to_string(&path).unwrap();
+    let old_public = original.lines().nth(1).unwrap();
+    let replacement = yrl::keys::generate();
+    std::fs::write(&path, format!("{}\n{}\n", hex::encode(&replacement.private), old_public)).unwrap();
+    assert!(yrl::keys::load(&dir).is_err());
+}
