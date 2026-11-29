@@ -1,5 +1,60 @@
 # YRL development handoff
 
+## Current entry point: REV-009-R2 review (documentation checkpoint, 2026-11-29)
+
+Read this section first. Older stage notes below are historical snapshots of
+earlier builds; their “next work” instructions do not override this checkpoint.
+The working branch is `bsi/security-review`, based on published R1 commit
+`150474f58708701b53a4d2d4881d08009c5d1de2` plus this documentation
+commit. `main` must remain at
+`b4744da041d7be7ec0ae8bc78084a9f21de5d891`.
+No R2 implementation or new tests were performed in this documentation step.
+
+Current verdict: REV-001–004 fixed within their verified scopes; REV-005–008
+conditionally accepted within documented limits. REV-009-R1 is
+**CONDITIONALLY ACCEPTED** for tested software-key installed IPC identities
+and mandatory Audit paths. Its final matrix was 2,469 PASS / 0 FAIL /
+0 SKIP / 37 IGNORED, with all-targets check PASS. **Full REV-009 remains
+FAIL**; neither this branch's R1 guarantees nor its test counts apply to
+`main`. The earlier fresh-guest Audit key FAIL and transient `broker::b7`,
+`files::f13`, `nft_stack` and `resume::r14` results remain in the record.
+TPM/FIDO2 physical tests and host power-loss durability are unproved.
+
+Start with [SECURITY_STATUS.md](docs/SECURITY_STATUS.md) for review commits,
+scope and evidence; [SECURITY_OPEN_ISSUES.md](docs/SECURITY_OPEN_ISSUES.md)
+for closure criteria; [SECURITY_REVIEW.md](SECURITY_REVIEW.md) for original
+PASS/FAIL counts; [REV-009 update model](docs/REV009_UPDATE_SECURITY_MODEL.md)
+and [R1 IPC/Audit model](docs/REV009_R1_IPC_AUDIT_MODEL.md) for the two
+implemented boundaries. [REV-009-R2 generation model](docs/REV009_R2_GENERATION_MODEL.md)
+is a **proposal for independent review**, not accepted code. Also inspect
+`crates/yrl/src/{update,release,install,keylife}.rs`,
+`crates/yrl/src/bin/yrl_update.rs`, `deploy/systemd/yrl-*.service`,
+`deploy/install.sh`, [UPDATES.md](docs/UPDATES.md) and
+[Stage 8 acceptance](STAGE8_ACCEPTANCE.md) before implementation.
+
+The immediate R2 issue is concrete: updater changes `/opt/yrl/current` and
+the ledger under its own lock, while the five installed systemd units resolve
+that mutable path separately at start. A layout health check does not prove
+the running service set is ready or generation-consistent. The next session
+should first obtain independent review of the R2 proposal, reproduce mixed
+generation starts on installed services, write red regressions, then design
+and implement the smallest coordinated serving gate. Test apply, rollback,
+auto-restart, Audit failure, SIGKILL and reboot before claiming acceptance.
+Do not start R3/REV-010 as part of R2. Preserve the local maximum release and
+crypto floors; do not add fallback. R3 handles Release Root/revocations, R4
+handles Audit transaction binding and independent anchor, R5 handles full
+installed restore and final regression.
+
+Evidence must be retained: `/home/iam/yrl-review-builds/REV009-R1-20261129/`
+(`r1-evidence-manifest.sha256`),
+`/home/iam/yrl-review-builds/REV008-20261128-043558/`,
+`/home/iam/yrl-review-builds/REV007-20261128-060834/`,
+`/home/iam/yrl-review-builds/REV007-fixed-20261128/`, and
+`/mnt/ssd480/projects/yrl-stage8-evidence/`. R1 final patch:
+`/home/iam/YRL-REV009-R1-FINAL.patch` (SHA-256
+`7b1188c8c39e6bf0217bd21ee3e09c0ccd213abbf33e7009edd4da4f8c361ef5`).
+Do not delete control binaries or historical FAIL logs to free disk space.
+
 ## Snapshot
 
 - Stage 8 acceptance is in progress. The initial full test attempt failed before tests ran because the filesystem filled during linking; generated `target/` files were cleaned and a bounded-parallelism rerun was started. `cargo audit` could not refresh its advisory database. `cargo deny` reported multiple dependency advisories and license-policy failures; see `STAGE8_ACCEPTANCE.md`. No Stage 8 PASS claim follows from compilation alone.
@@ -296,8 +351,9 @@ consecutive parallel runs, and all default workspace targets compiled.
 REV-008 is conditionally accepted within the copied Key Root library scope;
 the remaining trust-anchor, installed-service, physical-power and TPM limits
 are in `SECURITY_REVIEW.md`. Evidence lives at
-`/home/iam/yrl-review-builds/REV008-20261128-043558/`. Do not begin REV-009
-or change `main` until the REV-008 results have been reviewed.
+`/home/iam/yrl-review-builds/REV008-20261128-043558/`. At that historical
+checkpoint REV-009 awaited review; the later REV-009 and R1 work is recorded
+above. `main` remains unchanged.
 
 One post-change default workspace attempt also exposed a pre-existing
 `login::l7` test error: it timed a LOGIN rejected by the outer Gatekeeper,
@@ -332,5 +388,5 @@ installed Audit fail-open and the missing Owner `device_revoke` allowlist
 entry. The intermediate `enroll::n9` FAIL is preserved with its fix.
 The final guest cut, installed service checks and Audit-dependent updater
 recovery passed with the final binaries. TPM remains BLOCKED; full-state
-rollback without an independent anchor remains outside R1. Do not start R2 until these
-R1 results have been independently reviewed.
+rollback without an independent anchor remains outside R1. The R2 model now
+awaits independent review before implementation.

@@ -4,13 +4,18 @@
 
 REV-001 through REV-008 are recorded in `SECURITY_REVIEW.md`. REV-008 has
 conditional acceptance for the copied Key Root library; its state model is in
-`docs/REV008_KEY_ROOT_MODEL.md`. REV-009 must await review of those results.
+`docs/REV008_KEY_ROOT_MODEL.md`. REV-009-R1 is conditionally accepted within
+its tested IPC/Audit scope; full REV-009 remains FAIL. The R2 generation
+model is a proposal requiring independent review before implementation.
+Navigation: [security status](docs/SECURITY_STATUS.md),
+[open issues](docs/SECURITY_OPEN_ISSUES.md),
+[R2 proposal](docs/REV009_R2_GENERATION_MODEL.md).
 The follow-up order remains appropriate for the code as reviewed:
 
 | Review | Next scope | Reason for order |
 |---|---|---|
 | REV-008 | Recover interrupted Key Root transactions | Conditionally accepted for the copied Key Root library after journal, concurrency, fault and one QEMU guest power-cut test. This does not accept `keylife` or the updater. |
-| REV-009 | Update, restore and rollback safety | Independent review remains FAIL. The rollback journal preserves local version floors. R1 is conditionally accepted for tested IPC identity publication, explicit public-key repair and mandatory installed Audit sources after independent follow-up (2,469 PASS, 0 FAIL, 37 IGNORED). Installed generation coordination, Release Root durability and independent update anchoring remain open. Review R1 before starting R2. See [the REV-009 model](docs/REV009_UPDATE_SECURITY_MODEL.md) and [the R1 model](docs/REV009_R1_IPC_AUDIT_MODEL.md). |
+| REV-009 | Update, restore and rollback safety | Independent review remains FAIL. The rollback journal preserves local version floors. R1 is conditionally accepted for tested IPC identity publication, explicit public-key repair and mandatory installed Audit sources after independent follow-up (2,469 PASS, 0 FAIL, 37 IGNORED). Installed generation coordination, Release Root durability and independent update anchoring remain open. The R2 document is a proposal, not an implementation or acceptance. See [the REV-009 model](docs/REV009_UPDATE_SECURITY_MODEL.md) and [the R1 model](docs/REV009_R1_IPC_AUDIT_MODEL.md). |
 | REV-010 | Installed component isolation | `yrld serve` is a single-process test path. The separate Gatekeeper, Executor, Broker, Audit and Firewall identities and filesystem policies require installed acceptance. |
 | REV-011 | Long-duration load and impaired networks | The earlier ten-minute three-route workload is a useful baseline, not a soak or WAN acceptance. |
 | REV-012 | Performance | Measure after correctness, recovery and resource behavior are settled. |

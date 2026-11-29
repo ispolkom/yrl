@@ -3,6 +3,12 @@
 Baseline: b4744da.
 Branch: bsi/security-review.
 
+This is the detailed historical review record. For the current branch-scoped
+verdicts and evidence index see [SECURITY_STATUS.md](docs/SECURITY_STATUS.md);
+for unresolved gates see [SECURITY_OPEN_ISSUES.md](docs/SECURITY_OPEN_ISSUES.md).
+The [R2 generation model](docs/REV009_R2_GENERATION_MODEL.md) is a proposal
+only. None of these branch findings is an acceptance claim for `main`.
+
 ## REV-001: Concurrent cryptographic profile persistence
 
 Priority: HIGH.

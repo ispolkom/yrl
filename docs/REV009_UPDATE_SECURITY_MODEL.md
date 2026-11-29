@@ -2,6 +2,11 @@
 
 Status: **FAIL** for full acceptance. The local rollback journal and ledger
 checks cover a subset of the required transaction boundaries.
+The later R1 IPC/Audit corrections are documented separately in
+[REV009_R1_IPC_AUDIT_MODEL.md](REV009_R1_IPC_AUDIT_MODEL.md); the original
+fresh-guest FAIL below remains historical evidence. The proposed installed
+generation protocol is in [REV009_R2_GENERATION_MODEL.md](REV009_R2_GENERATION_MODEL.md)
+and is not implemented.
 
 ## Trust and execution paths
 

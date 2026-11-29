@@ -1,5 +1,10 @@
 # REV-009-R1 IPC and Audit initialization
 
+Scope and status: **CONDITIONALLY ACCEPTED** for tested software-key installed
+IPC/Audit paths on `bsi/security-review`. Full REV-009 remains **FAIL**.
+The [security status map](SECURITY_STATUS.md) indexes the remaining gates;
+the [R2 proposal](REV009_R2_GENERATION_MODEL.md) is not an R1 guarantee.
+
 The installed configuration has seven persistent IPC Noise identities. Audit
 accepts reports from five required sources: Gatekeeper, Executor, Broker,
 Owner and Firewall. Firewall Door authenticates the Gatekeeper to Firewall

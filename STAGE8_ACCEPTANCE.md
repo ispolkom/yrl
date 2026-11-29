@@ -1,5 +1,12 @@
 # Stage 8 acceptance — working record
 
+This document preserves historical Stage 8 observations for the builds tested
+at the time. Later BSI branch fixes and limits are indexed in
+[SECURITY_STATUS.md](docs/SECURITY_STATUS.md) and
+[SECURITY_OPEN_ISSUES.md](docs/SECURITY_OPEN_ISSUES.md). In particular,
+conditional REV-009-R1 acceptance does not make full REV-009 or Stage 8
+unconditionally accepted and does not transfer to `main`.
+
 Date: 2026-11-27. Baseline: `cb289f5ac8e16c507348f07f68494a45c2fcbba8`; `main` and `origin/main` matched, working tree was clean. This record distinguishes completed checks from implementation claims. Stage 7 features remain default-off. No production release or root was created.
 
 ## Environment and limits

@@ -149,7 +149,7 @@ Security rules are also checked with targeted source mutants listed under `tools
 
 Stage 8 acceptance remains conditional. The Debian 12 lab verified installed TCP, UDP and Relay, cgroup limits, hybrid authentication and password step-up, signed updates and process-crash recovery. See `STAGE8_ACCEPTANCE.md` for the results and remaining hardware, protocol migration and long-duration workload limits. Extended crypto profiles are opt-in.
 
-**Working prototype, not a finished product.** The core Linux scenarios are implemented and heavily tested, but the project has not had an independent security audit.
+**Working prototype, not a finished product.** The core Linux scenarios are implemented and heavily tested. The independent BSI review on `bsi/security-review` has conditionally accepted REV-009-R1 within its tested scope; full REV-009 remains **FAIL**. These branch results do not describe the `main` build. See [the security status map](docs/SECURITY_STATUS.md) and [open issues](docs/SECURITY_OPEN_ISSUES.md).
 
 - Real privileged broker operations are deliberately incomplete; current operations are typed test/restart primitives, not a general root shell.
 - Remote desktop, Windows, macOS, and Android clients are not implemented.
@@ -167,6 +167,8 @@ Do not treat a secret port, SPA, or an untrusted relay as authentication. Device
 |---|---|
 | [ROADMAP.md](ROADMAP.md) | accepted stage order and long-term product sequence |
 | [HANDOFF.md](HANDOFF.md) | implementation snapshot, security guarantees, tests, limits, and continuation guidance |
+| [SECURITY_STATUS.md](docs/SECURITY_STATUS.md) | compact map of BSI review results and evidence |
+| [SECURITY_OPEN_ISSUES.md](docs/SECURITY_OPEN_ISSUES.md) | open security and acceptance questions |
 | [DESIGN.md](docs/DESIGN.md) | product goals, architecture, streams, operations, and roadmap |
 | [WIRE.md](docs/WIRE.md) | Noise handshake and the original wire framing |
 | [THREATS.md](docs/THREATS.md) | security requirements mapped to tests |
