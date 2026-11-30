@@ -13,7 +13,7 @@ android/build-native.sh
 ANDROID_HOME="$ANDROID_HOME" android/gradlew -p android assembleDebug
 ```
 
-Output: `android/app/build/outputs/apk/debug/app-debug.apk`. Native `.so` files and APKs are generated locally and ignored by Git. The Gradle wrapper pins 8.9. The build resolves the Termux terminal-emulator 0.118.0 AAR from JitPack. No signing secret or release keystore is in the repository.
+Output: `android/app/build/outputs/apk/debug/app-debug.apk`. Native `.so` files and ordinary build APKs are generated locally and ignored by Git. The separate ANDROID-002 debug delivery is in `dist/android-002/`. The Gradle wrapper pins 8.9. The build resolves the Termux terminal-emulator and terminal-view 0.118.0 AARs from JitPack. No signing secret or release keystore is in the repository.
 
 ## Install
 
@@ -24,7 +24,7 @@ adb shell am start -n org.yrl.android/.MainActivity
 
 The debug APK uses Android's local debug signing key. On first launch generate a device identity, record its public key, authorize it using the existing YRL server enrollment flow, then add a server with independently verified Gatekeeper and Executor pins. No trust-on-first-use step exists. The server profile's TCP, UDP and SPA ports are explicit; zero disables optional UDP or SPA. Deleting a profile never changes server keys.
 
-The app requires Android 8.1/API 27 or newer. It requests only `INTERNET`; SAF grants individual files. Backups and device transfers of app data are disabled. Rotation currently ends active sessions. The isolated API 27 protocol test has passed; interactive UI, physical-device and security acceptance remain open.
+The app requires Android 8.1/API 27 or newer. It requests only `INTERNET`; SAF grants individual files. Backups and device transfers of app data are disabled. The Activity handles orientation and screen-size changes without deliberately closing the session, but rotation with the keyboard open still needs reliable UI acceptance. See [ANDROID-002 acceptance](../docs/ANDROID_002_ACCEPTANCE.md).
 
 ## Isolated emulator
 
@@ -68,4 +68,16 @@ adb -s "$YRL_ADB_SERIAL" shell am instrument -w org.yrl.android.test/org.yrl.and
 adb -s "$YRL_ADB_SERIAL" shell run-as org.yrl.android cat files/lab-result.json
 ```
 
-The fixture refuses an existing state directory, binds localhost only, generates fresh server keys and a random test password, and keeps its config outside Git with mode 0600. Instrumentation removes the in-app config after each run and returns `INSTRUMENTATION_CODE: -1` if a boolean check fails. Inspect the JSON result as well. Repeated wrong-pin runs can activate the server's handshake throttle; use a fresh fixture directory for a new full run. For a controlled RESUME test, run `tools/android_lab_proxy.py 22667 22666`, copy the config with port 22667, run instrumentation with `-e pause_ms 20000`, wait for `files/lab-connected`, then send `SIGUSR1` to the proxy process. Stop the fixture, proxy and AVD after testing.
+The fixture refuses an existing state directory, binds localhost only, generates fresh server keys and a random test password, and keeps its config outside Git with mode 0600. Instrumentation removes the in-app config after each run and returns `INSTRUMENTATION_CODE: -1` if a boolean check fails. Inspect the JSON result as well. Repeated wrong-pin runs can activate the server's handshake throttle; use a fresh fixture directory for a new full run. For a controlled **non-SPA** RESUME test, run `tools/android_lab_proxy.py 22667 22666`, copy the config with port 22667, run instrumentation with `-e pause_ms 20000`, wait for `files/lab-connected`, then send `SIGUSR1` to the proxy process. Stop the fixture, proxy and AVD after testing. Use the same-port namespace proxy below for SPA plus RESUME.
+
+## Isolated SPA and nftables
+
+On a host that allows unprivileged user/network namespaces and has `nft`, `socat` and `nsenter`, create a **new** fixture state directory and launch the SPA variant inside its own namespace. This changes nftables only inside that disposable namespace. Do not reuse the physical server or existing VM state. The namespace process must stay alive for the test.
+
+```sh
+unshare -Urn sh -c 'PATH=/usr/sbin:/sbin:$PATH; export PATH; ip link set lo up; exec target/debug/examples/android_lab_server /tmp/yrl-android-spa-new "$1" 22666 target/debug/yrld --spa 22668 3' sh "$YRL_CLIENT_PUBLIC"
+```
+
+In a second terminal, set `YRL_NAMESPACE_PID` to that fixture process's PID and run `python3 tools/android_spa_namespace_proxy.py "$YRL_NAMESPACE_PID" 22666 22668`. This binds only host loopback for the AVD's `10.0.2.2` route. Check the namespace's `nft list table inet yrl` and verify work-port DROP before SPA. The proxy preserves the same working port because SPA authorizes that port; changing the proxy's port invalidates the test. Its `SIGUSR1` handler closes active TCP streams for RESUME tests. `YRL_LAB_TCP_DELAY_MS=3` can slow a disposable file-transfer test; it must not be used for performance measurements. Copy only the fresh fixture's mode-0600 `lab-config.json` into the app-private test directory, run instrumentation, and remove all temporary fixtures afterward.
+
+The exact packaged Debian server and physical Wi-Fi/LTE remain separate acceptance checks. The namespace fixture proves Android interoperability with the current source implementation and real nftables rules, not with a deployed host.

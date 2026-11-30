@@ -9,11 +9,13 @@ conditional scope of REV-009-R1 nor the **FAIL** verdict for full REV-009.
 REV-009-R2 architecture work is paused while two-computer physical tests are
 prepared. The 2026-11-30 physical server installation started all five units,
 but an authenticated connection between physical devices is **NOT RUN**.
-ANDROID-001 now has a Rust/JNI/Kotlin debug foundation using the existing client core.
-Three Android ABI builds and an API 27 emulator run against a disposable YRL server passed
-protocol-level terminal, transfer, wrong-key, login and RESUME checks. SPA runtime,
-interactive UI and physical-device acceptance remain open; see
-[Android roadmap](docs/ANDROID_ROADMAP.md) and [acceptance](docs/ANDROID_ACCEPTANCE.md).
+ANDROID-002 extends that Rust/JNI/Kotlin debug client with a Termux-rendered
+terminal, graphical file operations, byte-safe filenames and explicit directory
+limits. A disposable API 27 emulator and user/network namespace passed real
+nftables SPA admission, wrong-key/login rejection, PTY RESUME and a 32 MiB
+mid-transfer cut with final hash. Physical-phone behavior, exact installed-DEB
+interoperability and complete terminal UI interaction remain open; see the
+[Android roadmap](docs/ANDROID_ROADMAP.md) and [ANDROID-002 acceptance](docs/ANDROID_002_ACCEPTANCE.md).
 The open security issues below remain tracked and are not silently accepted.
 
 ## Independent BSI security review sequence

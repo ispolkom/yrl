@@ -51,7 +51,7 @@ The relay and network-facing process are deliberately not trusted with machine p
 | **Hash-chained audit logs** with signed checkpoints and source authentication | works |
 | **Single-packet authorization (SPA)** in front of the working port | works in tests and an isolated real nft network |
 | **Remote desktop** | designed, not implemented; see [DESKTOP.md](docs/DESKTOP.md) |
-| Android | debug client foundation; API 27 isolated protocol checks passed, UI/security acceptance pending; see [Android acceptance](docs/ANDROID_ACCEPTANCE.md) |
+| Android | debug client with SPA, terminal and graphical file browsing tested on an isolated API 27 emulator; physical-device acceptance pending; see [ANDROID-002 acceptance](docs/ANDROID_002_ACCEPTANCE.md) |
 | Windows, macOS | not implemented |
 
 ## How it works

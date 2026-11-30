@@ -1,6 +1,25 @@
 # ANDROID-001 roadmap
 
-Status: development foundation, no stable release. Baseline `bf46cb6`; full REV-009 remains FAIL and REV-009-R2 paused. The physical server and existing virtual polygon were not touched.
+## ANDROID-002 progress (2026-12-01)
+
+The existing mobile client now has a Termux-rendered remote terminal, extra
+keys and a graphical file browser using the existing FS operations. JNI keeps
+remote filenames as bytes, including names that are not UTF-8. A 513-entry
+directory produces an explicit limit message; server pagination is still absent.
+A disposable API 27 emulator and real nftables in a separate user/network
+namespace passed SPA admission/expiry/reconnect, independent pin refusal,
+terminal RESUME after a TCP cut, and a 32 MiB interrupted upload with matching
+final SHA-256. See [the acceptance record](ANDROID_002_ACCEPTANCE.md).
+
+Remaining gates: exact installed physical-server DEB runtime compatibility in
+an isolated fixture; Cyrillic, all modifier keys, full-screen terminal apps and rotation/keyboard
+interaction; physical arm64/armv7 and Wi-Fi/LTE handover; background/process
+death policy; hardware Keystore evidence and independent security review.
+Cryptographic ID-only connection still needs an authenticated route-resolution
+design; see [the ID analysis](ANDROID_SERVER_ID.md). No stable release is planned
+until these checks and the open security issues are resolved.
+
+Historical ANDROID-001 exit state below. The ANDROID-002 progress above supersedes its open-item list. No stable release; full REV-009 remains FAIL and REV-009-R2 paused. The physical server and existing virtual polygon were not touched.
 
 | Substage | Delivered | Remaining for acceptance |
 | --- | --- | --- |

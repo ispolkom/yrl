@@ -1,6 +1,24 @@
 # YRL development handoff
 
-## Current entry point: Android debug foundation (2026-11-30)
+## Current entry point: ANDROID-002 mobile debug client (2026-12-01)
+
+ANDROID-002 continues the existing Kotlin/JNI/Rust app on `main`. The file
+browser now uses existing FS protocol operations, byte-safe JNI paths and an
+explicit error for more than 512 directory entries. The terminal has a Termux
+renderer, scrollback, keyboard input and extra keys. An API 27 x86_64 emulator
+connected through real SPA and nftables in a disposable user/network namespace.
+Wrong pins, wrong password, SPA expiry and reconnect, PTY RESUME after a TCP cut,
+and a 32 MiB file transfer cut with final SHA-256 passed. The full Linux
+workspace passed 586 tests with one environment-conflicting `keylife` test
+excluded; no running system service was stopped. See
+`docs/ANDROID_002_ACCEPTANCE.md`, `docs/ANDROID_SERVER_ID.md` and `android/README.md`.
+SAF upload and download through the visible emulator UI also passed. Physical
+smartphone tests, exact installed-server DEB runtime compatibility and remaining
+terminal controls are open. Full REV-009 is
+still **FAIL**. Neither the physical server nor existing virtual polygon was
+changed.
+
+## Previous entry point: Android debug foundation (2026-11-30)
 
 ANDROID-001 added a Rust/JNI/Kotlin Android debug client. The Android architecture,
 roadmap, acceptance matrix and build/install instructions are in
