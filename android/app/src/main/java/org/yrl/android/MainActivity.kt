@@ -3,6 +3,7 @@ package org.yrl.android
 import android.app.Activity
 import android.app.AlertDialog
 import android.content.Intent
+import android.net.Uri
 import android.graphics.Color
 import android.os.Bundle
 import android.os.Handler
@@ -27,13 +28,19 @@ class MainActivity : Activity() {
     private lateinit var store: SecureStore
     private lateinit var state: JSONObject
     private lateinit var body: LinearLayout
-    private var handle = 0L
-    private var terminal = 0L
+    @Volatile private var handle = 0L
+    @Volatile private var terminal = 0L
     private var emulator: TerminalEmulator? = null
     private var selected = -1
     private var pendingRemote = ""
     private var isDark = false
     private var diagnostic = "Ready"
+    @Volatile private var transfer = 0L
+    private var transferTemp: File? = null
+    private val transferCancelled = AtomicBoolean(false)
+    private var transferStatusView: TextView? = null
+    private var ctrlNext = false
+    private var altNext = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -164,6 +171,8 @@ class MainActivity : Activity() {
         button("Disconnect") { disconnect(); showServers() }
     }
     private fun disconnect() {
+        transferCancelled.set(true)
+        if (transfer != 0L) NativeBridge.cancelTransfer(transfer)
         val t = terminal; terminal = 0
         val h = handle; handle = 0
         worker.execute { if (t != 0L) NativeBridge.terminalClose(t); if (h != 0L) NativeBridge.disconnect(h) }
@@ -201,9 +210,25 @@ class MainActivity : Activity() {
         }
         emulator = TerminalEmulator(output, 80, 24, 1000, terminalClient)
         val input = field("Input")
-        button("Send / Enter") { val b = (input.text.toString() + "\r").toByteArray(); input.text.clear(); sendTerminal(b) }
+        button("Send / Enter") {
+            val typed = input.text.toString()
+            input.text.clear()
+            val first = typed.firstOrNull()
+            val bytes = if (first == null) byteArrayOf(13) else {
+                val prefix = if (altNext) byteArrayOf(27) else byteArrayOf()
+                val value = if (ctrlNext && first.code in 64..95) byteArrayOf((first.code and 31).toByte())
+                    else if (ctrlNext && first.uppercaseChar().code in 64..95) byteArrayOf((first.uppercaseChar().code and 31).toByte())
+                    else first.toString().toByteArray(Charsets.UTF_8)
+                prefix + value + typed.drop(1).toByteArray(Charsets.UTF_8) + byteArrayOf(13)
+            }
+            ctrlNext = false; altNext = false
+            sendTerminal(bytes)
+        }
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        for ((title, code) in listOf("CTRL-C" to "\u0003", "ALT" to "\u001b", "ESC" to "\u001b", "TAB" to "\t", "↑" to "\u001b[A", "↓" to "\u001b[B", "←" to "\u001b[D", "→" to "\u001b[C")) {
+        for ((title, flag) in listOf("CTRL" to 1, "ALT" to 2)) {
+            row.addView(Button(this).apply { text = title; textSize = 10f; setOnClickListener { if (flag == 1) ctrlNext = !ctrlNext else altNext = !altNext; message("$title ${if ((if (flag == 1) ctrlNext else altNext)) "on" else "off"} for next input") } }, LinearLayout.LayoutParams(0, -2, 1f))
+        }
+        for ((title, code) in listOf("ESC" to "\u001b", "TAB" to "\t", "↑" to "\u001b[A", "↓" to "\u001b[B", "←" to "\u001b[D", "→" to "\u001b[C")) {
             val b = Button(this).apply { text = title; textSize = 10f; setOnClickListener { sendTerminal(code.toByteArray()) } }
             row.addView(b, LinearLayout.LayoutParams(0, -2, 1f))
         }
@@ -246,23 +271,35 @@ class MainActivity : Activity() {
         val remote = field("Remote path")
         button("Upload selected document") { pendingRemote = remote.text.toString(); if (pendingRemote.isNotBlank()) startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE), 1) }
         button("Download to selected document") { pendingRemote = remote.text.toString(); if (pendingRemote.isNotBlank()) startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/octet-stream").putExtra(Intent.EXTRA_TITLE, File(pendingRemote).name), 2) }
-        label("Transfers stage in private storage for the existing hash and resume protocol. Progress and cancellation are pending.")
+        val status = TextView(this).apply { text = if (transfer == 0L) "No transfer" else "Transfer in progress"; textSize = 15f }
+        body.addView(status)
+        transferStatusView = status
+        button("Cancel transfer") {
+            transferCancelled.set(true)
+            if (transfer != 0L) NativeBridge.cancelTransfer(transfer)
+        }
+        label("Transfers use private staging for the existing hash and resume protocol; limit 512 MiB.")
     }
     @Deprecated("Activity result callback retained for API 27")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         val uri = data?.data ?: return
         if (resultCode != RESULT_OK || handle == 0L) return
+        if (requestCode != 1 && requestCode != 2) return
+        if (transfer != 0L) { message("Finish the current transfer first"); return }
         val remote = pendingRemote
+        val session = handle
+        transferCancelled.set(false)
+        transferStatusView?.text = "Preparing transfer…"
         worker.execute {
             val temp = File(cacheDir, "transfer-${System.nanoTime()}")
             try {
-                val started = System.currentTimeMillis()
-                val bytes = if (requestCode == 1) {
+                if (requestCode == 1) {
                     contentResolver.openInputStream(uri)!!.use { input -> temp.outputStream().use { output ->
                         val buffer = ByteArray(64 * 1024)
                         var total = 0L
                         while (true) {
+                            if (transferCancelled.get()) error("Cancelled")
                             val n = input.read(buffer)
                             if (n < 0) break
                             total += n
@@ -270,19 +307,81 @@ class MainActivity : Activity() {
                             output.write(buffer, 0, n)
                         }
                     } }
-                    NativeBridge.putFile(handle, temp.absolutePath, remote)
-                } else {
-                    val n = NativeBridge.getFile(handle, remote, temp.absolutePath)
-                    if (n >= 0) contentResolver.openOutputStream(uri, "wt")!!.use { output -> temp.inputStream().use { it.copyTo(output) } }
-                    n
                 }
-                val secs = ((System.currentTimeMillis() - started) / 1000.0).coerceAtLeast(0.001)
-                ui.post { diagnostic = if (bytes >= 0) "Transfer: $bytes bytes, ${(bytes / secs).toLong()} B/s" else "Transfer failed"; message(diagnostic) }
-            } catch (_: Exception) { ui.post { diagnostic = "Transfer failed"; message(diagnostic) } } finally { temp.delete() }
+                if (transferCancelled.get() || session != handle) error("Cancelled")
+                val id = if (requestCode == 1) NativeBridge.startPutFile(session, temp.absolutePath, remote) else NativeBridge.startGetFile(session, remote, temp.absolutePath)
+                if (id == 0L) error("Transfer refused")
+                transfer = id
+                transferTemp = temp
+                if (transferCancelled.get()) NativeBridge.cancelTransfer(id)
+                ui.post { pollTransfer(id, temp, uri, requestCode == 2) }
+            } catch (_: Exception) {
+                temp.delete()
+                ui.post { diagnostic = if (transferCancelled.get()) "Transfer cancelled" else "Transfer failed"; transferStatusView?.text = diagnostic; message(diagnostic) }
+            }
         }
+    }
+    private fun pollTransfer(id: Long, temp: File, uri: Uri, download: Boolean) {
+        if (id != transfer || !alive.get()) return
+        worker.execute {
+            val status = NativeBridge.transferStatus(id)
+            ui.post {
+                if (id != transfer || !alive.get()) return@post
+                if (status == null) { finishTransferUi(id, temp, "Transfer unavailable"); return@post }
+                val done = status[1]; val total = status[2]
+                val rate = (done * 1000L / status[3].coerceAtLeast(1L))
+                transferStatusView?.text = "$done / ${if (total > 0) total.toString() else "?"} bytes · $rate B/s"
+                if (status[0] == 0L) ui.postDelayed({ pollTransfer(id, temp, uri, download) }, 200)
+                else if (status[0] == 1L && download && !transferCancelled.get()) {
+                    worker.execute {
+                        val ok = try {
+                            contentResolver.openOutputStream(uri, "wt")!!.use { output -> temp.inputStream().use { input ->
+                                val buffer = ByteArray(64 * 1024)
+                                while (true) {
+                                    if (transferCancelled.get()) error("Cancelled")
+                                    val n = input.read(buffer)
+                                    if (n < 0) break
+                                    output.write(buffer, 0, n)
+                                }
+                            } }
+                            true
+                        } catch (_: Exception) { false }
+                        ui.post { finishTransferUi(id, temp, if (ok) "Downloaded $done bytes" else "Document copy failed or cancelled") }
+                    }
+                } else finishTransferUi(id, temp, when (status[0]) { 1L -> "Uploaded $done bytes"; -2L -> "Transfer cancelled"; else -> if (status[4] > 0) "Transfer failed (server code ${status[4]})" else "Transfer failed" })
+            }
+        }
+    }
+    private fun finishTransferUi(id: Long, temp: File, result: String) {
+        if (id != transfer) return
+        transfer = 0L
+        transferTemp = null
+        diagnostic = result
+        transferStatusView?.text = result
+        message(result)
+        worker.execute { NativeBridge.finishTransfer(id); deleteStaging(temp) }
+    }
+    private fun deleteStaging(temp: File) {
+        temp.delete()
+        File(temp.absolutePath + ".yrl-part").delete()
     }
     private fun showSecurity() { panel("Security"); label("Device wrapping key: ${if (store.hardwareBacked()) "hardware-backed Keystore" else "software or unverified Keystore"}"); label("X25519 key is exportable while the session runs. No hardware X25519 claim."); button(if (isDark) "Light theme" else "Dark theme") { isDark = !isDark; getPreferences(0).edit().putBoolean("dark", isDark).apply(); showSecurity() } }
     private fun showDiagnostics() { panel("Diagnostics"); label(diagnostic); if (handle > 0L) label(NativeBridge.diagnostics(handle)); label("No passwords, keys or peer payloads are logged."); button("Back") { showServers() } }
     private fun hexToBytes(s: String): ByteArray = ByteArray(s.length / 2) { i -> ((s[i * 2].digitToInt(16) shl 4) or s[i * 2 + 1].digitToInt(16)).toByte() }
-    override fun onDestroy() { alive.set(false); disconnect(); worker.shutdown(); super.onDestroy() }
+    override fun onDestroy() {
+        alive.set(false)
+        disconnect()
+        val id = transfer
+        val temp = transferTemp
+        if (id != 0L && temp != null) worker.execute {
+            repeat(150) {
+                val state = NativeBridge.transferStatus(id)?.get(0) ?: return@repeat
+                if (state != 0L) { NativeBridge.finishTransfer(id); deleteStaging(temp); return@execute }
+                Thread.sleep(100)
+            }
+            deleteStaging(temp)
+        }
+        worker.shutdown()
+        super.onDestroy()
+    }
 }

@@ -1091,6 +1091,51 @@ pub struct Transfer {
     pub resumed_from: u64,
 }
 
+/// Bounded transfer control shared with platform frontends. Values are byte counts,
+/// not packet callbacks; cancellation sends the existing FILE_ABORT frame.
+pub struct TransferControl {
+    done: std::sync::atomic::AtomicU64,
+    total: std::sync::atomic::AtomicU64,
+    cancelled: std::sync::atomic::AtomicBool,
+    notify: tokio::sync::Notify,
+    max_size: Option<u64>,
+}
+impl TransferControl {
+    pub fn new(max_size: Option<u64>) -> Self {
+        Self { done: 0.into(), total: 0.into(), cancelled: false.into(), notify: tokio::sync::Notify::new(), max_size }
+    }
+    pub fn cancel(&self) {
+        self.cancelled.store(true, std::sync::atomic::Ordering::SeqCst);
+        self.notify.notify_waiters();
+    }
+    pub fn cancelled(&self) -> bool { self.cancelled.load(std::sync::atomic::Ordering::SeqCst) }
+    pub fn snapshot(&self) -> (u64, u64) {
+        (self.done.load(std::sync::atomic::Ordering::SeqCst), self.total.load(std::sync::atomic::Ordering::SeqCst))
+    }
+    fn set(&self, done: u64, total: u64) {
+        self.total.store(total, std::sync::atomic::Ordering::SeqCst);
+        self.done.store(done, std::sync::atomic::Ordering::SeqCst);
+    }
+    fn advance(&self, bytes: u64) { self.done.fetch_add(bytes, std::sync::atomic::Ordering::SeqCst); }
+}
+
+async fn transfer_recv(rx: &mut mpsc::Receiver<Frame>, control: Option<&TransferControl>, wait: Duration) -> Option<Frame> {
+    if let Some(c) = control {
+        let deadline = tokio::time::Instant::now() + wait;
+        loop {
+            if c.cancelled() { return None }
+            tokio::select! {
+                frame = rx.recv() => return frame,
+                _ = tokio::time::sleep_until(deadline) => return None,
+                _ = c.notify.notified() => {},
+                _ = tokio::time::sleep(Duration::from_millis(100)) => {},
+            }
+        }
+    } else {
+        tokio::time::timeout(wait, rx.recv()).await.ok().flatten()
+    }
+}
+
 fn server_error(f: &Frame) -> anyhow::Error {
     match split_id(&f.payload) {
         Ok((_, rest)) if rest.len() >= 2 && u16::from_be_bytes([rest[0], rest[1]]) == wire::E_SESSION_LOST => SessionLost.into(),
@@ -1145,11 +1190,24 @@ impl Client {
     pub async fn put_file(&self, local: &std::path::Path, remote: &[u8], mode: u16, wait: Duration) -> Result<Transfer> {
         let l = local.to_owned();
         let (size, hash) = tokio::task::spawn_blocking(move || hash_file(&l)).await??;
-        self.put_file_claiming(local, remote, mode, size, hash, wait).await
+        self.put_file_claiming_controlled(local, remote, mode, size, hash, wait, None).await
+    }
+
+    pub async fn put_file_controlled(&self, local: &std::path::Path, remote: &[u8], mode: u16, wait: Duration, control: &TransferControl) -> Result<Transfer> {
+        if control.cancelled() { bail!("transfer cancelled") }
+        let l = local.to_owned();
+        let (size, hash) = tokio::task::spawn_blocking(move || hash_file(&l)).await??;
+        if control.cancelled() { bail!("transfer cancelled") }
+        if control.max_size.is_some_and(|max| size > max) { bail!("transfer exceeds local limit") }
+        self.put_file_claiming_controlled(local, remote, mode, size, hash, wait, Some(control)).await
     }
 
     /// the same with the size and hash given by the caller (tests lie here on purpose)
     pub async fn put_file_claiming(&self, local: &std::path::Path, remote: &[u8], mode: u16, size: u64, hash: [u8; 32], wait: Duration) -> Result<Transfer> {
+        self.put_file_claiming_controlled(local, remote, mode, size, hash, wait, None).await
+    }
+
+    async fn put_file_claiming_controlled(&self, local: &std::path::Path, remote: &[u8], mode: u16, size: u64, hash: [u8; 32], wait: Duration, control: Option<&TransferControl>) -> Result<Transfer> {
         use tokio::io::{AsyncReadExt, AsyncSeekExt};
         let id = self.next_id.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         let (tx, mut rx) = mpsc::channel(256);
@@ -1157,16 +1215,22 @@ impl Client {
         let r = async {
             let req = PutReq { id, mode, size, hash, path: remote.to_vec() }.encode().map_err(|e| anyhow::anyhow!("{e:?}"))?;
             self.send(&Frame::new(fw::FILE_PUT, 0, req)).await?;
-            let offset = match tokio::time::timeout(wait, rx.recv()).await {
-                Ok(Some(f)) if f.kind == fw::FILE_READY => split_id(&f.payload).ok().and_then(|(_, r)| r.try_into().ok()).map(u64::from_be_bytes).ok_or_else(|| anyhow::anyhow!("bad READY"))?,
-                Ok(Some(f)) if f.kind == wire::ERROR => return Err(server_error(&f)),
+            let offset = match transfer_recv(&mut rx, control, wait).await {
+                Some(f) if f.kind == fw::FILE_READY => split_id(&f.payload).ok().and_then(|(_, r)| r.try_into().ok()).map(u64::from_be_bytes).ok_or_else(|| anyhow::anyhow!("bad READY"))?,
+                Some(f) if f.kind == wire::ERROR => return Err(server_error(&f)),
                 _ if self.session_lost() => return Err(SessionLost.into()),
+                _ if control.is_some_and(|c| c.cancelled()) => { let _ = self.send(&Frame::new(fw::FILE_ABORT, 0, with_id(id, &[]))).await; bail!("transfer cancelled") },
                 _ => bail!("no answer to the upload request"),
             };
+            if let Some(c) = control { c.set(offset, size); }
             let mut file = tokio::fs::File::open(local).await?;
             file.seek(std::io::SeekFrom::Start(offset)).await?;
             let (mut buf, mut sent) = (vec![0u8; fw::CHUNK], 0u64);
             loop {
+                if control.is_some_and(|c| c.cancelled()) {
+                    let _ = self.send(&Frame::new(fw::FILE_ABORT, 0, with_id(id, &[]))).await;
+                    bail!("transfer cancelled")
+                }
                 if let Ok(f) = rx.try_recv() {
                     if f.kind == wire::ERROR {
                         return Err(server_error(&f));
@@ -1178,14 +1242,16 @@ impl Client {
                 }
                 self.send(&Frame::new(fw::FILE_DATA, 0, with_id(id, &buf[..n]))).await?;
                 sent += n as u64;
+                if let Some(c) = control { c.advance(n as u64); }
             }
             self.send(&Frame::new(fw::FILE_END, 0, with_id(id, &[]))).await?;
             loop {
-                match tokio::time::timeout(wait, rx.recv()).await {
-                    Ok(Some(f)) if f.kind == fw::FILE_END => return Ok(Transfer { bytes: sent, resumed_from: offset }),
-                    Ok(Some(f)) if f.kind == wire::ERROR => return Err(server_error(&f)),
-                    Ok(Some(_)) => {}
+                match transfer_recv(&mut rx, control, wait).await {
+                    Some(f) if f.kind == fw::FILE_END => return Ok(Transfer { bytes: sent, resumed_from: offset }),
+                    Some(f) if f.kind == wire::ERROR => return Err(server_error(&f)),
+                    Some(_) => {}
                     _ if self.session_lost() => return Err(SessionLost.into()),
+                    _ if control.is_some_and(|c| c.cancelled()) => { let _ = self.send(&Frame::new(fw::FILE_ABORT, 0, with_id(id, &[]))).await; bail!("transfer cancelled") },
                     _ => bail!("no confirmation of the upload"),
                 }
             }
@@ -1197,17 +1263,25 @@ impl Client {
 
     /// downloads a file into `<local>.yrl-part`, continues a partial copy, checks the whole file against the server's hash, then renames
     pub async fn get_file(&self, remote: &[u8], local: &std::path::Path, wait: Duration) -> Result<Transfer> {
+        self.get_file_controlled_inner(remote, local, wait, None).await
+    }
+
+    pub async fn get_file_controlled(&self, remote: &[u8], local: &std::path::Path, wait: Duration, control: &TransferControl) -> Result<Transfer> {
+        self.get_file_controlled_inner(remote, local, wait, Some(control)).await
+    }
+
+    async fn get_file_controlled_inner(&self, remote: &[u8], local: &std::path::Path, wait: Duration, control: Option<&TransferControl>) -> Result<Transfer> {
         let part = part_path(local);
-        match self.get_once(remote, local, &part, wait).await {
+        match self.get_once(remote, local, &part, wait, control).await {
             Err(e) if e.downcast_ref::<ServerError>().is_some_and(|s| s.0 == fw::E_OFFSET) => {
                 let _ = std::fs::remove_file(&part); // the partial copy is longer than the file now: start over
-                self.get_once(remote, local, &part, wait).await
+                self.get_once(remote, local, &part, wait, control).await
             }
             r => r,
         }
     }
 
-    async fn get_once(&self, remote: &[u8], local: &std::path::Path, part: &std::path::Path, wait: Duration) -> Result<Transfer> {
+    async fn get_once(&self, remote: &[u8], local: &std::path::Path, part: &std::path::Path, wait: Duration, control: Option<&TransferControl>) -> Result<Transfer> {
         use tokio::io::{AsyncSeekExt, AsyncWriteExt};
         let have = std::fs::metadata(part).map(|m| if m.is_file() { m.len() } else { 0 }).unwrap_or(0);
         let id = self.next_id.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
@@ -1216,29 +1290,37 @@ impl Client {
         let r = async {
             let req = GetReq { id, offset: have, path: remote.to_vec() }.encode().map_err(|e| anyhow::anyhow!("{e:?}"))?;
             self.send(&Frame::new(fw::FILE_GET, 0, req)).await?;
-            let size = match tokio::time::timeout(wait, rx.recv()).await {
-                Ok(Some(f)) if f.kind == fw::FILE_READY => split_id(&f.payload).ok().and_then(|(_, r)| r.try_into().ok()).map(u64::from_be_bytes).ok_or_else(|| anyhow::anyhow!("bad READY"))?,
-                Ok(Some(f)) if f.kind == wire::ERROR => return Err(server_error(&f)),
+            let size = match transfer_recv(&mut rx, control, wait).await {
+                Some(f) if f.kind == fw::FILE_READY => split_id(&f.payload).ok().and_then(|(_, r)| r.try_into().ok()).map(u64::from_be_bytes).ok_or_else(|| anyhow::anyhow!("bad READY"))?,
+                Some(f) if f.kind == wire::ERROR => return Err(server_error(&f)),
                 _ if self.session_lost() => return Err(SessionLost.into()),
+                _ if control.is_some_and(|c| c.cancelled()) => { let _ = self.send(&Frame::new(fw::FILE_ABORT, 0, with_id(id, &[]))).await; bail!("transfer cancelled") },
                 _ => bail!("no answer to the download request"),
             };
+            if control.is_some_and(|c| c.max_size.is_some_and(|max| size > max)) {
+                let _ = self.send(&Frame::new(fw::FILE_ABORT, 0, with_id(id, &[]))).await;
+                bail!("download exceeds local limit")
+            }
+            if let Some(c) = control { c.set(have, size); }
             let mut file = tokio::fs::OpenOptions::new().create(true).write(true).truncate(false).open(part).await?;
             file.set_len(have).await?;
             file.seek(std::io::SeekFrom::Start(have)).await?;
             let mut got = 0u64;
             let want_hash: [u8; 32] = loop {
-                match tokio::time::timeout(wait, rx.recv()).await {
-                    Ok(Some(f)) if f.kind == fw::FILE_DATA => {
+                match transfer_recv(&mut rx, control, wait).await {
+                    Some(f) if f.kind == fw::FILE_DATA => {
                         let (_, d) = split_id(&f.payload).map_err(|e| anyhow::anyhow!("{e:?}"))?;
                         got += d.len() as u64;
                         if have + got > size {
                             bail!("the server sent more than the file");
                         }
                         file.write_all(d).await?;
+                        if let Some(c) = control { c.advance(d.len() as u64); }
                     }
-                    Ok(Some(f)) if f.kind == fw::FILE_END => break split_id(&f.payload).ok().and_then(|(_, r)| r.try_into().ok()).ok_or_else(|| anyhow::anyhow!("bad END"))?,
-                    Ok(Some(f)) if f.kind == wire::ERROR => return Err(server_error(&f)),
+                    Some(f) if f.kind == fw::FILE_END => break split_id(&f.payload).ok().and_then(|(_, r)| r.try_into().ok()).ok_or_else(|| anyhow::anyhow!("bad END"))?,
+                    Some(f) if f.kind == wire::ERROR => return Err(server_error(&f)),
                     _ if self.session_lost() => return Err(SessionLost.into()),
+                    _ if control.is_some_and(|c| c.cancelled()) => { let _ = self.send(&Frame::new(fw::FILE_ABORT, 0, with_id(id, &[]))).await; bail!("transfer cancelled") },
                     _ => bail!("the download stopped"),
                 }
             };

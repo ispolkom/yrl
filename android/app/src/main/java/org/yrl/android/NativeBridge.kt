@@ -14,4 +14,10 @@ object NativeBridge {
     external fun terminalClose(terminal: Long)
     external fun putFile(handle: Long, local: String, remote: String): Long
     external fun getFile(handle: Long, remote: String, local: String): Long
+    external fun startPutFile(handle: Long, local: String, remote: String): Long
+    external fun startGetFile(handle: Long, remote: String, local: String): Long
+    /** [state: running 0, complete 1, error -1, cancelled -2; done; total; elapsed ms; server error code or 0]. */
+    external fun transferStatus(id: Long): LongArray?
+    external fun cancelTransfer(id: Long): Boolean
+    external fun finishTransfer(id: Long): Boolean
 }

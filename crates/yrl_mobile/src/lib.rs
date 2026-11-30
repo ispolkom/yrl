@@ -1,18 +1,20 @@
 //! Coarse JNI boundary around the existing YRL client. No wire protocol lives here.
 use jni::objects::{JByteArray, JClass, JString};
-use jni::sys::{jbyteArray, jint, jlong, jstring};
+use jni::sys::{jboolean, jbyteArray, jint, jlong, jlongArray, jstring};
 use jni::JNIEnv;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 use tokio::runtime::{Builder, Runtime};
-use yrl::client::{Client, ClientOptions, Knock, PtyEvent};
+use yrl::client::{Client, ClientOptions, Knock, PtyEvent, ServerError, TransferControl};
 use yrl::keys::KeyPair;
 use zeroize::Zeroizing;
 
 const MAX_SESSIONS: usize = 4;
 const MAX_INPUT: usize = 32 * 1024;
+const MAX_TRANSFERS: usize = 2;
+const MAX_STAGED_FILE: u64 = 512 * 1024 * 1024;
 static NEXT: AtomicU64 = AtomicU64::new(1);
 static RUNTIME: OnceLock<Runtime> = OnceLock::new();
 static SESSIONS: OnceLock<Mutex<HashMap<u64, Arc<Client>>>> = OnceLock::new();
@@ -197,6 +199,19 @@ pub extern "system" fn Java_org_yrl_android_NativeBridge_disconnect(
         .lock()
         .ok()
         .and_then(|mut s| s.remove(&(handle as u64)));
+    if let Ok(ops) = transfers().lock() {
+        for op in ops.values().filter(|op| op.owner == handle as u64) {
+            op.control.cancel();
+        }
+    }
+    let owner = handle as u64;
+    runtime().spawn(async move {
+        tokio::time::sleep(Duration::from_secs(30)).await;
+        if let Ok(mut ops) = transfers().lock() { ops.retain(|_, op| op.owner != owner); }
+    });
+    if let Ok(mut terms) = terminals().lock() {
+        terms.retain(|_, term| term.owner != handle as u64);
+    }
     if let Some(c) = c {
         runtime().block_on(c.close());
     }
@@ -222,15 +237,25 @@ pub extern "system" fn Java_org_yrl_android_NativeBridge_terminalOpen(
                 .lock()
                 .map(|mut m| {
                     let id = NEXT.fetch_add(1, Ordering::Relaxed);
-                    m.insert(id, Mutex::new(p));
+                    m.insert(
+                        id,
+                        TerminalEntry {
+                            owner: handle as u64,
+                            pty: Mutex::new(p),
+                        },
+                    );
                     id as jlong
                 })
                 .unwrap_or(0)
         })
         .unwrap_or(0)
 }
-static TERMINALS: OnceLock<Mutex<HashMap<u64, Mutex<yrl::client::OwnedPty>>>> = OnceLock::new();
-fn terminals() -> &'static Mutex<HashMap<u64, Mutex<yrl::client::OwnedPty>>> {
+struct TerminalEntry {
+    owner: u64,
+    pty: Mutex<yrl::client::OwnedPty>,
+}
+static TERMINALS: OnceLock<Mutex<HashMap<u64, TerminalEntry>>> = OnceLock::new();
+fn terminals() -> &'static Mutex<HashMap<u64, TerminalEntry>> {
     TERMINALS.get_or_init(|| Mutex::new(HashMap::new()))
 }
 #[no_mangle]
@@ -245,7 +270,7 @@ pub extern "system" fn Java_org_yrl_android_NativeBridge_terminalRead(
     let Some(p) = map.get(&(terminal as u64)) else {
         return std::ptr::null_mut();
     };
-    let Ok(mut p) = p.lock() else {
+    let Ok(mut p) = p.pty.lock() else {
         return std::ptr::null_mut();
     };
     match runtime()
@@ -277,7 +302,7 @@ pub extern "system" fn Java_org_yrl_android_NativeBridge_terminalWrite(
     let Some(p) = map.get(&(terminal as u64)) else {
         return -1;
     };
-    let Ok(p) = p.lock() else { return -1 };
+    let Ok(p) = p.pty.lock() else { return -1 };
     runtime().block_on(p.write(&data)).map(|_| 0).unwrap_or(-1)
 }
 #[no_mangle]
@@ -297,7 +322,7 @@ pub extern "system" fn Java_org_yrl_android_NativeBridge_terminalResize(
     let Some(p) = map.get(&(terminal as u64)) else {
         return -1;
     };
-    let Ok(p) = p.lock() else { return -1 };
+    let Ok(p) = p.pty.lock() else { return -1 };
     runtime()
         .block_on(p.resize(rows as u16, cols as u16))
         .map(|_| 0)
@@ -314,7 +339,7 @@ pub extern "system" fn Java_org_yrl_android_NativeBridge_terminalClose(
         .ok()
         .and_then(|mut m| m.remove(&(terminal as u64)));
     if let Some(p) = p {
-        if let Ok(p) = p.lock() {
+        if let Ok(p) = p.pty.lock() {
             let _ = runtime().block_on(p.close());
         }
     }
@@ -347,7 +372,7 @@ pub extern "system" fn Java_org_yrl_android_NativeBridge_putFile(
             Duration::from_secs(60),
         ))
         .map(|result| result.bytes as jlong)
-        .unwrap_or(-1)
+        .unwrap_or_else(|e| e.downcast_ref::<ServerError>().map_or(-1, |s| -100 - s.0 as jlong))
 }
 #[no_mangle]
 pub extern "system" fn Java_org_yrl_android_NativeBridge_getFile(
@@ -374,7 +399,7 @@ pub extern "system" fn Java_org_yrl_android_NativeBridge_getFile(
             Duration::from_secs(60),
         ))
         .map(|result| result.bytes as jlong)
-        .unwrap_or(-1)
+        .unwrap_or_else(|e| e.downcast_ref::<ServerError>().map_or(-1, |s| -100 - s.0 as jlong))
 }
 
 /// Returns only bounded counters and transport kind; no peer address, account or payload.
@@ -390,4 +415,169 @@ pub extern "system" fn Java_org_yrl_android_NativeBridge_diagnostics(
     let d = c.connection_diagnostics();
     text(&mut env, &format!("Transport: {:?}; route attempts UDP/TCP/relay: {}/{}/{}; failures: {}; disconnects: {}; RESUME: {}; switches: {}; session lost: {}",
         d.current, d.attempts_udp, d.attempts_tcp, d.attempts_relay, d.failures, d.disconnects, d.resumes, d.switches, c.session_lost()))
+}
+
+struct TransferOperation {
+    owner: u64,
+    control: Arc<TransferControl>,
+    state: Arc<std::sync::atomic::AtomicI64>,
+    error_code: Arc<std::sync::atomic::AtomicI64>,
+    started: std::time::Instant,
+}
+static TRANSFERS: OnceLock<Mutex<HashMap<u64, TransferOperation>>> = OnceLock::new();
+fn transfers() -> &'static Mutex<HashMap<u64, TransferOperation>> {
+    TRANSFERS.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+fn start_transfer(
+    mut env: JNIEnv,
+    handle: jlong,
+    local: JString,
+    remote: JString,
+    upload: bool,
+) -> jlong {
+    let Some(c) = client(handle) else { return 0 };
+    let Some(path) = read_text(&mut env, local) else {
+        return 0;
+    };
+    let Some(peer) = read_text(&mut env, remote) else {
+        return 0;
+    };
+    if path.is_empty() || path.len() > 4096 || peer.is_empty() || peer.len() > 4096 {
+        return 0;
+    }
+    let Ok(mut registry) = transfers().lock() else {
+        return 0;
+    };
+    if registry.len() >= MAX_TRANSFERS {
+        return 0;
+    }
+    let id = NEXT.fetch_add(1, Ordering::Relaxed);
+    let control = Arc::new(TransferControl::new(Some(MAX_STAGED_FILE)));
+    let state = Arc::new(std::sync::atomic::AtomicI64::new(0));
+    let error_code = Arc::new(std::sync::atomic::AtomicI64::new(0));
+    registry.insert(
+        id,
+        TransferOperation {
+            owner: handle as u64,
+            control: control.clone(),
+            state: state.clone(),
+            error_code: error_code.clone(),
+            started: std::time::Instant::now(),
+        },
+    );
+    drop(registry);
+    runtime().spawn(async move {
+        let result = if upload {
+            c.put_file_controlled(
+                std::path::Path::new(&path),
+                peer.as_bytes(),
+                0o600,
+                Duration::from_secs(60),
+                &control,
+            )
+            .await
+        } else {
+            c.get_file_controlled(
+                peer.as_bytes(),
+                std::path::Path::new(&path),
+                Duration::from_secs(60),
+                &control,
+            )
+            .await
+        };
+        let status = if result.is_ok() {
+            1
+        } else if control.cancelled() {
+            -2
+        } else {
+            error_code.store(result.as_ref().err().and_then(|e| e.downcast_ref::<ServerError>()).map_or(0, |s| s.0 as i64), Ordering::SeqCst);
+            -1
+        };
+        state.store(status, Ordering::SeqCst);
+    });
+    id as jlong
+}
+
+#[no_mangle]
+pub extern "system" fn Java_org_yrl_android_NativeBridge_startPutFile(
+    env: JNIEnv,
+    _: JClass,
+    handle: jlong,
+    local: JString,
+    remote: JString,
+) -> jlong {
+    start_transfer(env, handle, local, remote, true)
+}
+#[no_mangle]
+pub extern "system" fn Java_org_yrl_android_NativeBridge_startGetFile(
+    env: JNIEnv,
+    _: JClass,
+    handle: jlong,
+    remote: JString,
+    local: JString,
+) -> jlong {
+    start_transfer(env, handle, local, remote, false)
+}
+#[no_mangle]
+pub extern "system" fn Java_org_yrl_android_NativeBridge_transferStatus(
+    env: JNIEnv,
+    _: JClass,
+    id: jlong,
+) -> jlongArray {
+    let Ok(map) = transfers().lock() else {
+        return std::ptr::null_mut();
+    };
+    let Some(op) = map.get(&(id as u64)) else {
+        return std::ptr::null_mut();
+    };
+    let (done, total) = op.control.snapshot();
+    let values = [
+        op.state.load(Ordering::SeqCst),
+        done as i64,
+        total as i64,
+        op.started.elapsed().as_millis().min(i64::MAX as u128) as i64,
+        op.error_code.load(Ordering::SeqCst),
+    ];
+    let Ok(array) = env.new_long_array(5) else {
+        return std::ptr::null_mut();
+    };
+    if env.set_long_array_region(&array, 0, &values).is_err() {
+        return std::ptr::null_mut();
+    }
+    array.into_raw()
+}
+#[no_mangle]
+pub extern "system" fn Java_org_yrl_android_NativeBridge_cancelTransfer(
+    _: JNIEnv,
+    _: JClass,
+    id: jlong,
+) -> jboolean {
+    let Ok(map) = transfers().lock() else {
+        return 0;
+    };
+    let Some(op) = map.get(&(id as u64)) else {
+        return 0;
+    };
+    op.control.cancel();
+    1
+}
+#[no_mangle]
+pub extern "system" fn Java_org_yrl_android_NativeBridge_finishTransfer(
+    _: JNIEnv,
+    _: JClass,
+    id: jlong,
+) -> jboolean {
+    let Ok(mut map) = transfers().lock() else {
+        return 0;
+    };
+    if map
+        .get(&(id as u64))
+        .is_some_and(|op| op.state.load(Ordering::SeqCst) != 0)
+    {
+        map.remove(&(id as u64));
+        1
+    } else {
+        0
+    }
 }
