@@ -4,12 +4,15 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.content.Intent
 import android.net.Uri
+import android.provider.OpenableColumns
 import android.graphics.Color
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.view.Gravity
 import android.view.View
+import android.view.KeyEvent
+import android.view.inputmethod.InputMethodManager
 import android.widget.*
 import com.termux.terminal.TerminalEmulator
 import com.termux.terminal.TerminalOutput
@@ -17,6 +20,7 @@ import com.termux.terminal.TerminalSession
 import com.termux.terminal.TerminalSessionClient
 import org.json.JSONObject
 import java.io.File
+import java.nio.charset.StandardCharsets
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -28,11 +32,16 @@ class MainActivity : Activity() {
     private lateinit var store: SecureStore
     private lateinit var state: JSONObject
     private lateinit var body: LinearLayout
+    private lateinit var panelRoot: LinearLayout
     @Volatile private var handle = 0L
     @Volatile private var terminal = 0L
     private var emulator: TerminalEmulator? = null
+    private var terminalView: RemoteTerminalView? = null
+    private var terminalPolling = false
+    private var desiredRows = 24
+    private var desiredCols = 80
     private var selected = -1
-    private var pendingRemote = ""
+    private var pendingRemote = byteArrayOf()
     private var isDark = false
     private var diagnostic = "Ready"
     @Volatile private var transfer = 0L
@@ -41,6 +50,8 @@ class MainActivity : Activity() {
     private var transferStatusView: TextView? = null
     private var ctrlNext = false
     private var altNext = false
+    private var remoteDir: ByteArray? = null
+    private var fileViewGeneration = 0
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -55,7 +66,10 @@ class MainActivity : Activity() {
         showServers()
     }
     private fun panel(title: String) {
+        fileViewGeneration++
+        terminalView = null
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(if (isDark) 0xff111827.toInt() else 0xfff6f8fb.toInt()) }
+        panelRoot = root
         val bar = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(16, 14, 16, 14) }
         val heading = TextView(this).apply { text = title; textSize = 22f; setTextColor(if (isDark) Color.WHITE else 0xff162033.toInt()); layoutParams = LinearLayout.LayoutParams(0, -2, 1f) }
         bar.addView(heading)
@@ -66,7 +80,7 @@ class MainActivity : Activity() {
         scroll.addView(body); root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
         setContentView(root)
     }
-    private fun label(s: String) { body.addView(TextView(this).apply { text = s; textSize = 15f; setTextColor(if (isDark) Color.LTGRAY else Color.DKGRAY); setPadding(0, 12, 0, 8) }) }
+    private fun label(s: String): TextView = TextView(this).apply { text = s; textSize = 15f; setTextColor(if (isDark) Color.LTGRAY else Color.DKGRAY); setPadding(0, 12, 0, 8); body.addView(this) }
     private fun button(s: String, action: () -> Unit) { body.addView(Button(this).apply { text = s; setOnClickListener { action() } }, LinearLayout.LayoutParams(-1, -2)) }
     private fun field(hint: String, value: String = "", password: Boolean = false): EditText {
         label(hint)
@@ -83,6 +97,7 @@ class MainActivity : Activity() {
 
     private fun showServers() {
         panel("YRL · Servers")
+        if (handle != 0L && selected in 0 until profiles().length()) button("Active session") { showSession() }
         if (state.optString("identity").isEmpty()) {
             label("This device has no YRL identity. Generate it, then authorize its public key through the existing server enrollment procedure.")
             button("Generate device identity") {
@@ -129,7 +144,10 @@ class MainActivity : Activity() {
         label("${p.getString("host")}:${p.getInt("tcp")}")
         label("Gatekeeper: ${p.getString("gate")}")
         label("Executor: ${p.getString("executor")}")
-        button("Connect") { showConnect(index) }
+        button(if (handle != 0L && selected == index) "Active session" else "Connect") {
+            if (handle != 0L) { if (selected == index) showSession() else message("Disconnect the active session first") }
+            else showConnect(index)
+        }
         button("Edit") { showEdit(index) }
         button("Delete profile") {
             AlertDialog.Builder(this).setMessage("Delete this profile and its pins?").setNegativeButton("Cancel", null).setPositiveButton("Delete") { _, _ ->
@@ -139,6 +157,7 @@ class MainActivity : Activity() {
         }
     }
     private fun showConnect(index: Int) {
+        if (handle != 0L) { showSession(); return }
         if (state.optString("identity").isEmpty()) { message("Generate and enroll a device identity first"); return }
         selected = index; panel("Connect · ${profile(index).getString("name")}")
         val account = field("Account")
@@ -158,7 +177,7 @@ class MainActivity : Activity() {
             label("Connecting…")
             worker.execute {
                 val result = try { NativeBridge.connect(p.getString("host"), p.getInt("tcp"), p.getInt("udp"), p.getInt("spa"), p.getString("gate"), p.getString("executor"), secret, user, pass, File(filesDir, "profile-highwater").absolutePath) } finally { secret.fill(0); pass.fill(0) }
-                ui.post { if (!alive.get()) { if (result != 0L) worker.execute { NativeBridge.disconnect(result) }; return@post }; if (result <= 0L) { diagnostic = when (result) { -2L -> "Connection or server identity check failed"; -3L -> "Authentication refused"; -4L -> "Session capacity reached"; else -> "Invalid connection settings" }; message(diagnostic); showConnect(index) } else { handle = result; diagnostic = "Connected"; showSession() } }
+                ui.post { if (!alive.get()) { if (result > 0L) Thread({ NativeBridge.disconnect(result) }, "yrl-late-disconnect").start(); return@post }; if (result <= 0L) { diagnostic = when (result) { -2L -> "Connection or server identity check failed"; -3L -> "Authentication refused"; -4L -> "Session capacity reached"; else -> "Invalid connection settings" }; message(diagnostic); showConnect(index) } else { handle = result; remoteDir = null; diagnostic = "Connected"; showSession() } }
             }
         }
     }
@@ -171,25 +190,16 @@ class MainActivity : Activity() {
         button("Disconnect") { disconnect(); showServers() }
     }
     private fun disconnect() {
+        remoteDir = null
         transferCancelled.set(true)
         if (transfer != 0L) NativeBridge.cancelTransfer(transfer)
-        val t = terminal; terminal = 0
+        val t = terminal; terminal = 0; terminalPolling = false; terminalView = null; emulator = null
         val h = handle; handle = 0
         worker.execute { if (t != 0L) NativeBridge.terminalClose(t); if (h != 0L) NativeBridge.disconnect(h) }
     }
     private fun showTerminal() {
         if (handle == 0L) { showSession(); return }
         panel("Terminal")
-        val screen = TextView(this).apply { textSize = 13f; typeface = android.graphics.Typeface.MONOSPACE; setTextColor(Color.GREEN); setBackgroundColor(Color.BLACK); setPadding(8, 8, 8, 8); minHeight = 500; gravity = Gravity.TOP }
-        body.addView(screen)
-        val output = object : TerminalOutput() {
-            override fun write(data: ByteArray, offset: Int, count: Int) { sendTerminal(data.copyOfRange(offset, offset + count)) }
-            override fun titleChanged(oldTitle: String?, newTitle: String?) {}
-            override fun onCopyTextToClipboard(text: String?) {}
-            override fun onPasteTextFromClipboard() {}
-            override fun onBell() {}
-            override fun onColorsChanged() {}
-        }
         val terminalClient = object : TerminalSessionClient {
             override fun onTextChanged(changedSession: TerminalSession?) {}
             override fun onTitleChanged(changedSession: TerminalSession?) {}
@@ -208,48 +218,84 @@ class MainActivity : Activity() {
             override fun logStackTraceWithMessage(tag: String?, message: String?, e: Exception?) {}
             override fun logStackTrace(tag: String?, e: Exception?) {}
         }
-        emulator = TerminalEmulator(output, 80, 24, 1000, terminalClient)
-        val input = field("Input")
-        button("Send / Enter") {
-            val typed = input.text.toString()
-            input.text.clear()
-            val first = typed.firstOrNull()
-            val bytes = if (first == null) byteArrayOf(13) else {
-                val prefix = if (altNext) byteArrayOf(27) else byteArrayOf()
-                val value = if (ctrlNext && first.code in 64..95) byteArrayOf((first.code and 31).toByte())
-                    else if (ctrlNext && first.uppercaseChar().code in 64..95) byteArrayOf((first.uppercaseChar().code and 31).toByte())
-                    else first.toString().toByteArray(Charsets.UTF_8)
-                prefix + value + typed.drop(1).toByteArray(Charsets.UTF_8) + byteArrayOf(13)
+        if (emulator == null) {
+            val output = object : TerminalOutput() {
+                override fun write(data: ByteArray, offset: Int, count: Int) { sendTerminal(data.copyOfRange(offset, offset + count)) }
+                override fun titleChanged(oldTitle: String?, newTitle: String?) {}
+                override fun onCopyTextToClipboard(text: String?) {}
+                override fun onPasteTextFromClipboard() {}
+                override fun onBell() {}
+                override fun onColorsChanged() {}
             }
-            ctrlNext = false; altNext = false
-            sendTerminal(bytes)
+            emulator = TerminalEmulator(output, desiredCols, desiredRows, 1000, terminalClient)
         }
+        lateinit var input: RemoteInputEditText
+        val screen = RemoteTerminalView(this, { rows, cols ->
+            desiredRows = rows; desiredCols = cols
+            val t = terminal
+            if (t != 0L) worker.execute { NativeBridge.terminalResize(t, rows, cols) }
+        }, {
+            input.requestFocus()
+            (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager).showSoftInput(input, InputMethodManager.SHOW_IMPLICIT)
+        })
+        terminalView = screen
+        emulator?.let { screen.attach(it) }
+        input = RemoteInputEditText(this, { sendTerminalText(it) }, { sendTerminalKey(it) })
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         for ((title, flag) in listOf("CTRL" to 1, "ALT" to 2)) {
-            row.addView(Button(this).apply { text = title; textSize = 10f; setOnClickListener { if (flag == 1) ctrlNext = !ctrlNext else altNext = !altNext; message("$title ${if ((if (flag == 1) ctrlNext else altNext)) "on" else "off"} for next input") } }, LinearLayout.LayoutParams(0, -2, 1f))
+            row.addView(Button(this).apply { text = title; textSize = 10f; setOnClickListener { if (flag == 1) ctrlNext = !ctrlNext else altNext = !altNext; message("$title ${if ((if (flag == 1) ctrlNext else altNext)) "on" else "off"} for next input") } }, LinearLayout.LayoutParams((resources.displayMetrics.density * 55).toInt(), -2))
         }
-        for ((title, code) in listOf("ESC" to "\u001b", "TAB" to "\t", "↑" to "\u001b[A", "↓" to "\u001b[B", "←" to "\u001b[D", "→" to "\u001b[C")) {
+        for ((title, code) in listOf("^C" to "\u0003", "^D" to "\u0004", "^Z" to "\u001a", "ESC" to "\u001b", "TAB" to "\t", "↑" to "\u001b[A", "↓" to "\u001b[B", "←" to "\u001b[D", "→" to "\u001b[C")) {
             val b = Button(this).apply { text = title; textSize = 10f; setOnClickListener { sendTerminal(code.toByteArray()) } }
-            row.addView(b, LinearLayout.LayoutParams(0, -2, 1f))
+            row.addView(b, LinearLayout.LayoutParams((resources.displayMetrics.density * 55).toInt(), -2))
         }
-        body.addView(row)
-        val rows = field("PTY rows", "24")
-        val cols = field("PTY columns", "80")
+        panelRoot.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = true; addView(row) }, 1, LinearLayout.LayoutParams(-1, -2))
+        body.addView(input, LinearLayout.LayoutParams(-1, -2))
+        body.addView(screen, LinearLayout.LayoutParams(-1, (resources.displayMetrics.density * 300).toInt()))
+        button("Keyboard") { input.requestFocus(); (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager).showSoftInput(input, InputMethodManager.SHOW_IMPLICIT) }
+        button("Enter") { sendTerminal(byteArrayOf(13)) }
+        val rows = field("PTY rows", desiredRows.toString())
+        val cols = field("PTY columns", desiredCols.toString())
         button("Resize PTY") {
             val r = rows.text.toString().toIntOrNull(); val c = cols.text.toString().toIntOrNull(); val t = terminal
             if (r != null && c != null && r in 2..500 && c in 2..500 && t != 0L) {
+                desiredRows = r; desiredCols = c
                 emulator?.resize(c, r)
+                terminalView?.invalidate()
                 worker.execute { NativeBridge.terminalResize(t, r, c) }
             }
         }
         button("Close terminal") { closeTerminal(); showSession() }
         if (terminal == 0L) worker.execute {
-            val t = NativeBridge.terminalOpen(handle, 24, 80)
-            ui.post { if (alive.get()) { terminal = t; if (t == 0L) message("Terminal refused") else pollTerminal(screen, t) } else if (t != 0L) NativeBridge.terminalClose(t) }
-        } else pollTerminal(screen, terminal)
+            val t = NativeBridge.terminalOpen(handle, desiredRows, desiredCols)
+            ui.post { if (alive.get()) { terminal = t; if (t == 0L) message("Terminal refused") else startTerminalPolling(t) } else if (t != 0L) NativeBridge.terminalClose(t) }
+        } else startTerminalPolling(terminal)
+    }
+    private fun sendTerminalText(value: String) {
+        if (value.isEmpty()) return
+        val first = value.first()
+        val prefix = if (altNext) byteArrayOf(27) else byteArrayOf()
+        val mapped = if (ctrlNext && first.uppercaseChar().code in 64..95) byteArrayOf((first.uppercaseChar().code and 31).toByte()) else first.toString().toByteArray(StandardCharsets.UTF_8)
+        ctrlNext = false; altNext = false
+        sendTerminal(prefix + mapped + value.drop(1).replace("\n", "\r").toByteArray(StandardCharsets.UTF_8))
+    }
+    private fun sendTerminalKey(keyCode: Int) {
+        val code = when (keyCode) {
+            KeyEvent.KEYCODE_DEL -> byteArrayOf(127.toByte())
+            KeyEvent.KEYCODE_ENTER -> byteArrayOf(13)
+            KeyEvent.KEYCODE_TAB -> byteArrayOf(9)
+            KeyEvent.KEYCODE_ESCAPE -> byteArrayOf(27)
+            KeyEvent.KEYCODE_DPAD_UP -> "\u001b[A".toByteArray()
+            KeyEvent.KEYCODE_DPAD_DOWN -> "\u001b[B".toByteArray()
+            KeyEvent.KEYCODE_DPAD_LEFT -> "\u001b[D".toByteArray()
+            KeyEvent.KEYCODE_DPAD_RIGHT -> "\u001b[C".toByteArray()
+            else -> return
+        }
+        sendTerminal(code)
     }
     private fun sendTerminal(data: ByteArray) { val t = terminal; if (t != 0L) worker.execute { NativeBridge.terminalWrite(t, data) } }
-    private fun pollTerminal(screen: TextView, t: Long) {
+    private fun startTerminalPolling(t: Long) { if (!terminalPolling) { terminalPolling = true; pollTerminal(t) } }
+    private fun pollTerminal(t: Long) {
         if (!alive.get() || t != terminal) return
         worker.execute {
             val chunk = NativeBridge.terminalRead(t)
@@ -257,20 +303,49 @@ class MainActivity : Activity() {
                 if (t == terminal && alive.get()) {
                     if (chunk != null && chunk.isEmpty()) { diagnostic = "Terminal ended"; closeTerminal(); message(diagnostic) }
                     else {
-                        if (chunk != null) { emulator?.append(chunk, chunk.size); screen.text = emulator?.screen?.transcriptText ?: "" }
-                        ui.postDelayed({ pollTerminal(screen, t) }, 50)
+                        if (chunk != null) { emulator?.append(chunk, chunk.size); terminalView?.changed() }
+                        ui.postDelayed({ pollTerminal(t) }, 50)
                     }
                 }
             }
         }
     }
-    private fun closeTerminal() { val t = terminal; terminal = 0; emulator = null; if (t != 0L) worker.execute { NativeBridge.terminalClose(t) } }
+    private fun closeTerminal() { val t = terminal; terminal = 0; terminalPolling = false; terminalView = null; emulator = null; if (t != 0L) worker.execute { NativeBridge.terminalClose(t) } }
     private fun showFiles() {
-        panel("File transfer")
+        panel("Remote files")
         if (handle == 0L) { label("Connect first"); return }
-        val remote = field("Remote path")
-        button("Upload selected document") { pendingRemote = remote.text.toString(); if (pendingRemote.isNotBlank()) startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE), 1) }
-        button("Download to selected document") { pendingRemote = remote.text.toString(); if (pendingRemote.isNotBlank()) startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/octet-stream").putExtra(Intent.EXTRA_TITLE, File(pendingRemote).name), 2) }
+        val dir = remoteDir
+        if (dir == null) {
+            label("Opening home directory…")
+            val session = handle
+            worker.execute {
+                val home = NativeBridge.fsReal(session, ".".toByteArray())
+                ui.post { if (alive.get() && session == handle && home != null) { remoteDir = home; showFiles() } else if (alive.get()) message("Cannot open remote home") }
+            }
+            return
+        }
+        val path = String(dir, StandardCharsets.UTF_8)
+        val pathDisplay = if (path.toByteArray(StandardCharsets.UTF_8).contentEquals(dir)) path else "0x${hex(dir)}"
+        label("Directory: $pathDisplay")
+        val goTo = field("Go to directory", if (pathDisplay.startsWith("0x")) "" else pathDisplay)
+        button("Open directory") {
+            val requested = goTo.text.toString()
+            if (requested.isNotEmpty() && requested.toByteArray(StandardCharsets.UTF_8).size <= 4096) navigateRemote(requested.toByteArray(StandardCharsets.UTF_8))
+            else message("Invalid directory path")
+        }
+        button("Parent") {
+            val parent = if (dir.contentEquals(byteArrayOf(47))) dir else dir.dropLastWhile { it != 47.toByte() }.dropLast(1).toByteArray().let { if (it.isEmpty()) byteArrayOf(47) else it }
+            navigateRemote(parent)
+        }
+        button("Refresh") { showFiles() }
+        button("New directory") { askName("Directory name") { name -> mutateRemote { NativeBridge.fsMkdir(handle, joinRemote(dir, name.toByteArray(StandardCharsets.UTF_8))) } } }
+        val defaultUpload = if (path == "/") "/" else "$path/"
+        val remote = field("Remote upload path", defaultUpload)
+        button("Upload selected document") {
+            val typed = remote.text.toString()
+            pendingRemote = if (typed == defaultUpload) dir + (if (dir.lastOrNull() == 47.toByte()) byteArrayOf() else byteArrayOf(47)) else typed.toByteArray(StandardCharsets.UTF_8)
+            if (pendingRemote.isNotEmpty()) startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE), 1)
+        }
         val status = TextView(this).apply { text = if (transfer == 0L) "No transfer" else "Transfer in progress"; textSize = 15f }
         body.addView(status)
         transferStatusView = status
@@ -279,6 +354,70 @@ class MainActivity : Activity() {
             if (transfer != 0L) NativeBridge.cancelTransfer(transfer)
         }
         label("Transfers use private staging for the existing hash and resume protocol; limit 512 MiB.")
+        val generation = fileViewGeneration
+        val loading = label("Loading directory…")
+        worker.execute {
+            val listing = NativeBridge.fsList(handle, dir)
+            ui.post {
+                if (!alive.get() || generation != fileViewGeneration) return@post
+                if (listing == "!LIMIT") { loading.text = "Directory has more than 512 entries. No partial list is shown."; return@post }
+                if (listing == null) { loading.text = "Directory unavailable"; return@post }
+                loading.text = if (listing.isEmpty()) "Empty directory" else ""
+                for (line in listing.lineSequence().filter { it.isNotBlank() }) {
+                    val parts = line.split('\t')
+                    if (parts.size != 5) continue
+                    val name = try { hexToBytes(parts[1]) } catch (_: Exception) { continue }
+                    val rawPath = joinRemote(dir, name)
+                    val display = String(name, StandardCharsets.UTF_8).let { if (it.toByteArray(StandardCharsets.UTF_8).contentEquals(name)) it else "0x${parts[1]}" }
+                    val kind = parts[0]
+                    val size = parts[2].toLongOrNull() ?: 0L
+                    val entry = Button(this).apply {
+                        text = "${if (kind == "d") "▣" else "▫"} $display  ·  $size B"
+                        setOnClickListener { if (kind == "d") navigateRemote(rawPath) else showFileActions(rawPath, display, kind) }
+                        setOnLongClickListener { showFileActions(rawPath, display, kind); true }
+                    }
+                    body.addView(entry, LinearLayout.LayoutParams(-1, -2))
+                }
+            }
+        }
+    }
+    private fun joinRemote(dir: ByteArray, name: ByteArray): ByteArray = dir + (if (dir.lastOrNull() == 47.toByte()) byteArrayOf() else byteArrayOf(47)) + name
+    private fun navigateRemote(path: ByteArray) {
+        val session = handle
+        worker.execute {
+            val real = NativeBridge.fsReal(session, path)
+            ui.post { if (alive.get() && session == handle) { if (real == null) message("Directory unavailable") else { remoteDir = real; showFiles() } } }
+        }
+    }
+    private fun askName(title: String, action: (String) -> Unit) {
+        val input = EditText(this)
+        AlertDialog.Builder(this).setTitle(title).setView(input).setNegativeButton("Cancel", null).setPositiveButton("Apply") { _, _ ->
+            val name = input.text.toString()
+            if (name.isEmpty() || name == "." || name == ".." || name.contains('/') || name.contains('\u0000') || name.toByteArray(StandardCharsets.UTF_8).size > 255) message("Invalid name") else action(name)
+        }.show()
+    }
+    private fun mutateRemote(action: () -> Int) {
+        worker.execute { val code = action(); ui.post { if (alive.get()) { if (code == 0) showFiles() else message("Remote operation refused ($code)") } } }
+    }
+    private fun showFileActions(path: ByteArray, display: String, kind: String) {
+        val actions = arrayOf(if (kind == "d") "Open" else "Download", "Rename", "Delete")
+        AlertDialog.Builder(this).setTitle(display).setItems(actions) { _, which ->
+            when (which) {
+                0 -> {
+                    if (kind == "d") { navigateRemote(path); return@setItems }
+                    if (kind == "o") { message("This file type cannot be downloaded"); return@setItems }
+                    pendingRemote = path
+                    startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/octet-stream").putExtra(Intent.EXTRA_TITLE, display), 2)
+                }
+                1 -> askName("New name") { name ->
+                    val parent = path.dropLastWhile { it != 47.toByte() }.toByteArray()
+                    val destination = parent + name.toByteArray(StandardCharsets.UTF_8)
+                    mutateRemote { NativeBridge.fsRename(handle, path, destination) }
+                }
+                2 -> AlertDialog.Builder(this).setTitle("Delete $display?").setMessage("A directory must be empty. This cannot be undone.")
+                    .setNegativeButton("Cancel", null).setPositiveButton("Delete") { _, _ -> mutateRemote { NativeBridge.fsRemove(handle, path) } }.show()
+            }
+        }.show()
     }
     @Deprecated("Activity result callback retained for API 27")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
@@ -287,7 +426,11 @@ class MainActivity : Activity() {
         if (resultCode != RESULT_OK || handle == 0L) return
         if (requestCode != 1 && requestCode != 2) return
         if (transfer != 0L) { message("Finish the current transfer first"); return }
-        val remote = pendingRemote
+        val remote = if (requestCode == 1 && pendingRemote.lastOrNull() == 47.toByte()) {
+            val name = try { contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else null } } catch (_: Exception) { null }
+            if (name.isNullOrBlank() || name == "." || name == ".." || name.contains('/') || name.contains('\u0000')) { message("Invalid document name"); return }
+            pendingRemote + name.toByteArray(StandardCharsets.UTF_8)
+        } else pendingRemote
         val session = handle
         transferCancelled.set(false)
         transferStatusView?.text = "Preparing transfer…"
@@ -309,7 +452,7 @@ class MainActivity : Activity() {
                     } }
                 }
                 if (transferCancelled.get() || session != handle) error("Cancelled")
-                val id = if (requestCode == 1) NativeBridge.startPutFile(session, temp.absolutePath, remote) else NativeBridge.startGetFile(session, remote, temp.absolutePath)
+                val id = if (requestCode == 1) NativeBridge.startPutFileRaw(session, temp.absolutePath, remote) else NativeBridge.startGetFileRaw(session, remote, temp.absolutePath)
                 if (id == 0L) error("Transfer refused")
                 transfer = id
                 transferTemp = temp

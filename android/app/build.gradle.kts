@@ -15,4 +15,7 @@ android {
     kotlinOptions { jvmTarget = "17" }
     packaging { jniLibs.excludes += listOf("**/libtermux.so") }
 }
-dependencies { implementation("com.termux.termux-app:terminal-emulator:0.118.0") }
+dependencies {
+    implementation("com.termux.termux-app:terminal-emulator:0.118.0")
+    implementation("com.termux.termux-app:terminal-view:0.118.0")
+}

@@ -38,15 +38,15 @@ class SecureStore(private val context: Context) {
         val c = Cipher.getInstance("AES/GCM/NoPadding")
         c.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, raw.copyOfRange(1, 13)))
         c.updateAAD(aad)
-        return JSONObject(String(c.doFinal(raw, 13, raw.size - 13), Charsets.UTF_8))
+        val clear = c.doFinal(raw, 13, raw.size - 13)
+        return try { JSONObject(String(clear, Charsets.UTF_8)) } finally { clear.fill(0) }
     }
     fun save(value: JSONObject) {
         val c = Cipher.getInstance("AES/GCM/NoPadding")
         c.init(Cipher.ENCRYPT_MODE, key())
         c.updateAAD(aad)
         val clear = value.toString().toByteArray(Charsets.UTF_8)
-        val raw = byteArrayOf(1) + c.iv + c.doFinal(clear)
-        clear.fill(0)
+        val raw = try { byteArrayOf(1) + c.iv + c.doFinal(clear) } finally { clear.fill(0) }
         require(raw.size <= 65536)
         val tmp = context.getFileStreamPath("state.tmp")
         tmp.outputStream().use { it.write(raw); it.fdSync() }
