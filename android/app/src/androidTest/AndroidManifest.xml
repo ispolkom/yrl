@@ -1,0 +1,3 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <instrumentation android:name="org.yrl.android.LabInstrumentation" android:targetPackage="org.yrl.android" android:functionalTest="true" />
+</manifest>

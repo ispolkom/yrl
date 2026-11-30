@@ -64,5 +64,6 @@ fido2 = ["dep:fido2-rs", "dep:p256", "dep:sha2", "dep:rand"]
 tpm2 = ["dep:tss-esapi", "dep:chacha20poly1305", "dep:p256"]
 
 [dev-dependencies]
+serde_json = "1.0"
 tempfile = "3"
 tokio = { version = "1.40", features = ["test-util"] }

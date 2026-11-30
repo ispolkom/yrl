@@ -6,17 +6,17 @@ Status: development foundation, no stable release. Baseline `bf46cb6`; full REV-
 | --- | --- | --- |
 | 001.1 portability | client/server dependency map and cryptographic limits | audit all transitive Android native dependencies for optional profiles |
 | 001.2 mobile client layer | bounded shared carrier, owned PTY, API 27 safe UDP entropy | remove unused server modules from mobile library; robust registry cancellation |
-| 001.3 Android/JNI | Kotlin/Gradle app, three ABI libraries, coarse JNI, API 27 launch | automated JNI lifecycle and process-death tests |
-| 001.4 profiles/connect | encrypted Keystore-wrapped app state, explicit dual pins, SPA/Noise/LOGIN/RESUME through existing Client | physical enrollment, key-change rejection and wrong-password tests against isolated YRL server; remove long-lived Kotlin secret Strings |
-| 001.5 terminal | PTY open/read/write/resize, Termux ANSI parser, keyboard shortcuts | proper styled terminal view, input modifiers, scroll/cursor acceptance, remote end-to-end test |
-| 001.6 files | SAF document selection, private staging, existing PUT/GET and hash/resume | transfer progress, per-operation cancellation, download size cap, end-to-end resume tests |
-| 001.7 acceptance | three ABI builds, debug APK, API 27 launch/JNI identity/state test, targeted Linux tests | isolated server connection, memory during session, network transitions, security review |
+| 001.3 Android/JNI | Kotlin/Gradle app, three ABI libraries, coarse JNI, API 27 launch and isolated server instrumented session | Activity/process-death session tests |
+| 001.4 profiles/connect | encrypted Keystore-wrapped app state, explicit dual pins, Noise/LOGIN and tested RESUME through existing Client | SPA runtime test, hardware Keystore review and shorter Kotlin secret lifetime |
+| 001.5 terminal | PTY open/read/write/resize against isolated server, Termux ANSI parser, input modifiers | proper styled terminal view, interactive scroll/cursor review |
+| 001.6 files | SAF document selection, private staging, existing PUT/GET, tested hash, progress, speed, cancel and size cap | SAF UI review and mid-file resume test |
+| 001.7 acceptance | three ABI builds, debug APK, API 27 launch, isolated server instrumented test and Linux regressions | real Wi-Fi/cellular handover, physical ABI runtime tests and security review |
 
 ## Next implementation sequence
 
-1. Build an isolated local Gatekeeper/Executor test server in a disposable namespace or container. Never point automated tests at the physical host or existing polygon. Exercise enrollment, both pins, login rejection, RESUME and terminal/file streams.
-2. Replace the Activity-owned session with an app-scoped lifecycle controller and bounded worker operations. Disconnect explicitly on backgrounding unless a reviewed foreground-service design is added.
-3. Add operation handles to Rust so file progress, speed and cancellation come from actual protocol work. Preserve hash verification and partial-file guarantees.
-4. Integrate a proper Termux terminal renderer or equivalent Apache-2.0 view without spawning a local shell or copying untrusted escape sequences into Logcat.
-5. Harden the Keystore transaction and key lifecycle. Test hardware versus software status on physical devices, process death, backup exclusion and lost-key recovery by re-enrollment.
-6. Repeat Android API 27, current API, arm64 and armv7 runtime acceptance, performance measurements and independent security review. Only then consider a stable release.
+1. Replace the Activity-owned session with an app-scoped lifecycle controller. Keep the foreground-only policy or review a foreground service before adding background sessions.
+2. Integrate a styled Termux terminal renderer or equivalent Apache-2.0 view; verify scroll, cursor, ANSI styling and modifier keys interactively.
+3. Test SAF document picker and partial-file resume after a controlled mid-file cut; specify cleanup of retained partials and cancel during hashing.
+4. Exercise SPA, UDP route selection, real Wi-Fi/cellular handover and physical arm64/armv7 devices on isolated targets.
+5. Harden Keystore transactions and key lifetime. Verify hardware versus software status, process death, backup exclusion and lost-key recovery by re-enrollment.
+6. Repeat performance measurements with a visible active UI and obtain independent security review before any stable release.

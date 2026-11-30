@@ -51,7 +51,7 @@ The relay and network-facing process are deliberately not trusted with machine p
 | **Hash-chained audit logs** with signed checkpoints and source authentication | works |
 | **Single-packet authorization (SPA)** in front of the working port | works in tests and an isolated real nft network |
 | **Remote desktop** | designed, not implemented; see [DESKTOP.md](docs/DESKTOP.md) |
-| Android | debug client foundation; API 27 build/launch passed, remote acceptance pending; see [Android acceptance](docs/ANDROID_ACCEPTANCE.md) |
+| Android | debug client foundation; API 27 isolated protocol checks passed, UI/security acceptance pending; see [Android acceptance](docs/ANDROID_ACCEPTANCE.md) |
 | Windows, macOS | not implemented |
 
 ## How it works
@@ -155,7 +155,7 @@ Stage 8 acceptance remains conditional. The Debian 12 lab verified installed TCP
 On 2026-11-30 the experimental server DEB was installed on a physical Debian 12 amd64 computer. All five services started; Gatekeeper listened on the internal address at TCP 2222 and SPA UDP 2223, Firewall created its own nftables table with initially empty allowed-address sets, and a local TCP attempt without SPA timed out. Their combined initial memory use was approximately 12.4 MiB. **Authenticated communication between the two physical computers has not yet been tested.** A host INPUT chain with policy DROP requires the [addressed packet-mark integration](deploy/INSTALL.md#existing-input-chain-with-policy-drop); inspect the real host rules before applying it. This was an experimental package, not a stable release.
 
 - Real privileged broker operations are deliberately incomplete; current operations are typed test/restart primitives, not a general root shell.
-- Remote desktop, Windows, macOS, and Android clients are not implemented.
+- Remote desktop, Windows and macOS clients are not implemented; the Android debug client is not released.
 - UDP lacks NAT hole punching, UDP relay, path-MTU discovery, in-place address migration, and pacing. Automatic failover uses a fresh Noise-authenticated connection and RESUME; it does not race or score routes.
 - Sessions survive connection loss but not an `yrld` restart; active session state is currently in memory.
 - Stage 7 cryptographic profiles, hybrid ML-KEM transport/signatures, OPAQUE and FIDO2 are default-off and await Stage 8 interoperability, hardware and performance acceptance.

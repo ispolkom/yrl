@@ -6,8 +6,11 @@ ANDROID-001 added a Rust/JNI/Kotlin Android debug client. The Android architectu
 roadmap, acceptance matrix and build/install instructions are in
 `docs/ANDROID_ARCHITECTURE.md`, `docs/ANDROID_ROADMAP.md`,
 `docs/ANDROID_ACCEPTANCE.md` and `android/README.md`. Three ABI Rust builds and
-an API 27 APK launch/identity flow passed. No isolated YRL server connection
-was performed; the mobile client is not accepted or released. Full REV-009
+an API 27 APK launch/identity flow passed. A disposable localhost YRL server
+and API 27 instrumentation verified wrong pins/password, Noise/LOGIN, PTY,
+PUT/GET hash, async progress/cancel and RESUME after a controlled TCP cut.
+SPA runtime, SAF UI, physical ABIs and security acceptance remain open; the
+mobile client is not accepted or released. Full REV-009
 remains FAIL, R2 remains paused and the physical host was not changed.
 
 ## Previous entry point: unified `main` and physical tests (2026-11-30)

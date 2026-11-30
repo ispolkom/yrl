@@ -3026,6 +3026,7 @@ dependencies = [
  "opaque-ke",
  "p256",
  "rand 0.10.4",
+ "serde_json",
  "sha2 0.11.2",
  "snow",
  "tempfile",
