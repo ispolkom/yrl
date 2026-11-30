@@ -7,7 +7,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 use tokio::runtime::{Builder, Runtime};
-use yrl::client::{Client, ClientOptions, Knock, PtyEvent, ServerError, TransferControl};
+use yrl::client::{Client, ClientOptions, DirectoryLimitExceeded, Knock, PtyEvent, ServerError, TransferControl};
+use yrl::fsops::Kind;
 use yrl::keys::KeyPair;
 use zeroize::Zeroizing;
 
@@ -56,6 +57,16 @@ fn keypair(secret: &[u8]) -> Option<KeyPair> {
 fn pin(s: &str) -> Option<Vec<u8>> {
     let p = hex::decode(s).ok()?;
     (p.len() == 32).then_some(p)
+}
+fn path_bytes(env: &mut JNIEnv, path: JByteArray) -> Option<Vec<u8>> {
+    let bytes = env.convert_byte_array(path).ok()?;
+    (!bytes.is_empty() && bytes.len() <= 4096 && !bytes.contains(&0)).then_some(bytes)
+}
+fn fs_result(result: anyhow::Result<()>) -> jint {
+    match result {
+        Ok(()) => 0,
+        Err(e) => e.downcast_ref::<ServerError>().map_or(-1, |s| -100 - s.0 as jint),
+    }
 }
 
 /// Returns a 32-byte device secret for immediate Keystore wrapping. The Java array must be cleared.
@@ -436,14 +447,18 @@ fn start_transfer(
     remote: JString,
     upload: bool,
 ) -> jlong {
-    let Some(c) = client(handle) else { return 0 };
     let Some(path) = read_text(&mut env, local) else {
         return 0;
     };
     let Some(peer) = read_text(&mut env, remote) else {
         return 0;
     };
-    if path.is_empty() || path.len() > 4096 || peer.is_empty() || peer.len() > 4096 {
+    start_transfer_inner(handle, path, peer.into_bytes(), upload)
+}
+
+fn start_transfer_inner(handle: jlong, path: String, peer: Vec<u8>, upload: bool) -> jlong {
+    let Some(c) = client(handle) else { return 0 };
+    if path.is_empty() || path.len() > 4096 || path.contains('\0') || peer.is_empty() || peer.len() > 4096 || peer.contains(&0) {
         return 0;
     }
     let Ok(mut registry) = transfers().lock() else {
@@ -471,7 +486,7 @@ fn start_transfer(
         let result = if upload {
             c.put_file_controlled(
                 std::path::Path::new(&path),
-                peer.as_bytes(),
+                &peer,
                 0o600,
                 Duration::from_secs(60),
                 &control,
@@ -479,7 +494,7 @@ fn start_transfer(
             .await
         } else {
             c.get_file_controlled(
-                peer.as_bytes(),
+                &peer,
                 std::path::Path::new(&path),
                 Duration::from_secs(60),
                 &control,
@@ -518,6 +533,18 @@ pub extern "system" fn Java_org_yrl_android_NativeBridge_startGetFile(
     local: JString,
 ) -> jlong {
     start_transfer(env, handle, local, remote, false)
+}
+#[no_mangle]
+pub extern "system" fn Java_org_yrl_android_NativeBridge_startPutFileRaw(mut env: JNIEnv, _: JClass, handle: jlong, local: JString, remote: JByteArray) -> jlong {
+    let Some(path) = read_text(&mut env, local) else { return 0 };
+    let Some(peer) = path_bytes(&mut env, remote) else { return 0 };
+    start_transfer_inner(handle, path, peer, true)
+}
+#[no_mangle]
+pub extern "system" fn Java_org_yrl_android_NativeBridge_startGetFileRaw(mut env: JNIEnv, _: JClass, handle: jlong, remote: JByteArray, local: JString) -> jlong {
+    let Some(peer) = path_bytes(&mut env, remote) else { return 0 };
+    let Some(path) = read_text(&mut env, local) else { return 0 };
+    start_transfer_inner(handle, path, peer, false)
 }
 #[no_mangle]
 pub extern "system" fn Java_org_yrl_android_NativeBridge_transferStatus(
@@ -580,4 +607,57 @@ pub extern "system" fn Java_org_yrl_android_NativeBridge_finishTransfer(
     } else {
         0
     }
+}
+
+/// Bounded remote directory listing. Names are hex encoded to preserve non-UTF-8 bytes.
+#[no_mangle]
+pub extern "system" fn Java_org_yrl_android_NativeBridge_fsList(mut env: JNIEnv, _: JClass, handle: jlong, path: JByteArray) -> jstring {
+    let Some(c) = client(handle) else { return std::ptr::null_mut() };
+    let Some(path) = path_bytes(&mut env, path) else { return std::ptr::null_mut() };
+    let mut entries = match runtime().block_on(c.fs_list_limited(&path, Duration::from_secs(15), 512)) {
+        Ok(entries) => entries,
+        Err(e) if e.downcast_ref::<DirectoryLimitExceeded>().is_some() => return text(&mut env, "!LIMIT"),
+        Err(_) => return std::ptr::null_mut(),
+    };
+    entries.sort_by(|a, b| a.name.cmp(&b.name));
+    let mut out = String::new();
+    for entry in entries {
+        let kind = match entry.kind { Kind::File => 'f', Kind::Dir => 'd', Kind::Symlink => 'l', Kind::Other => 'o' };
+        let line = format!("{kind}\t{}\t{}\t{}\t{}\n", hex::encode(entry.name), entry.size, entry.mtime, entry.mode);
+        if out.len() + line.len() > 512 * 1024 { return std::ptr::null_mut() }
+        out.push_str(&line);
+    }
+    text(&mut env, &out)
+}
+
+#[no_mangle]
+pub extern "system" fn Java_org_yrl_android_NativeBridge_fsReal(mut env: JNIEnv, _: JClass, handle: jlong, path: JByteArray) -> jbyteArray {
+    let Some(c) = client(handle) else { return std::ptr::null_mut() };
+    let Some(path) = path_bytes(&mut env, path) else { return std::ptr::null_mut() };
+    match runtime().block_on(c.fs_real(&path, Duration::from_secs(15))) {
+        Ok(real) if real.len() <= 4096 => bytes(&mut env, &real),
+        _ => std::ptr::null_mut(),
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_org_yrl_android_NativeBridge_fsMkdir(mut env: JNIEnv, _: JClass, handle: jlong, path: JByteArray) -> jint {
+    let Some(c) = client(handle) else { return -1 };
+    let Some(path) = path_bytes(&mut env, path) else { return -1 };
+    fs_result(runtime().block_on(c.fs_mkdir(&path, 0o700, Duration::from_secs(15))))
+}
+
+#[no_mangle]
+pub extern "system" fn Java_org_yrl_android_NativeBridge_fsRemove(mut env: JNIEnv, _: JClass, handle: jlong, path: JByteArray) -> jint {
+    let Some(c) = client(handle) else { return -1 };
+    let Some(path) = path_bytes(&mut env, path) else { return -1 };
+    fs_result(runtime().block_on(c.fs_remove(&path, Duration::from_secs(15))))
+}
+
+#[no_mangle]
+pub extern "system" fn Java_org_yrl_android_NativeBridge_fsRename(mut env: JNIEnv, _: JClass, handle: jlong, from: JByteArray, to: JByteArray) -> jint {
+    let Some(c) = client(handle) else { return -1 };
+    let Some(from) = path_bytes(&mut env, from) else { return -1 };
+    let Some(to) = path_bytes(&mut env, to) else { return -1 };
+    fs_result(runtime().block_on(c.fs_rename(&from, &to, Duration::from_secs(15))))
 }

@@ -1346,7 +1346,21 @@ impl Client {
 }
 
 impl Client {
-    async fn fs_call(&self, op: u8, a: &[u8], b: &[u8], wait: Duration) -> Result<Vec<crate::fsops::DirEntry>> {
+    /// A bounded frontend must not display a partial directory as complete.
+    pub async fn fs_list_limited(&self, dir: &[u8], wait: Duration, limit: usize) -> Result<Vec<crate::fsops::DirEntry>> {
+        self.fs_call_limited(crate::fsops::OP_LS, dir, &[], wait, limit).await
+    }
+}
+
+#[derive(Debug)]
+pub struct DirectoryLimitExceeded;
+impl std::fmt::Display for DirectoryLimitExceeded {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { f.write_str("directory exceeds the client display limit") }
+}
+impl std::error::Error for DirectoryLimitExceeded {}
+
+impl Client {
+    async fn fs_call_limited(&self, op: u8, a: &[u8], b: &[u8], wait: Duration, limit: usize) -> Result<Vec<crate::fsops::DirEntry>> {
         use crate::fsops::*;
         let id = self.next_id.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         let req = FsReq { id, op, a: a.to_vec(), b: b.to_vec() }.encode().map_err(|e| anyhow::anyhow!("{e:?}"))?;
@@ -1360,8 +1374,8 @@ impl Client {
                     Ok(Some(f)) if f.kind == FS_RESP => {
                         let (_, rest) = split_id(&f.payload).map_err(|e| anyhow::anyhow!("{e:?}"))?;
                         all.extend(decode_entries(rest).map_err(|e| anyhow::anyhow!("{e:?}"))?);
-                        if all.len() > MAX_ENTRIES {
-                            bail!("too many entries");
+                        if all.len() > limit.min(MAX_ENTRIES) {
+                            return Err(DirectoryLimitExceeded.into());
                         }
                     }
                     Ok(Some(f)) if f.kind == FS_DONE => return Ok(all),
@@ -1375,6 +1389,9 @@ impl Client {
         .await;
         self.waiting.lock().await.remove(&id);
         r
+    }
+    async fn fs_call(&self, op: u8, a: &[u8], b: &[u8], wait: Duration) -> Result<Vec<crate::fsops::DirEntry>> {
+        self.fs_call_limited(op, a, b, wait, crate::fsops::MAX_ENTRIES).await
     }
     pub async fn fs_list(&self, dir: &[u8], wait: Duration) -> Result<Vec<crate::fsops::DirEntry>> {
         self.fs_call(crate::fsops::OP_LS, dir, &[], wait).await
