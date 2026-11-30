@@ -240,6 +240,9 @@ pub struct NftBackend<R: Runner> {
 pub const TABLE: &str = "yrl";
 pub const SET4: &str = "allowed4";
 pub const SET6: &str = "allowed6";
+/// Reserved packet-mark bit for an operator-owned INPUT chain with policy DROP.
+/// The base chain must accept this bit only on the configured YRL work ports.
+pub const ADMITTED_MARK: &str = "0x40000000";
 
 /// the permanent part: the work ports are dropped unless the source is in a set whose entries the kernel removes by itself
 pub fn base_ruleset(work_ports: &[u16]) -> String {
@@ -252,19 +255,20 @@ pub fn base_ruleset(work_ports: &[u16]) -> String {
          \x20 set {s6} {{ type ipv6_addr . inet_service; flags timeout; }}\n\
          \x20 chain input {{\n\
          \x20   type filter hook input priority -10; policy accept;\n\
-         \x20   ct state established,related tcp dport {{ {list} }} accept\n\
-         \x20   tcp dport {{ {list} }} ip saddr . tcp dport @{s4} accept\n\
-         \x20   tcp dport {{ {list} }} ip6 saddr . tcp dport @{s6} accept\n\
+         \x20   ct state established,related tcp dport {{ {list} }} meta mark set meta mark | {mark} accept\n\
+         \x20   tcp dport {{ {list} }} ip saddr . tcp dport @{s4} meta mark set meta mark | {mark} accept\n\
+         \x20   tcp dport {{ {list} }} ip6 saddr . tcp dport @{s6} meta mark set meta mark | {mark} accept\n\
          \x20   tcp dport {{ {list} }} drop\n\
-         \x20   ct state established,related udp dport {{ {list} }} accept\n\
-         \x20   udp dport {{ {list} }} ip saddr . udp dport @{s4} accept\n\
-         \x20   udp dport {{ {list} }} ip6 saddr . udp dport @{s6} accept\n\
+         \x20   ct state established,related udp dport {{ {list} }} meta mark set meta mark | {mark} accept\n\
+         \x20   udp dport {{ {list} }} ip saddr . udp dport @{s4} meta mark set meta mark | {mark} accept\n\
+         \x20   udp dport {{ {list} }} ip6 saddr . udp dport @{s6} meta mark set meta mark | {mark} accept\n\
          \x20   udp dport {{ {list} }} drop\n\
          \x20 }}\n\
          }}\n",
         t = TABLE,
         s4 = SET4,
         s6 = SET6,
+        mark = ADMITTED_MARK,
         list = list
     )
 }

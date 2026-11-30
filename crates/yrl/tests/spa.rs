@@ -310,14 +310,16 @@ fn s12_the_real_backend_builds_its_commands_from_typed_values_only() {
     assert!(l.iter().all(|(_, stdin)| stdin.is_none()));
     // the permanent rules: established connections live on, new ones only from the set, the rest of the work port is dropped
     let rules = base_ruleset(&[2222, 2223]);
-    let est = rules.find("ct state established,related tcp dport { 2222, 2223 } accept").expect("established connections must survive the end of a permission");
-    let allow4 = rules.find("ip saddr . tcp dport @allowed4 accept").unwrap();
-    let allow6 = rules.find("ip6 saddr . tcp dport @allowed6 accept").unwrap();
+    let mark = format!("meta mark set meta mark | {} accept", yrl::firewall::ADMITTED_MARK);
+    let est = rules.find(&format!("ct state established,related tcp dport {{ 2222, 2223 }} {mark}")).expect("established connections must survive the end of a permission");
+    let allow4 = rules.find(&format!("ip saddr . tcp dport @allowed4 {mark}")).unwrap();
+    let allow6 = rules.find(&format!("ip6 saddr . tcp dport @allowed6 {mark}")).unwrap();
     let drop = rules.find("tcp dport { 2222, 2223 } drop").unwrap();
     // the same wall stands in front of the UDP data ports
-    assert!(rules.contains("ct state established,related udp dport { 2222, 2223 } accept"));
-    assert!(rules.contains("ip saddr . udp dport @allowed4 accept") && rules.contains("ip6 saddr . udp dport @allowed6 accept"));
+    assert!(rules.contains(&format!("ct state established,related udp dport {{ 2222, 2223 }} {mark}")));
+    assert!(rules.contains(&format!("ip saddr . udp dport @allowed4 {mark}")) && rules.contains(&format!("ip6 saddr . udp dport @allowed6 {mark}")));
     assert!(rules.contains("udp dport { 2222, 2223 } drop"));
+    assert_eq!(rules.matches(&mark).count(), 6, "only the six YRL accept paths may set the mark");
     assert!(est < drop && allow4 < drop && allow6 < drop, "the drop comes last:\n{rules}");
     assert!(rules.contains("flags timeout") && rules.contains("policy accept"), "only the work ports are touched: everything else on the machine is left as it is");
     let log2 = Arc::new(std::sync::Mutex::new(vec![]));
