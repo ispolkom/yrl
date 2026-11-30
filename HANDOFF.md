@@ -1,6 +1,16 @@
 # YRL development handoff
 
-## Current entry point: unified `main` and physical tests (2026-11-30)
+## Current entry point: Android debug foundation (2026-11-30)
+
+ANDROID-001 added a Rust/JNI/Kotlin Android debug client. The Android architecture,
+roadmap, acceptance matrix and build/install instructions are in
+`docs/ANDROID_ARCHITECTURE.md`, `docs/ANDROID_ROADMAP.md`,
+`docs/ANDROID_ACCEPTANCE.md` and `android/README.md`. Three ABI Rust builds and
+an API 27 APK launch/identity flow passed. No isolated YRL server connection
+was performed; the mobile client is not accepted or released. Full REV-009
+remains FAIL, R2 remains paused and the physical host was not changed.
+
+## Previous entry point: unified `main` and physical tests (2026-11-30)
 
 Read this section first. Sections below `## Snapshot` are historical checkpoints;
 their branch restrictions and “next work” instructions describe those earlier

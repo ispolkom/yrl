@@ -9,10 +9,11 @@ conditional scope of REV-009-R1 nor the **FAIL** verdict for full REV-009.
 REV-009-R2 architecture work is paused while two-computer physical tests are
 prepared. The 2026-11-30 physical server installation started all five units,
 but an authenticated connection between physical devices is **NOT RUN**.
-The next planned product direction is an Android client with maximal reuse of
-the Rust core; design and implementation have **not** started. The open
-security issues below remain tracked and are not silently accepted by the
-change of branch or priority.
+ANDROID-001 now has a Rust/JNI/Kotlin debug foundation using the existing client core.
+Three Android ABI builds, an API 27 emulator launch and local identity flow passed.
+Remote terminal, transfer, wrong-key and RESUME acceptance remain open; see
+[Android roadmap](docs/ANDROID_ROADMAP.md) and [acceptance](docs/ANDROID_ACCEPTANCE.md).
+The open security issues below remain tracked and are not silently accepted.
 
 ## Independent BSI security review sequence
 
