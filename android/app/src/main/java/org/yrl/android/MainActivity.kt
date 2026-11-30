@@ -139,13 +139,19 @@ class MainActivity : Activity() {
         button("Authenticate") {
             if (account.text.isBlank()) { message("Enter account"); return@button }
             val p = profile(index)
-            val user = account.text.toString(); val pass = password.text.toString().toByteArray(Charsets.UTF_8)
+            val user = account.text.toString()
+            val chars = CharArray(password.text.length) { password.text[it] }
+            val encoded = Charsets.UTF_8.encode(java.nio.CharBuffer.wrap(chars))
+            val pass = ByteArray(encoded.remaining())
+            encoded.get(pass)
+            if (encoded.hasArray()) encoded.array().fill(0)
+            chars.fill('\u0000')
             password.text.clear()
             val secret = hexToBytes(state.getString("identity"))
             label("Connecting…")
             worker.execute {
                 val result = try { NativeBridge.connect(p.getString("host"), p.getInt("tcp"), p.getInt("udp"), p.getInt("spa"), p.getString("gate"), p.getString("executor"), secret, user, pass, File(filesDir, "profile-highwater").absolutePath) } finally { secret.fill(0); pass.fill(0) }
-                ui.post { if (!alive.get()) { if (result != 0L) worker.execute { NativeBridge.disconnect(result) }; return@post }; if (result == 0L) { diagnostic = "Connection or authentication failed"; message(diagnostic); showConnect(index) } else { handle = result; diagnostic = "Connected"; showSession() } }
+                ui.post { if (!alive.get()) { if (result != 0L) worker.execute { NativeBridge.disconnect(result) }; return@post }; if (result <= 0L) { diagnostic = when (result) { -2L -> "Connection or server identity check failed"; -3L -> "Authentication refused"; -4L -> "Session capacity reached"; else -> "Invalid connection settings" }; message(diagnostic); showConnect(index) } else { handle = result; diagnostic = "Connected"; showSession() } }
             }
         }
     }
@@ -260,7 +266,7 @@ class MainActivity : Activity() {
                             val n = input.read(buffer)
                             if (n < 0) break
                             total += n
-                            if (total > 512L * 1024 * 1024 || total > cacheDir.usableSpace - 16L * 1024 * 1024) error("Insufficient private staging space")
+                            if (total > 512L * 1024 * 1024 || cacheDir.usableSpace < 16L * 1024 * 1024) error("Insufficient private staging space")
                             output.write(buffer, 0, n)
                         }
                     } }
@@ -276,7 +282,7 @@ class MainActivity : Activity() {
         }
     }
     private fun showSecurity() { panel("Security"); label("Device wrapping key: ${if (store.hardwareBacked()) "hardware-backed Keystore" else "software or unverified Keystore"}"); label("X25519 key is exportable while the session runs. No hardware X25519 claim."); button(if (isDark) "Light theme" else "Dark theme") { isDark = !isDark; getPreferences(0).edit().putBoolean("dark", isDark).apply(); showSecurity() } }
-    private fun showDiagnostics() { panel("Diagnostics"); label(diagnostic); label("No passwords, keys or peer payloads are logged."); button("Back") { showServers() } }
-    private fun hexToBytes(s: String): ByteArray = ByteArray(s.length / 2) { i -> s.substring(i * 2, i * 2 + 2).toInt(16).toByte() }
+    private fun showDiagnostics() { panel("Diagnostics"); label(diagnostic); if (handle > 0L) label(NativeBridge.diagnostics(handle)); label("No passwords, keys or peer payloads are logged."); button("Back") { showServers() } }
+    private fun hexToBytes(s: String): ByteArray = ByteArray(s.length / 2) { i -> ((s[i * 2].digitToInt(16) shl 4) or s[i * 2 + 1].digitToInt(16)).toByte() }
     override fun onDestroy() { alive.set(false); disconnect(); worker.shutdown(); super.onDestroy() }
 }
