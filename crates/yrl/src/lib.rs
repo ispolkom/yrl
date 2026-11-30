@@ -7,6 +7,7 @@ pub mod auditkeys;
 pub mod auditsign;
 pub mod broker;
 pub mod client;
+pub mod client_transport;
 pub mod client_tun;
 pub mod enroll;
 pub mod exec;
@@ -34,6 +35,7 @@ pub mod prompt;
 pub mod relay;
 pub mod resources;
 pub mod release;
+#[cfg(not(target_os = "android"))]
 pub mod sandbox;
 pub mod cgroup;
 pub mod crypto_profile;

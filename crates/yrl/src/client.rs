@@ -177,13 +177,13 @@ async fn open_authenticated_stream(route: &Route, me: &KeyPair, gate_public: &[u
         return Ok((outer, Arc::try_unwrap(gate_sec).map_err(|_| anyhow::anyhow!("gate handshake state is shared"))?));
     };
     let (mut rd, mut wr) = tokio::io::split(outer);
-    let request = gate_sec.seal(&Frame::new(crate::ipc::IPC_TUNNEL, 0, vec![]))?;
+    let request = gate_sec.seal(&Frame::new(crate::client_transport::IPC_TUNNEL, 0, vec![]))?;
     write_msg(&mut wr, &request).await?;
     let reply = gate_sec.open(&read_msg(&mut rd).await?)?;
-    if reply.kind != crate::ipc::IPC_TUNNEL_OK || !reply.payload.is_empty() {
+    if reply.kind != crate::client_transport::IPC_TUNNEL_OK || !reply.payload.is_empty() {
         bail!("gatekeeper refused the executor tunnel");
     }
-    let tunnel = crate::ipc::secure_tunnel(rd, wr, gate_sec);
+    let tunnel = crate::client_transport::secure_tunnel(rd, wr, gate_sec);
     let mut inner: BoxIo = Box::new(tunnel);
     let sec = profiled_handshake(&mut inner, me, executor_public, opts, CryptoContext::Executor).await?;
     Ok((inner, sec))
@@ -942,6 +942,75 @@ impl Client {
         let open = wire::encode_pty_open(id, rows, cols, term.as_bytes()).map_err(|e| anyhow::anyhow!("{e:?}"))?;
         self.send(&Frame::new(wire::PTY_OPEN, 0, open)).await?;
         Ok(Pty { client: self, id, rx })
+    }
+}
+
+/// An owned PTY subscription for platform bindings whose lifetime is independent of a UI view.
+pub struct OwnedPty {
+    client: Arc<Client>,
+    id: u64,
+    rx: mpsc::Receiver<Frame>,
+}
+
+impl Client {
+    pub async fn pty_open_owned(self: &Arc<Self>, rows: u16, cols: u16, term: &str) -> Result<OwnedPty> {
+        let id = self.next_id.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        let (tx, rx) = mpsc::channel(256);
+        self.waiting.lock().await.insert(id, tx);
+        let open = wire::encode_pty_open(id, rows, cols, term.as_bytes()).map_err(|e| anyhow::anyhow!("{e:?}"))?;
+        if let Err(e) = self.send(&Frame::new(wire::PTY_OPEN, 0, open)).await {
+            self.waiting.lock().await.remove(&id);
+            return Err(e);
+        }
+        Ok(OwnedPty { client: self.clone(), id, rx })
+    }
+}
+
+impl OwnedPty {
+    pub async fn write(&self, data: &[u8]) -> Result<()> {
+        for part in data.chunks(32 * 1024) {
+            self.client.send(&Frame::new(wire::PTY_IN, 0, with_id(self.id, part))).await?;
+        }
+        Ok(())
+    }
+    pub async fn resize(&self, rows: u16, cols: u16) -> Result<()> {
+        self.client.send(&Frame::new(wire::PTY_RESIZE, 0, wire::encode_resize(self.id, rows, cols))).await
+    }
+    pub async fn close(&self) -> Result<()> {
+        self.client.waiting.lock().await.remove(&self.id);
+        self.client.send(&Frame::new(wire::PTY_CLOSE, 0, with_id(self.id, &[]))).await
+    }
+    pub async fn next(&mut self) -> PtyEvent {
+        loop {
+            let Some(f) = self.rx.recv().await else { return if self.client.session_lost() { PtyEvent::SessionLost } else { PtyEvent::Closed } };
+            let Ok((_, rest)) = split_id(&f.payload) else { continue };
+            match f.kind {
+                wire::PTY_OUT => return PtyEvent::Output(rest.to_vec()),
+                wire::PTY_EXIT if rest.len() == 4 => return PtyEvent::Exit(i32::from_be_bytes(rest.try_into().unwrap())),
+                wire::ERROR if rest.len() >= 2 => {
+                    let code = u16::from_be_bytes([rest[0], rest[1]]);
+                    if code == wire::E_SESSION_LOST { return PtyEvent::SessionLost }
+                    return PtyEvent::Error(code, String::from_utf8_lossy(&rest[2..]).into_owned());
+                }
+                _ => {}
+            }
+        }
+    }
+}
+
+impl Drop for OwnedPty {
+    fn drop(&mut self) {
+        let client = self.client.clone();
+        let id = self.id;
+        let removed = match client.waiting.try_lock() {
+            Ok(mut waiting) => { waiting.remove(&id); true },
+            Err(_) => false,
+        };
+        if !removed {
+            if let Ok(h) = tokio::runtime::Handle::try_current() {
+                h.spawn(async move { client.waiting.lock().await.remove(&id); });
+            }
+        }
     }
 }
 

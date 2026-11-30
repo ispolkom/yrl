@@ -488,14 +488,8 @@ pub async fn connect(server: std::net::SocketAddr) -> std::io::Result<DuplexStre
 }
 
 pub fn rand_u64() -> u64 {
-    let mut b = [0u8; 8];
-    // the system generator through snow's resolver would be overkill here; /dev/urandom or getrandom via libc
-    unsafe {
-        let n = libc::getrandom(b.as_mut_ptr() as *mut libc::c_void, 8, 0);
-        if n != 8 {
-            let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos() as u64).unwrap_or(1);
-            return t ^ (std::process::id() as u64) << 32;
-        }
-    }
-    u64::from_be_bytes(b)
+    // A connection identifier must remain unpredictable. OsRng uses the
+    // getrandom syscall on Android API 27 without linking API 28 bionic symbols.
+    use argon2::password_hash::rand_core::{OsRng, RngCore};
+    OsRng.next_u64()
 }
