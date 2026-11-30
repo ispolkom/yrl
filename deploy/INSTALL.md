@@ -26,6 +26,30 @@ Remove the installation with `sudo ./deploy/install.sh remove` (data and keys re
 
 Unsigned `install.sh update` replacement is disabled. After bootstrap, install `/etc/yrl/release-trust` from an independently authenticated root, copy `deploy/update.env.example` to root-owned `/etc/yrl/update.env`, set its local offline bundle path, and follow `docs/UPDATES.md`. No update service is enabled automatically.
 
+## Existing INPUT chain with policy DROP
+
+YRL's own `inet yrl` input hook runs at priority `-10`. An `accept` there does
+not override a later operator-owned INPUT chain with policy `drop`. The
+Firewall marks only its admitted work-port packets with bit `0x40000000`;
+unknown packets still hit its explicit drop. Before using this integration,
+inspect the host's nftables rules and `ip rule` policy routing to ensure the
+bit is not already used. For an initial LAN-only test with Gatekeeper bound to
+`192.168.100.1`, the *existing* base INPUT chain needs rules equivalent to:
+
+```nft
+iifname "enp3s0" ip saddr 192.168.100.0/24 udp dport 2223 accept
+iifname "enp3s0" ip saddr 192.168.100.0/24 tcp dport 2222 meta mark & 0x40000000 == 0x40000000 accept
+```
+
+Insert these at the appropriate position in the real base chain; its table
+and chain names are host-specific. Do not add an unmarked TCP 2222 accept, do
+not flush the ruleset, and keep NAT/FORWARD rules intact. If `inet yrl` is
+absent, new packets cannot receive its mark and the base policy drops the
+transport port. The SPA listener silently discards invalid knocks; passing
+SPA UDP to it is not authorization. This integration was tested in a Debian
+VM with a separate INPUT `drop` chain; it has not been validated against an
+arbitrary physical host ruleset.
+
 ## Verified on a real machine (2026-10-05, systemd, separate users)
 
 - All five services start under their own users. Effective process privileges match the design: audit, broker, and gatekeeper have none; the executor can only switch users (`CapEff=c0`); the firewall has only `CAP_NET_ADMIN` (`1000`).

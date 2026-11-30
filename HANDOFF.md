@@ -1,59 +1,71 @@
 # YRL development handoff
 
-## Current entry point: REV-009-R2 review (documentation checkpoint, 2026-11-29)
+## Current entry point: unified `main` and physical tests (2026-11-30)
 
-Read this section first. Older stage notes below are historical snapshots of
-earlier builds; their “next work” instructions do not override this checkpoint.
-The working branch is `bsi/security-review`, based on published R1 commit
-`150474f58708701b53a4d2d4881d08009c5d1de2` plus this documentation
-commit. `main` must remain at
-`b4744da041d7be7ec0ae8bc78084a9f21de5d891`.
-No R2 implementation or new tests were performed in this documentation step.
+Read this section first. Sections below `## Snapshot` are historical checkpoints;
+their branch restrictions and “next work” instructions describe those earlier
+states. `main` has fast-forwarded from `b4744da041d7be7ec0ae8bc78084a9f21de5d891`
+through the full `bsi/security-review` history. The review branch is retained,
+not used as a separate development line. Its final Firewall integration commit
+is `c35763e437a0b5632c51a5b1d00b8b508611a911`. Backup tags
+`backup/pre-consolidation-main-20261130` and
+`backup/pre-consolidation-bsi-20261130` preserve both pre-merge tips.
 
-Current verdict: REV-001–004 fixed within their verified scopes; REV-005–008
-conditionally accepted within documented limits. REV-009-R1 is
-**CONDITIONALLY ACCEPTED** for tested software-key installed IPC identities
-and mandatory Audit paths. Its final matrix was 2,469 PASS / 0 FAIL /
-0 SKIP / 37 IGNORED, with all-targets check PASS. **Full REV-009 remains
-FAIL**; neither this branch's R1 guarantees nor its test counts apply to
-`main`. The earlier fresh-guest Audit key FAIL and transient `broker::b7`,
-`files::f13`, `nft_stack` and `resume::r14` results remain in the record.
-TPM/FIDO2 physical tests and host power-loss durability are unproved.
+**Security status is unchanged by the merge.** REV-001–004 were fixed in their
+verified scopes, REV-005–008 conditionally accepted within stated limits, and
+REV-009-R1 conditionally accepted for tested software-key IPC/Audit paths.
+Full REV-009 remains **FAIL**. Installed mixed-generation service activation,
+Release Root/revocation durability, independent rollback anchoring and full
+installed restore remain open. See [security status](docs/SECURITY_STATUS.md),
+[open issues](docs/SECURITY_OPEN_ISSUES.md), [review log](SECURITY_REVIEW.md)
+and [the installed red experiment](docs/REV009_R2_MIXED_GENERATION_REPRO.md).
+The R2 models are proposals; their implementation is paused. Do not treat
+successful Stage 8 or R1 tests as acceptance of the whole updater.
 
-Start with [SECURITY_STATUS.md](docs/SECURITY_STATUS.md) for review commits,
-scope and evidence; [SECURITY_OPEN_ISSUES.md](docs/SECURITY_OPEN_ISSUES.md)
-for closure criteria; [SECURITY_REVIEW.md](SECURITY_REVIEW.md) for original
-PASS/FAIL counts; [REV-009 update model](docs/REV009_UPDATE_SECURITY_MODEL.md)
-and [R1 IPC/Audit model](docs/REV009_R1_IPC_AUDIT_MODEL.md) for the two
-implemented boundaries. [REV-009-R2 generation model](docs/REV009_R2_GENERATION_MODEL.md)
-is a **proposal for independent review**, not accepted code. Also inspect
-`crates/yrl/src/{update,release,install,keylife}.rs`,
-`crates/yrl/src/bin/yrl_update.rs`, `deploy/systemd/yrl-*.service`,
-`deploy/install.sh`, [UPDATES.md](docs/UPDATES.md) and
-[Stage 8 acceptance](STAGE8_ACCEPTANCE.md) before implementation.
+The physical Firewall package patch was recorded verbatim at
+`/home/iam/yrl-physical-debs-20261130/firewall-integration.patch` (SHA-256
+`0c84e92a8d3bdb2483d4ef4a80c3b956b95fdc2f99894447eae14f335ccbd02a`)
+and matches the committed diff. It marks only YRL-admitted work-port packets
+with bit `0x40000000`; unknown work-port traffic still drops. The host's
+existing INPUT chain must admit only this mark on the selected LAN ingress
+and port. The mark must not collide with host policy routing or other rules.
+The targeted SPA suite passed 16/16. Physical DEB build metadata, package
+hashes, VM smoke results and commands are under
+`/home/iam/yrl-physical-debs-20261130/` (`SHA256SUMS`, `PROVENANCE.txt`,
+`TEST_REPORT.md`, `PHYSICAL_TEST_GUIDE.md`). Those experimental DEBs were
+built from the review tip plus the archived patch before its commit; they
+are not a stable release. No private keys or passwords are packaged.
 
-The immediate R2 issue is concrete: updater changes `/opt/yrl/current` and
-the ledger under its own lock, while the five installed systemd units resolve
-that mutable path separately at start. A layout health check does not prove
-the running service set is ready or generation-consistent. The next session
-should first obtain independent review of the R2 proposal, reproduce mixed
-generation starts on installed services, write red regressions, then design
-and implement the smallest coordinated serving gate. Test apply, rollback,
-auto-restart, Audit failure, SIGKILL and reboot before claiming acceptance.
-Do not start R3/REV-010 as part of R2. Preserve the local maximum release and
-crypto floors; do not add fallback. R3 handles Release Root/revocations, R4
-handles Audit transaction binding and independent anchor, R5 handles full
-installed restore and final regression.
+Consolidation verification: `cargo check --locked --workspace --all-targets`
+and `cargo build --release --locked -p yrl --bins` passed. The ordinary host
+workspace run stopped at `keylife` because its offline backup test checks
+that no YRL systemd service is active, while the physical test server's
+Gatekeeper was running. No service was stopped for testing. That test passed
+separately inside a mount namespace with an inactive-systemd test stub.
+A full user-namespace attempt also failed four install-owner assertions
+because root/service UIDs are not mapped there; do not count it as a product
+regression or a passing full suite. The final ordinary-host workspace run,
+excluding only that environment-conflicting `keylife` test, recorded
+**586 PASS / 0 FAIL / 1 filtered / 9 IGNORED**; the excluded test separately
+recorded **1 PASS**. Original failures and full logs remain under the same
+evidence directory as `consolidation-*.log`.
 
-Evidence must be retained: `/home/iam/yrl-review-builds/REV009-R1-20261129/`
-(`r1-evidence-manifest.sha256`),
-`/home/iam/yrl-review-builds/REV008-20261128-043558/`,
-`/home/iam/yrl-review-builds/REV007-20261128-060834/`,
-`/home/iam/yrl-review-builds/REV007-fixed-20261128/`, and
-`/mnt/ssd480/projects/yrl-stage8-evidence/`. R1 final patch:
-`/home/iam/YRL-REV009-R1-FINAL.patch` (SHA-256
-`7b1188c8c39e6bf0217bd21ee3e09c0ccd213abbf33e7009edd4da4f8c361ef5`).
-Do not delete control binaries or historical FAIL logs to free disk space.
+**Physical server report, 2026-11-30:** an experimental server DEB installed
+on Debian 12 amd64; all five services started. Gatekeeper listened on its
+internal IP at TCP 2222 and SPA UDP 2223. Firewall created its own nftables
+table with initially empty allowed-address sets. A local TCP attempt without
+SPA timed out. Combined initial memory use of five services was about
+12.4 MiB. An authenticated connection between the two physical devices is
+**NOT RUN**. These results were reported by the physical test operator; the
+current consolidation did not touch that machine, its services or firewall.
+Confirm the second computer's architecture before installing the client DEB.
+
+**Next planned product direction:** Android client with maximal reuse of the
+Rust core. No mobile code or new server architecture was added in this
+consolidation. Review the physical two-computer results and open security
+issues before designing that client. Preserve all historical evidence and
+FAIL records; do not enable automatic updater or treat the experimental
+packages as a production release.
 
 ## Snapshot
 
@@ -353,7 +365,8 @@ the remaining trust-anchor, installed-service, physical-power and TPM limits
 are in `SECURITY_REVIEW.md`. Evidence lives at
 `/home/iam/yrl-review-builds/REV008-20261128-043558/`. At that historical
 checkpoint REV-009 awaited review; the later REV-009 and R1 work is recorded
-above. `main` remains unchanged.
+above. At that checkpoint `main` remained unchanged; the 2026-11-30
+consolidation is recorded at the top of this file.
 
 One post-change default workspace attempt also exposed a pre-existing
 `login::l7` test error: it timed a LOGIN rejected by the outer Gatekeeper,

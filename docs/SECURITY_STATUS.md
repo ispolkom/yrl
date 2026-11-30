@@ -1,6 +1,6 @@
 # BSI security review: status map
 
-Scope: `bsi/security-review` at `150474f58708701b53a4d2d4881d08009c5d1de2` before this documentation update. `main` is `b4744da041d7be7ec0ae8bc78084a9f21de5d891`; branch fixes and evidence do not apply to that baseline automatically. **Full REV-009: FAIL.** REV-009-R1: **CONDITIONALLY ACCEPTED** for its tested software-key IPC/Audit scope. Stage 8 is conditional; the legacy/negotiated rolling migration remains FAIL.
+Scope: the historical `bsi/security-review` reviews were incorporated into `main` on 2026-11-30. The pre-merge `main` tip was `b4744da041d7be7ec0ae8bc78084a9f21de5d891`. Earlier test counts apply to their tested revisions and environments; merging their commits does not extend those guarantees. **Full REV-009: FAIL.** REV-009-R1: **CONDITIONALLY ACCEPTED** for its tested software-key IPC/Audit scope. Stage 8 is conditional; the legacy/negotiated rolling migration remains FAIL.
 
 This is an index, not a replacement for [SECURITY_REVIEW.md](../SECURITY_REVIEW.md) or the original test logs. `FIXED` below describes the verified defect scope, not a whole-system acceptance.
 
@@ -21,4 +21,4 @@ This is an index, not a replacement for [SECURITY_REVIEW.md](../SECURITY_REVIEW.
 
 REV-007 evidence: `/home/iam/yrl-review-builds/REV007-20261128-060834/` and `/home/iam/yrl-review-builds/REV007-fixed-20261128/`. REV-008: `/home/iam/yrl-review-builds/REV008-20261128-043558/`. REV-009-R1: `/home/iam/yrl-review-builds/REV009-R1-20261129/` with `r1-evidence-manifest.sha256`; the retained final patch is `/home/iam/YRL-REV009-R1-FINAL.patch`. Earlier FAIL and later PASS remain distinct in those records. Stage 8 evidence is indexed by [STAGE8_ACCEPTANCE.md](../STAGE8_ACCEPTANCE.md), including `/mnt/ssd480/projects/yrl-stage8-evidence/`.
 
-Read [open issues](SECURITY_OPEN_ISSUES.md) before a new acceptance claim. [REV-009-R2](REV009_R2_GENERATION_MODEL.md) is an architecture proposal for independent review, with no implementation or test verdict. R3–R5 and REV-010 have not been undertaken by this documentation change.
+Read [open issues](SECURITY_OPEN_ISSUES.md) before a new acceptance claim. The [REV-009-R2 model](REV009_R2_GENERATION_MODEL_V2.md) remains a proposal; the [installed red experiment](REV009_R2_MIXED_GENERATION_REPRO.md) confirmed mixed generations serving authenticated EXEC, but no R2 correction or acceptance exists. R3–R5 and REV-010 remain open.

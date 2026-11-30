@@ -1,5 +1,19 @@
 # YRL roadmap
 
+## Current development line (2026-11-30)
+
+`main` now includes the full history of `bsi/security-review`, including the
+addressed physical Firewall integration. The review branch is retained as a
+reference; future development uses `main`. This merge changes neither the
+conditional scope of REV-009-R1 nor the **FAIL** verdict for full REV-009.
+REV-009-R2 architecture work is paused while two-computer physical tests are
+prepared. The 2026-11-30 physical server installation started all five units,
+but an authenticated connection between physical devices is **NOT RUN**.
+The next planned product direction is an Android client with maximal reuse of
+the Rust core; design and implementation have **not** started. The open
+security issues below remain tracked and are not silently accepted by the
+change of branch or priority.
+
 ## Independent BSI security review sequence
 
 REV-001 through REV-008 are recorded in `SECURITY_REVIEW.md`. REV-008 has
