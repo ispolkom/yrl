@@ -1,0 +1,31 @@
+name: Windows Rust core
+
+on:
+  push:
+    paths:
+      - Cargo.toml
+      - Cargo.lock
+      - crates/yrl/**
+      - .github/workflows/windows-core.yml
+  pull_request:
+    paths:
+      - Cargo.toml
+      - Cargo.lock
+      - crates/yrl/**
+      - .github/workflows/windows-core.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  portable-core:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Install pinned Rust toolchain
+        run: rustup toolchain install 1.96.0 --profile minimal
+      - name: Check portable library on Windows MSVC
+        run: cargo +1.96.0 check -p yrl --lib --locked
+      - name: Build portable library on Windows MSVC
+        run: cargo +1.96.0 build -p yrl --lib --locked

@@ -14,6 +14,8 @@ The first code extraction moved directory-operation requests, operation status, 
 
 The Unix cryptographic-profile high-water store cannot be used on Windows. The temporary Windows `ProfileStore::open` implementation **returns an error unconditionally**; it does not silently drop downgrade history. Implement and test a Windows store with appropriate ACLs, atomic publication, interprocess locking and durability before a usable Windows client is released. The current cross-target library check does not exercise that adapter.
 
+A Windows Server 2022 GitHub Actions job checks and builds the portable library with the MSVC Rust toolchain on each relevant change. This is a real Windows build gate for the shared code, but it does not run a client/server executable, WFP or ConPTY. The local GNU-target build also passed; no `.exe` was produced.
+
 Targeted Linux checks after extraction: `cargo check -p yrl --lib` and `--bins`; 10 file-operation, 20 visual-directory, 15 operation-journal, 12 enrollment, 16 SPA, 17 step-up and 24 cryptographic-profile tests passed. The arm64 Android `cargo check -p yrl_mobile` passed with the existing NDK toolchain. These tests are scoped regression evidence, not Windows runtime acceptance.
 
 ## Shared design
