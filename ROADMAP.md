@@ -224,3 +224,9 @@ The following order comes from `docs/DESIGN.md` §10 (2026-10-05). That document
 7. Add the agent layer with structured RPC and transactions.
 
 These aspirations are not a license to change YANDI NODE or to start desktop, another OS, multipath, NAT hole punching or unapproved discovery work while working on the next implementation stage. Current implementation and explicit limits are summarized in `HANDOFF.md`.
+
+## Windows preview work (2026-12-01)
+
+The owner requested a graphical Windows client and graphical server administration app. The portable Rust client core compiles on Windows MSVC; a Windows DPAPI profile-floor adapter has a passing native test. A narrow Rust DLL and a WPF connection window now build. The current window can create a device identity, check an already pinned Gatekeeper, log in with independent Gatekeeper/Executor pins and disconnect. A CI workflow builds an unsigned preview package; it is **not** a release or Windows acceptance.
+
+Next: verify the packaged `.exe` and DLL on a Windows desktop against an isolated installed server, then finish the GUI terminal, file management and saved profiles. The Windows server remains a separate port requiring service identity separation, protected IPC, fail-closed WFP grants, ConPTY and Windows filesystem authorization before an administration GUI can operate. No Windows service has been accepted or deployed. Full REV-009 remains FAIL.

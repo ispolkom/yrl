@@ -434,3 +434,9 @@ The final guest cut, installed service checks and Audit-dependent updater
 recovery passed with the final binaries. TPM remains BLOCKED; full-state
 rollback without an independent anchor remains outside R1. The R2 model now
 awaits independent review before implementation.
+
+## Windows graphical client preview (2026-12-01)
+
+See [Windows architecture](docs/WINDOWS_ARCHITECTURE.md) and [preview instructions](windows/README.md). The shared Rust library compiles with MSVC on a Windows Server 2022 runner. Its user-scoped DPAPI cryptographic-profile store passed persistence, exclusive-lock and corruption tests on that runner. `crates/yrl_windows` builds a C ABI DLL around the existing SPA/Noise/login and PTY client operations; `windows/Yrl.Client` is a WPF GUI for identity, pinned Gatekeeper check, login and disconnect. Linux `cargo check --workspace --locked` and the YRL library unit tests passed (81 PASS, 3 IGNORED). The first WPF build failed due to a missing `System.IO` import; the corrected run passed. The preview package workflow is pending verification.
+
+The GUI has no terminal renderer, file management or stored server-profile screen. There is no Windows server, server administration GUI, installed test or accepted release. “Scan” currently means authenticated reachability of one configured, pinned Gatekeeper; full Executor verification requires login. Unknown-server discovery remains undefined and must not silently trust network-supplied keys. The physical Debian server and its Firewall were not changed during this Windows work. REV-009 remains FAIL.
