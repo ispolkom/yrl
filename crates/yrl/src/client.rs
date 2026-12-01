@@ -527,8 +527,8 @@ impl Client {
                     | fw::FILE_DATA
                     | fw::FILE_READY
                     | fw::FILE_END
-                    | crate::fsops::FS_RESP
-                    | crate::fsops::FS_DONE
+                    | crate::fswire::FS_RESP
+                    | crate::fswire::FS_DONE
                     | crate::stepup::STEPUP_CHALLENGE
                     | crate::stepup::FIDO_STEPUP_CHALLENGE
                     | crate::stepup::STEPUP_RESULT
@@ -611,8 +611,8 @@ impl Client {
                     | fw::FILE_DATA
                     | fw::FILE_READY
                     | fw::FILE_END
-                    | crate::fsops::FS_RESP
-                    | crate::fsops::FS_DONE
+                    | crate::fswire::FS_RESP
+                    | crate::fswire::FS_DONE
                     | crate::stepup::STEPUP_CHALLENGE
                     | crate::stepup::FIDO_STEPUP_CHALLENGE
                     | crate::stepup::STEPUP_RESULT
@@ -745,8 +745,8 @@ impl Client {
                     | fw::FILE_DATA
                     | fw::FILE_READY
                     | fw::FILE_END
-                    | crate::fsops::FS_RESP
-                    | crate::fsops::FS_DONE
+                    | crate::fswire::FS_RESP
+                    | crate::fswire::FS_DONE
                     | crate::stepup::STEPUP_CHALLENGE
                     | crate::stepup::FIDO_STEPUP_CHALLENGE
                     | crate::stepup::STEPUP_RESULT
@@ -852,14 +852,14 @@ impl Client {
         }
     }
 
-    pub async fn operation_status(&self, id: u64, wait: Duration) -> Result<crate::opjournal::Status> {
+    pub async fn operation_status(&self, id: u64, wait: Duration) -> Result<crate::opstatus::Status> {
         let (tx, mut rx) = mpsc::channel(4);
         self.waiting.lock().await.insert(id, tx);
         let r = async {
             self.send(&Frame::new(wire::OP_STATUS, 0, id.to_be_bytes().to_vec())).await?;
             match tokio::time::timeout(wait, rx.recv()).await {
                 Ok(Some(f)) if f.kind == wire::OP_STATUS_RESULT => {
-                    let status = crate::opjournal::decode_status(&f.payload).ok_or_else(|| anyhow::anyhow!("bad operation status"))?;
+                    let status = crate::opstatus::decode_status(&f.payload).ok_or_else(|| anyhow::anyhow!("bad operation status"))?;
                     let _ = self.send(&Frame::new(wire::OP_RESULT_ACK, 0, id.to_be_bytes().to_vec())).await;
                     Ok(status)
                 }
@@ -1347,8 +1347,8 @@ impl Client {
 
 impl Client {
     /// A bounded frontend must not display a partial directory as complete.
-    pub async fn fs_list_limited(&self, dir: &[u8], wait: Duration, limit: usize) -> Result<Vec<crate::fsops::DirEntry>> {
-        self.fs_call_limited(crate::fsops::OP_LS, dir, &[], wait, limit).await
+    pub async fn fs_list_limited(&self, dir: &[u8], wait: Duration, limit: usize) -> Result<Vec<crate::fswire::DirEntry>> {
+        self.fs_call_limited(crate::fswire::OP_LS, dir, &[], wait, limit).await
     }
 }
 
@@ -1360,8 +1360,8 @@ impl std::fmt::Display for DirectoryLimitExceeded {
 impl std::error::Error for DirectoryLimitExceeded {}
 
 impl Client {
-    async fn fs_call_limited(&self, op: u8, a: &[u8], b: &[u8], wait: Duration, limit: usize) -> Result<Vec<crate::fsops::DirEntry>> {
-        use crate::fsops::*;
+    async fn fs_call_limited(&self, op: u8, a: &[u8], b: &[u8], wait: Duration, limit: usize) -> Result<Vec<crate::fswire::DirEntry>> {
+        use crate::fswire::*;
         let id = self.next_id.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         let req = FsReq { id, op, a: a.to_vec(), b: b.to_vec() }.encode().map_err(|e| anyhow::anyhow!("{e:?}"))?;
         let (tx, mut rx) = mpsc::channel(256);
@@ -1390,29 +1390,29 @@ impl Client {
         self.waiting.lock().await.remove(&id);
         r
     }
-    async fn fs_call(&self, op: u8, a: &[u8], b: &[u8], wait: Duration) -> Result<Vec<crate::fsops::DirEntry>> {
-        self.fs_call_limited(op, a, b, wait, crate::fsops::MAX_ENTRIES).await
+    async fn fs_call(&self, op: u8, a: &[u8], b: &[u8], wait: Duration) -> Result<Vec<crate::fswire::DirEntry>> {
+        self.fs_call_limited(op, a, b, wait, crate::fswire::MAX_ENTRIES).await
     }
-    pub async fn fs_list(&self, dir: &[u8], wait: Duration) -> Result<Vec<crate::fsops::DirEntry>> {
-        self.fs_call(crate::fsops::OP_LS, dir, &[], wait).await
+    pub async fn fs_list(&self, dir: &[u8], wait: Duration) -> Result<Vec<crate::fswire::DirEntry>> {
+        self.fs_call(crate::fswire::OP_LS, dir, &[], wait).await
     }
     /// the canonical absolute path (`.` is the home directory of the account)
     pub async fn fs_real(&self, path: &[u8], wait: Duration) -> Result<Vec<u8>> {
-        Ok(self.fs_call(crate::fsops::OP_REAL, path, &[], wait).await?.pop().ok_or_else(|| anyhow::anyhow!("no answer"))?.name)
+        Ok(self.fs_call(crate::fswire::OP_REAL, path, &[], wait).await?.pop().ok_or_else(|| anyhow::anyhow!("no answer"))?.name)
     }
-    pub async fn fs_stat(&self, path: &[u8], wait: Duration) -> Result<crate::fsops::DirEntry> {
-        self.fs_call(crate::fsops::OP_STAT, path, &[], wait).await?.pop().ok_or_else(|| anyhow::anyhow!("no answer"))
+    pub async fn fs_stat(&self, path: &[u8], wait: Duration) -> Result<crate::fswire::DirEntry> {
+        self.fs_call(crate::fswire::OP_STAT, path, &[], wait).await?.pop().ok_or_else(|| anyhow::anyhow!("no answer"))
     }
     pub async fn fs_mkdir(&self, path: &[u8], mode: u16, wait: Duration) -> Result<()> {
-        self.fs_call(crate::fsops::OP_MKDIR, path, format!("{:o}", mode & 0o777).as_bytes(), wait).await.map(|_| ())
+        self.fs_call(crate::fswire::OP_MKDIR, path, format!("{:o}", mode & 0o777).as_bytes(), wait).await.map(|_| ())
     }
     /// a file, a link (the link itself) or an EMPTY directory
     pub async fn fs_remove(&self, path: &[u8], wait: Duration) -> Result<()> {
-        self.fs_call(crate::fsops::OP_RM, path, &[], wait).await.map(|_| ())
+        self.fs_call(crate::fswire::OP_RM, path, &[], wait).await.map(|_| ())
     }
     /// fails when the new name exists
     pub async fn fs_rename(&self, from: &[u8], to: &[u8], wait: Duration) -> Result<()> {
-        self.fs_call(crate::fsops::OP_MV, from, to, wait).await.map(|_| ())
+        self.fs_call(crate::fswire::OP_MV, from, to, wait).await.map(|_| ())
     }
 }
 

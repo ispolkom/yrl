@@ -1,6 +1,6 @@
 # Windows client and server: portability audit
 
-Status: design and build audit only. **No Windows executable or Windows server is implemented or accepted yet.** The Linux server and Android client remain the existing products; REV-009 remains FAIL.
+Status: portability work started. **No Windows executable or Windows server is implemented or accepted yet.** The Linux server and Android client remain the existing products; REV-009 remains FAIL.
 
 ## Measured starting point
 
@@ -9,6 +9,8 @@ The repository already has a Rust client with SPA, pinned Gatekeeper Noise, inde
 `cargo check --target x86_64-pc-windows-gnu -p yrl --lib --locked` fails with **369 compiler errors** (exit 101, 2026-12-01). Examples include 48 `std::os::unix` errors, Unix-domain socket imports, Unix file descriptors, `libc::geteuid`, `flock`, `O_NOFOLLOW` and `O_CLOEXEC`. The problem is in the `yrl` library itself: `lib.rs` unconditionally compiles Linux server modules alongside client code. The CLI binary also directly uses Unix file mode and termios APIs. Simply linking the current source as `.exe`, or wrapping a Linux server in an `.exe` launcher, would not provide a native compatible Windows server.
 
 The host has the `x86_64-pc-windows-gnu` Rust target and MinGW linker. GitHub Actions is enabled for this repository and can provide a Windows runner for builds and runtime tests. The available local VMs are Linux; **no native Windows runtime test has been performed**.
+
+The first code extraction moved the directory-operation request/response codec to platform-neutral `fswire.rs` and operation-status wire format to `opstatus.rs`. The Linux `fsops` and `opjournal` modules re-export their APIs and retain filesystem enforcement and durable replay protection. The Rust client now refers to the shared codecs directly. Linux `cargo check -p yrl --lib`, all 10 `fsops` tests, all 20 `visual` tests, all 15 `opjournal` unit tests, and an arm64 Android `cargo check -p yrl_mobile` passed. The Windows target still reports 369 errors because the remaining Unix modules are still compiled. These extractions are portability steps, not a Windows build PASS.
 
 ## Shared design
 
