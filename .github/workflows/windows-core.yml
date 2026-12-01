@@ -6,12 +6,14 @@ on:
       - Cargo.toml
       - Cargo.lock
       - crates/yrl/**
+      - crates/yrl_windows/**
       - .github/workflows/windows-core.yml
   pull_request:
     paths:
       - Cargo.toml
       - Cargo.lock
       - crates/yrl/**
+      - crates/yrl_windows/**
       - .github/workflows/windows-core.yml
   workflow_dispatch:
 
@@ -31,3 +33,5 @@ jobs:
         run: cargo +1.96.0 build -p yrl --lib --locked
       - name: Test DPAPI profile store on Windows
         run: cargo +1.96.0 test -p yrl --lib --locked windows_profile_store
+      - name: Build native Windows client bridge
+        run: cargo +1.96.0 build -p yrl_windows --locked

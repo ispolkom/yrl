@@ -3087,6 +3087,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "yrl_windows"
+version = "0.0.1"
+dependencies = [
+ "tokio",
+ "x25519-dalek",
+ "yrl",
+ "zeroize",
+]
+
+[[package]]
 name = "zerocopy"
 version = "0.8.48"
 source = "registry+https://github.com/rust-lang/crates.io-index"
