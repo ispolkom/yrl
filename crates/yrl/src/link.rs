@@ -104,10 +104,10 @@ fn priority_kind(kind: u8) -> Priority {
             | crate::tunwire::TUN_DATA
             | crate::tunwire::TUN_EOF
             | crate::tunwire::TUN_CLOSE
-            | crate::stepup::STEPUP_BEGIN
-            | crate::stepup::STEPUP_CHALLENGE
-            | crate::stepup::STEPUP_PROOF
-            | crate::stepup::STEPUP_RESULT
+            | crate::stepup_wire::STEPUP_BEGIN
+            | crate::stepup_wire::STEPUP_CHALLENGE
+            | crate::stepup_wire::STEPUP_PROOF
+            | crate::stepup_wire::STEPUP_RESULT
             | crate::filewire::FILE_PUT
             | crate::filewire::FILE_GET
             | crate::filewire::FILE_READY

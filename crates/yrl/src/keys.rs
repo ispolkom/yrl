@@ -5,19 +5,7 @@ use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use zeroize::{Zeroize, Zeroizing};
-
-pub const PARAMS: &str = "Noise_IK_25519_ChaChaPoly_BLAKE2s";
-
-#[derive(Clone)]
-pub struct KeyPair {
-    pub private: Zeroizing<Vec<u8>>,
-    pub public: Vec<u8>,
-}
-
-pub fn generate() -> KeyPair {
-    let kp = snow::Builder::new(PARAMS.parse().unwrap()).generate_keypair().unwrap();
-    KeyPair { private: Zeroizing::new(kp.private), public: kp.public }
-}
+pub use crate::key_types::{generate, Authorized, KeyPair, PARAMS};
 
 fn ensure_private_dir(dir: &Path) -> Result<()> {
     if !dir.exists() {
@@ -209,13 +197,6 @@ pub fn inherit(old: &Path, new: &Path) -> Result<()> {
     }
     fs::set_permissions(new, fs::Permissions::from_mode(m.mode() & 0o777))?;
     Ok(())
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Authorized {
-    pub public: Vec<u8>,
-    pub label: String,
-    pub rights: Vec<String>,
 }
 
 /// `<hex public key> <label> <right,right,...>` per line; `#` comments. Read afresh on every connection, so a removed line (revocation) acts at once.

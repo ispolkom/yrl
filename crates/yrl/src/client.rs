@@ -1,7 +1,7 @@
 //! The client side: connect directly to host:port with the server's known public key.
 use crate::filewire::{self as fw, GetReq, PutReq};
 use crate::crypto_profile::{Context as CryptoContext, Policy as CryptoPolicy, ProfileId, ProfileStore, CLASSICAL_V1};
-use crate::keys::KeyPair;
+use crate::key_types::KeyPair;
 use crate::link;
 use crate::session::{client_handshake_context, read_msg, write_msg, Secure, REKEY_EVERY};
 use crate::wire::{self, split_id, with_id, ExecReq, Frame};
@@ -150,14 +150,14 @@ async fn open_stream(route: &Route, me: &KeyPair, server_public: &[u8], opts: &C
     match route.transport {
         Transport::Udp => {
             if let Some(k) = &opts.knock {
-                knock(k, me, server_public, crate::spa::SERVICE_WORK).await?;
+                knock(k, me, server_public, crate::spa_wire::SERVICE_WORK).await?;
             }
             let sa = tokio::net::lookup_host(route.address.as_str()).await?.next().ok_or_else(|| anyhow::anyhow!("no such address"))?;
             Ok(Box::new(crate::udp::connect(sa).await?))
         }
         Transport::Tcp => {
             if let Some(k) = &opts.knock {
-                knock(k, me, server_public, crate::spa::SERVICE_WORK).await?;
+                knock(k, me, server_public, crate::spa_wire::SERVICE_WORK).await?;
             }
             Ok(Box::new(TcpStream::connect(&route.address).await?))
         }
@@ -204,7 +204,7 @@ async fn profiled_handshake<S: AsyncRead + AsyncWrite + Unpin>(stream: &mut S, m
 async fn knock(k: &Knock, me: &KeyPair, server_public: &[u8], service: u8) -> Result<()> {
     let sock = tokio::net::UdpSocket::bind(if k.udp.starts_with('[') { "[::]:0" } else { "0.0.0.0:0" }).await?;
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
-    sock.send_to(&crate::spa::build(me, server_public, service, now), &k.udp).await?;
+    sock.send_to(&crate::spa_wire::build(me, server_public, service, now), &k.udp).await?;
     tokio::time::sleep(k.settle).await;
     Ok(())
 }
@@ -529,9 +529,9 @@ impl Client {
                     | fw::FILE_END
                     | crate::fswire::FS_RESP
                     | crate::fswire::FS_DONE
-                    | crate::stepup::STEPUP_CHALLENGE
-                    | crate::stepup::FIDO_STEPUP_CHALLENGE
-                    | crate::stepup::STEPUP_RESULT
+                    | crate::stepup_wire::STEPUP_CHALLENGE
+                    | crate::stepup_wire::FIDO_STEPUP_CHALLENGE
+                    | crate::stepup_wire::STEPUP_RESULT
                     | crate::tunwire::TUN_READY
                     | crate::tunwire::TUN_DATA
                     | crate::tunwire::TUN_EOF
@@ -613,9 +613,9 @@ impl Client {
                     | fw::FILE_END
                     | crate::fswire::FS_RESP
                     | crate::fswire::FS_DONE
-                    | crate::stepup::STEPUP_CHALLENGE
-                    | crate::stepup::FIDO_STEPUP_CHALLENGE
-                    | crate::stepup::STEPUP_RESULT
+                    | crate::stepup_wire::STEPUP_CHALLENGE
+                    | crate::stepup_wire::FIDO_STEPUP_CHALLENGE
+                    | crate::stepup_wire::STEPUP_RESULT
                     | crate::tunwire::TUN_READY
                     | crate::tunwire::TUN_DATA
                     | crate::tunwire::TUN_EOF
@@ -747,9 +747,9 @@ impl Client {
                     | fw::FILE_END
                     | crate::fswire::FS_RESP
                     | crate::fswire::FS_DONE
-                    | crate::stepup::STEPUP_CHALLENGE
-                    | crate::stepup::FIDO_STEPUP_CHALLENGE
-                    | crate::stepup::STEPUP_RESULT
+                    | crate::stepup_wire::STEPUP_CHALLENGE
+                    | crate::stepup_wire::FIDO_STEPUP_CHALLENGE
+                    | crate::stepup_wire::STEPUP_RESULT
                     | crate::tunwire::TUN_READY
                     | crate::tunwire::TUN_DATA
                     | crate::tunwire::TUN_EOF
@@ -1420,13 +1420,13 @@ impl Client {
     #[cfg(feature = "fido2")]
     pub async fn elevate_fido(
         &self,
-        level: crate::stepup::Level,
-        op: &crate::stepup::Op,
+        level: crate::stepup_wire::Level,
+        op: &crate::stepup_wire::Op,
         device_path: &str,
         pin: Option<zeroize::Zeroizing<String>>,
         wait: Duration,
     ) -> Result<String> {
-        use crate::stepup::*;
+        use crate::stepup_wire::*;
         let id = self
             .next_id
             .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
@@ -1510,8 +1510,8 @@ impl Client {
 
     /// Asks for ONE operation that needs more than a user may do. `executor_public` is the executor's key, pinned when the machine was set up: the phrase is
     /// encrypted to it, so the gatekeeper in between cannot read it. Returns the text the operation answered with.
-    pub async fn elevate(&self, level: crate::stepup::Level, op: &crate::stepup::Op, phrase: &[u8], executor_public: &[u8], wait: Duration) -> Result<String> {
-        use crate::stepup::*;
+    pub async fn elevate(&self, level: crate::stepup_wire::Level, op: &crate::stepup_wire::Op, phrase: &[u8], executor_public: &[u8], wait: Duration) -> Result<String> {
+        use crate::stepup_wire::*;
         let id = self.next_id.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         let (tx, mut rx) = mpsc::channel(8);
         self.waiting.lock().await.insert(id, tx);
@@ -1589,9 +1589,9 @@ impl Client {
 
 fn result_text(status: u8) -> &'static str {
     match status {
-        crate::stepup::R_LOCKED => "step-up locked",
-        crate::stepup::R_EXPIRED => "step-up expired",
-        crate::stepup::R_UNKNOWN => "operation result is UNKNOWN",
+        crate::stepup_wire::R_LOCKED => "step-up locked",
+        crate::stepup_wire::R_EXPIRED => "step-up expired",
+        crate::stepup_wire::R_UNKNOWN => "operation result is UNKNOWN",
         _ => "step-up denied",
     }
 }
@@ -1602,10 +1602,10 @@ impl Client {
     pub async fn enroll(&self, code: &str, label: &str, wait: Duration) -> Result<()> {
         let mut guard = self.pre.lock().await;
         let Some(pre) = guard.as_mut() else { bail!("already logged in") };
-        let payload = crate::enroll::encode_request(code, label).map_err(|e| anyhow::anyhow!("{e:?}"))?;
-        write_msg(&mut pre.wr, &pre.sec.seal(&Frame::new(crate::enroll::ENROLL, 0, payload))?).await?;
+        let payload = crate::enroll_wire::encode_request(code, label).map_err(|e| anyhow::anyhow!("{e:?}"))?;
+        write_msg(&mut pre.wr, &pre.sec.seal(&Frame::new(crate::enroll_wire::ENROLL, 0, payload))?).await?;
         let msg = tokio::time::timeout(wait, read_msg(&mut pre.rd)).await.map_err(|_| anyhow::anyhow!("no answer from the owner"))??;
         let f = pre.sec.open(&msg)?;
-        if f.kind == crate::enroll::ENROLL_OK { Ok(()) } else { bail!("enrolment refused") }
+        if f.kind == crate::enroll_wire::ENROLL_OK { Ok(()) } else { bail!("enrolment refused") }
     }
 }

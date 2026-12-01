@@ -10,7 +10,11 @@ The repository already has a Rust client with SPA, pinned Gatekeeper Noise, inde
 
 The host has the `x86_64-pc-windows-gnu` Rust target and MinGW linker. GitHub Actions is enabled for this repository and can provide a Windows runner for builds and runtime tests. The available local VMs are Linux; **no native Windows runtime test has been performed**.
 
-The first code extraction moved the directory-operation request/response codec to platform-neutral `fswire.rs` and operation-status wire format to `opstatus.rs`. The Linux `fsops` and `opjournal` modules re-export their APIs and retain filesystem enforcement and durable replay protection. The Rust client now refers to the shared codecs directly. Linux `cargo check -p yrl --lib`, all 10 `fsops` tests, all 20 `visual` tests, all 15 `opjournal` unit tests, and an arm64 Android `cargo check -p yrl_mobile` passed. The Windows target still reports 369 errors because the remaining Unix modules are still compiled. These extractions are portability steps, not a Windows build PASS.
+The first code extraction moved directory-operation requests, operation status, enrollment requests, step-up messages, SPA packet construction and Noise key types into portable modules. Linux modules re-export their previous APIs and retain their authorization, filesystem and durability logic. The Rust client now refers to the shared modules directly. Linux-only server modules are target-gated, while the Windows client-library target uses the same protocol code. `cargo check --target x86_64-pc-windows-gnu -p yrl --lib --locked` now **passes**. This is a compilation result only: no Windows `.exe`, native key store, UI or server exists yet.
+
+The Unix cryptographic-profile high-water store cannot be used on Windows. The temporary Windows `ProfileStore::open` implementation **returns an error unconditionally**; it does not silently drop downgrade history. Implement and test a Windows store with appropriate ACLs, atomic publication, interprocess locking and durability before a usable Windows client is released. The current cross-target library check does not exercise that adapter.
+
+Targeted Linux checks after extraction: `cargo check -p yrl --lib` and `--bins`; 10 file-operation, 20 visual-directory, 15 operation-journal, 12 enrollment, 16 SPA, 17 step-up and 24 cryptographic-profile tests passed. The arm64 Android `cargo check -p yrl_mobile` passed with the existing NDK toolchain. These tests are scoped regression evidence, not Windows runtime acceptance.
 
 ## Shared design
 

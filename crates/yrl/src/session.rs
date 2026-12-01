@@ -1,5 +1,5 @@
 //! The encrypted channel: Noise IK over any byte stream, one Noise message per YRL frame. The server answers NOTHING to a handshake that fails for any reason.
-use crate::keys::{Authorized, KeyPair, PARAMS};
+use crate::key_types::{Authorized, KeyPair, PARAMS};
 use crate::wire::{Frame, MAX_FRAME};
 use anyhow::{bail, Result};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -148,8 +148,8 @@ fn sensitive_frame(kind: u8) -> bool {
             | crate::wire::OPAQUE_REG_START
             | crate::wire::OPAQUE_REG_FINISH
             | crate::wire::FIDO_ASSERTION
-            | crate::stepup::STEPUP_PROOF
-            | crate::stepup::FIDO_STEPUP_ASSERTION
+            | crate::stepup_wire::STEPUP_PROOF
+            | crate::stepup_wire::FIDO_STEPUP_ASSERTION
     )
 }
 
@@ -370,8 +370,8 @@ mod hybrid_proof_tests {
     #[tokio::test]
     async fn altered_hybrid_wire_proofs_refuse_both_endpoints() {
         let context = Context::Executor;
-        let initiator = crate::keys::generate();
-        let responder = crate::keys::generate();
+        let initiator = crate::key_types::generate();
+        let responder = crate::key_types::generate();
         let (client_key, _) = SigningKey::generate(Purpose::Handshake, 4);
         let (server_key, _) = SigningKey::generate(Purpose::Handshake, 5);
         let authorized = [Authorized { public: initiator.public.clone(), label: "accepted".into(), rights: vec![] }];

@@ -1,11 +1,18 @@
 //! Versioned cryptographic suites and authenticated negotiation payloads.
 use anyhow::{bail, Context as _, Result};
+#[cfg(unix)]
 use std::collections::BTreeMap;
+#[cfg(unix)]
 use std::fs::{self, File, OpenOptions};
+#[cfg(unix)]
 use std::io::Write;
+#[cfg(unix)]
 use std::os::fd::AsRawFd;
+#[cfg(unix)]
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
-use std::path::{Path, PathBuf};
+use std::path::Path;
+#[cfg(unix)]
+use std::path::PathBuf;
 
 pub type ProfileId = u32;
 pub const CLASSICAL_V1: ProfileId = 0x0001_0001;
@@ -258,10 +265,12 @@ pub fn prologue(context: Context) -> Vec<u8> {
     v
 }
 
+#[cfg(unix)]
 pub struct ProfileStore {
     path: PathBuf,
     entries: BTreeMap<String, ProfileId>,
 }
+#[cfg(unix)]
 impl ProfileStore {
     pub fn open(path: &Path) -> Result<Self> {
         let entries = match OpenOptions::new()
@@ -399,7 +408,31 @@ impl ProfileStore {
     }
 }
 
+#[cfg(unix)]
 fn random_suffix() -> u64 {
     use argon2::password_hash::rand_core::{OsRng, RngCore};
     OsRng.next_u64()
+}
+
+/// A Windows client must not silently lose its per-peer downgrade history.
+/// This placeholder makes the portable core compile while refusing use until
+/// a Windows storage adapter with suitable ACL, locking and durability exists.
+#[cfg(windows)]
+pub struct ProfileStore {
+    _unavailable: (),
+}
+
+#[cfg(windows)]
+impl ProfileStore {
+    pub fn open(_: &Path) -> Result<Self> {
+        bail!("Windows crypto profile store is not implemented")
+    }
+
+    pub fn minimum(&self, _: Context, _: &[u8], configured: ProfileId) -> ProfileId {
+        configured
+    }
+
+    pub fn remember(&mut self, _: Context, _: &[u8], _: ProfileId) -> Result<()> {
+        bail!("Windows crypto profile store is not implemented")
+    }
 }
