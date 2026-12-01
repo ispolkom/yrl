@@ -1,0 +1,130 @@
+using System.Security;
+using System.Security.Cryptography;
+using System.Windows;
+
+namespace Yrl.Client;
+
+public partial class MainWindow : Window
+{
+    private long _session;
+    private bool _busy;
+
+    public MainWindow()
+    {
+        InitializeComponent();
+        try
+        {
+            var secret = IdentityStore.LoadOrCreate();
+            try
+            {
+                var publicKey = new byte[32];
+                if (Native.PublicIdentity(secret, publicKey) != 0) throw new InvalidOperationException();
+                DeviceKey.Text = Convert.ToHexString(publicKey).ToLowerInvariant();
+            }
+            finally { CryptographicOperations.ZeroMemory(secret); }
+        }
+        catch
+        {
+            Status.Text = "Ключ устройства недоступен. Подключение запрещено.";
+            ProbeButton.IsEnabled = false;
+            ConnectButton.IsEnabled = false;
+        }
+    }
+
+    private bool ReadRoute(out ushort tcp, out ushort udp, out ushort spa, out byte[] gate)
+    {
+        gate = Array.Empty<byte>();
+        tcp = udp = spa = 0;
+        if (string.IsNullOrWhiteSpace(Host.Text) || Host.Text.Length > 253 ||
+            !ushort.TryParse(TcpPort.Text, out tcp) || tcp == 0 ||
+            !ushort.TryParse(UdpPort.Text, out udp) ||
+            !ushort.TryParse(SpaPort.Text, out spa))
+        {
+            Status.Text = "Проверьте адрес и порты.";
+            return false;
+        }
+        try { gate = Convert.FromHexString(GatePin.Text.Trim()); }
+        catch (FormatException) { }
+        if (gate.Length == 32) return true;
+        Status.Text = "Введите закреплённый ключ Gatekeeper: 64 шестнадцатеричных символа.";
+        return false;
+    }
+
+    private void Busy(bool busy)
+    {
+        _busy = busy;
+        ProbeButton.IsEnabled = !busy && _session == 0;
+        ConnectButton.IsEnabled = !busy && _session == 0;
+        DisconnectButton.IsEnabled = !busy && _session != 0;
+    }
+
+    private async void Probe_Click(object sender, RoutedEventArgs e)
+    {
+        if (_busy || _session != 0 || !ReadRoute(out var tcp, out var udp, out var spa, out var gate)) return;
+        var host = Host.Text.Trim();
+        Busy(true);
+        Status.Text = "Проверка Gatekeeper…";
+        try
+        {
+            var result = await Task.Run(() =>
+            {
+                var secret = IdentityStore.LoadOrCreate();
+                try { return Native.Probe(host, tcp, udp, spa, gate, secret, IdentityStore.ProfilePath); }
+                finally { CryptographicOperations.ZeroMemory(secret); }
+            });
+            Status.Text = result == 0 ? "Gatekeeper подтвердил закреплённый ключ. Для проверки Executor войдите в учётную запись."
+                : "Проверка шлюза не прошла. Проверьте маршрут, SPA, допуск устройства и ключ Gatekeeper.";
+        }
+        catch { Status.Text = "Проверка шлюза не выполнена."; }
+        finally { Busy(false); }
+    }
+
+    private async void Connect_Click(object sender, RoutedEventArgs e)
+    {
+        if (_busy || _session != 0 || !ReadRoute(out var tcp, out var udp, out var spa, out var gate)) return;
+        byte[] executor;
+        try { executor = Convert.FromHexString(ExecutorPin.Text.Trim()); }
+        catch (FormatException) { executor = Array.Empty<byte>(); }
+        if (executor.Length != 32 || string.IsNullOrWhiteSpace(Account.Text) || Account.Text.Length > 64)
+        {
+            Status.Text = "Введите закреплённый ключ Executor и учётную запись.";
+            return;
+        }
+        var host = Host.Text.Trim();
+        var account = Account.Text.Trim();
+        using SecureString secure = Password.SecurePassword;
+        Busy(true);
+        Status.Text = "Подключение и проверка ключей…";
+        try
+        {
+            var result = await Task.Run(() =>
+            {
+                var secret = IdentityStore.LoadOrCreate();
+                try { return Native.Connect(host, tcp, udp, spa, gate, executor, secret, account, secure, IdentityStore.ProfilePath); }
+                finally { CryptographicOperations.ZeroMemory(secret); }
+            });
+            Password.Clear();
+            if (result > 0) { _session = result; Status.Text = "Подключено. Ключи Gatekeeper и Executor проверены, вход выполнен."; }
+            else Status.Text = result == -3 ? "Вход отклонён. Проверьте учётную запись и пароль."
+                : "Подключение отклонено. Проверьте сеть, SPA и закреплённые ключи.";
+        }
+        catch { Status.Text = "Подключение не выполнено."; }
+        finally { Busy(false); }
+    }
+
+    private async void Disconnect_Click(object sender, RoutedEventArgs e)
+    {
+        if (_busy || _session == 0) return;
+        var handle = _session;
+        _session = 0;
+        Busy(true);
+        try { await Task.Run(() => Native.Disconnect(handle)); Status.Text = "Отключено."; }
+        catch { Status.Text = "Ошибка при завершении соединения."; }
+        finally { Busy(false); }
+    }
+
+    private void Window_Closing(object? sender, System.ComponentModel.CancelEventArgs e)
+    {
+        if (_session != 0) Native.Disconnect(_session);
+    }
+}

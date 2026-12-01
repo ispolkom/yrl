@@ -1,0 +1,35 @@
+<Window x:Class="Yrl.Client.MainWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Title="YRL — клиент" Width="760" Height="620"
+        MinWidth="600" MinHeight="520" Closing="Window_Closing">
+  <ScrollViewer VerticalScrollBarVisibility="Auto">
+    <StackPanel Margin="24" MaxWidth="650">
+      <TextBlock Text="YRL" FontSize="26" FontWeight="Bold" />
+      <TextBlock Text="Подключение к проверенному серверу" Margin="0,2,0,18" />
+      <TextBlock Text="Ключ этого устройства" FontWeight="SemiBold" />
+      <TextBox x:Name="DeviceKey" IsReadOnly="True" Margin="0,4,0,15" />
+      <TextBlock Text="Адрес сервера" />
+      <TextBox x:Name="Host" Margin="0,4,0,10" ToolTip="IP-адрес или DNS-имя" />
+      <UniformGrid Columns="3" Margin="0,0,0,10">
+        <StackPanel Margin="0,0,8,0"><TextBlock Text="TCP" /><TextBox x:Name="TcpPort" Text="2222" Margin="0,4,0,0" /></StackPanel>
+        <StackPanel Margin="0,0,8,0"><TextBlock Text="UDP данные (0 = выкл.)" /><TextBox x:Name="UdpPort" Text="0" Margin="0,4,0,0" /></StackPanel>
+        <StackPanel><TextBlock Text="UDP SPA (0 = выкл.)" /><TextBox x:Name="SpaPort" Text="2223" Margin="0,4,0,0" /></StackPanel>
+      </UniformGrid>
+      <TextBlock Text="Ключ Gatekeeper (64 шестнадцатеричных символа)" />
+      <TextBox x:Name="GatePin" Margin="0,4,0,10" />
+      <TextBlock Text="Ключ Executor (64 шестнадцатеричных символа)" />
+      <TextBox x:Name="ExecutorPin" Margin="0,4,0,10" />
+      <TextBlock Text="Учётная запись" />
+      <TextBox x:Name="Account" Margin="0,4,0,10" />
+      <TextBlock Text="Пароль" />
+      <PasswordBox x:Name="Password" Margin="0,4,0,15" />
+      <WrapPanel>
+        <Button x:Name="ProbeButton" Content="Проверить шлюз" Width="140" Height="34" Click="Probe_Click" />
+        <Button x:Name="ConnectButton" Content="Войти" Width="100" Height="34" Margin="10,0,0,0" Click="Connect_Click" />
+        <Button x:Name="DisconnectButton" Content="Отключиться" Width="120" Height="34" Margin="10,0,0,0" IsEnabled="False" Click="Disconnect_Click" />
+      </WrapPanel>
+      <TextBlock x:Name="Status" Text="Готово" Margin="0,18,0,0" TextWrapping="Wrap" />
+      <TextBlock Text="Проверка шлюза использует SPA и закреплённый ключ Gatekeeper. Ключ Executor проверяется при входе."
+                 Margin="0,12,0,0" Opacity="0.7" TextWrapping="Wrap" />
+    </StackPanel>
+  </ScrollViewer>
+</Window>

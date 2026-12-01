@@ -12,6 +12,11 @@ extern "C" {
    Caller owns all buffers and keeps them alive through each blocking call.
    The caller must protect the private key at rest and clear password bytes. */
 int32_t yrl_win_generate_identity(uint8_t *private_out, uint8_t *public_out);
+int32_t yrl_win_public_identity(const uint8_t *private_key, uint8_t *public_out);
+/* Authenticated reachability of one already pinned Gatekeeper; no discovery. */
+int32_t yrl_win_probe(const char *host, uint16_t tcp_port, uint16_t udp_port,
+                      uint16_t spa_port, const uint8_t *gate,
+                      const uint8_t *private_key, const char *profile_store);
 int64_t yrl_win_connect(const char *host, uint16_t tcp_port, uint16_t udp_port,
                         uint16_t spa_port, const uint8_t *gate, const uint8_t *executor,
                         const uint8_t *private_key, const char *account,

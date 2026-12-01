@@ -51,6 +51,47 @@ pub unsafe extern "C" fn yrl_win_generate_identity(private_out: *mut u8, public_
     0
 }
 
+#[no_mangle]
+pub unsafe extern "C" fn yrl_win_public_identity(private: *const u8, public_out: *mut u8) -> i32 {
+    if public_out.is_null() { return -1 }
+    let Some(mut secret) = (unsafe { bytes32(private) }) else { return -1 };
+    let public = x25519_dalek::PublicKey::from(&x25519_dalek::StaticSecret::from(secret)).to_bytes();
+    secret.zeroize();
+    unsafe { std::ptr::copy_nonoverlapping(public.as_ptr(), public_out, 32); }
+    0
+}
+
+/// Checks one explicitly configured route using SPA and pinned Gatekeeper
+/// Noise. Executor identity is only checked after login, so this is not a
+/// complete server or account health check.
+#[no_mangle]
+pub unsafe extern "C" fn yrl_win_probe(
+    host: *const c_char, tcp_port: u16, udp_port: u16, spa_port: u16,
+    gate: *const u8, private: *const u8,
+    profile_store: *const c_char,
+) -> i32 {
+    let (Some(host), Some(store), Some(gate), Some(mut secret), Some(rt)) = (
+        unsafe { text(host, 253) }, unsafe { text(profile_store, 4096) },
+        unsafe { bytes32(gate) }, unsafe { bytes32(private) }, runtime(),
+    ) else { return -1 };
+    if tcp_port == 0 { secret.zeroize(); return -1 }
+    let public = x25519_dalek::PublicKey::from(&x25519_dalek::StaticSecret::from(secret)).to_bytes();
+    let me = KeyPair { private: Zeroizing::new(secret.to_vec()), public: public.to_vec() };
+    secret.zeroize();
+    let address = if host.contains(':') && !host.starts_with('[') { format!("[{host}]") } else { host.to_owned() };
+    let mut opts = ClientOptions::default();
+    opts.crypto_profile_store = Some(PathBuf::from(store));
+    if udp_port != 0 { opts.udp = Some(format!("{address}:{udp_port}")); }
+    if spa_port != 0 { opts.knock = Some(Knock { udp: format!("{address}:{spa_port}"), settle: Duration::from_millis(150) }); }
+    let tcp = format!("{address}:{tcp_port}");
+    rt.block_on(async {
+        match Client::connect_opts(&tcp, &me, &gate, opts).await {
+            Ok(client) => { client.close().await; 0 },
+            Err(_) => -2,
+        }
+    })
+}
+
 /// Connects with independent Gatekeeper/Executor pins, SPA and existing login.
 /// Returns a positive handle, -1 for invalid input, -2 for transport/Noise failure,
 /// -3 for authentication failure, -4 for local capacity/runtime failure.

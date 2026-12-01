@@ -7,6 +7,7 @@ on:
       - Cargo.lock
       - crates/yrl/**
       - crates/yrl_windows/**
+      - windows/Yrl.Client/**
       - .github/workflows/windows-core.yml
   pull_request:
     paths:
@@ -14,6 +15,7 @@ on:
       - Cargo.lock
       - crates/yrl/**
       - crates/yrl_windows/**
+      - windows/Yrl.Client/**
       - .github/workflows/windows-core.yml
   workflow_dispatch:
 
@@ -35,3 +37,5 @@ jobs:
         run: cargo +1.96.0 test -p yrl --lib --locked windows_profile_store
       - name: Build native Windows client bridge
         run: cargo +1.96.0 build -p yrl_windows --locked
+      - name: Build graphical Windows client
+        run: dotnet build windows/Yrl.Client/Yrl.Client.csproj -c Release
