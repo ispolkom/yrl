@@ -1,6 +1,7 @@
 target/
 windows/**/bin/
 windows/**/obj/
+/dist/windows-client-preview/
 
 # Local identities and runtime state created by the README examples.
 srv/
