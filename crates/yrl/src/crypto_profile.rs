@@ -10,6 +10,7 @@ use std::io::Write;
 use std::os::fd::AsRawFd;
 #[cfg(unix)]
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+#[cfg(unix)]
 use std::path::Path;
 #[cfg(unix)]
 use std::path::PathBuf;
@@ -414,25 +415,5 @@ fn random_suffix() -> u64 {
     OsRng.next_u64()
 }
 
-/// A Windows client must not silently lose its per-peer downgrade history.
-/// This placeholder makes the portable core compile while refusing use until
-/// a Windows storage adapter with suitable ACL, locking and durability exists.
 #[cfg(windows)]
-pub struct ProfileStore {
-    _unavailable: (),
-}
-
-#[cfg(windows)]
-impl ProfileStore {
-    pub fn open(_: &Path) -> Result<Self> {
-        bail!("Windows crypto profile store is not implemented")
-    }
-
-    pub fn minimum(&self, _: Context, _: &[u8], configured: ProfileId) -> ProfileId {
-        configured
-    }
-
-    pub fn remember(&mut self, _: Context, _: &[u8], _: ProfileId) -> Result<()> {
-        bail!("Windows crypto profile store is not implemented")
-    }
-}
+pub use crate::profile_store_windows::ProfileStore;

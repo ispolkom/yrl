@@ -69,6 +69,8 @@ pub mod sandbox;
 #[cfg(unix)]
 pub mod cgroup;
 pub mod crypto_profile;
+#[cfg(windows)]
+mod profile_store_windows;
 pub mod crypto_support;
 #[cfg(feature = "hybrid-signatures")]
 pub mod hybrid_signature;

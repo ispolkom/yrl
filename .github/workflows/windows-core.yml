@@ -29,3 +29,5 @@ jobs:
         run: cargo +1.96.0 check -p yrl --lib --locked
       - name: Build portable library on Windows MSVC
         run: cargo +1.96.0 build -p yrl --lib --locked
+      - name: Test DPAPI profile store on Windows
+        run: cargo +1.96.0 test -p yrl --test windows_profile_store --locked
