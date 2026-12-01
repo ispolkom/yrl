@@ -1,0 +1,46 @@
+# Windows client and server: portability audit
+
+Status: design and build audit only. **No Windows executable or Windows server is implemented or accepted yet.** The Linux server and Android client remain the existing products; REV-009 remains FAIL.
+
+## Measured starting point
+
+The repository already has a Rust client with SPA, pinned Gatekeeper Noise, independently pinned Executor Noise, login, sessions/RESUME, PTY and file transfer. The Android bridge calls that client rather than implementing a second protocol. The Linux server currently has five separate services: Audit, Broker, Executor, Firewall and Gatekeeper.
+
+`cargo check --target x86_64-pc-windows-gnu -p yrl --lib --locked` fails with **369 compiler errors** (exit 101, 2026-12-01). Examples include 48 `std::os::unix` errors, Unix-domain socket imports, Unix file descriptors, `libc::geteuid`, `flock`, `O_NOFOLLOW` and `O_CLOEXEC`. The problem is in the `yrl` library itself: `lib.rs` unconditionally compiles Linux server modules alongside client code. The CLI binary also directly uses Unix file mode and termios APIs. Simply linking the current source as `.exe`, or wrapping a Linux server in an `.exe` launcher, would not provide a native compatible Windows server.
+
+The host has the `x86_64-pc-windows-gnu` Rust target and MinGW linker. GitHub Actions is enabled for this repository and can provide a Windows runner for builds and runtime tests. The available local VMs are Linux; **no native Windows runtime test has been performed**.
+
+## Shared design
+
+Keep the existing wire format, SPA packet, Noise profiles, independent Gatekeeper/Executor pins, authorization, session sequencing, RESUME and file protocol. Extract the portable codecs, cryptography and client session engine from `yrl` so Windows and Linux compile the same implementation. Linux-specific server and CLI modules then compile only for Linux. Platform adapters provide local key storage, paths, IPC, process isolation, firewall and terminal facilities. No Windows-specific network protocol, automatic pin acceptance, crypto downgrade, or fallback that opens a work port is acceptable.
+
+| Area | Windows client | Windows server |
+| --- | --- | --- |
+| Network/protocol | Reuse Rust SPA, transport, Noise, auth, RESUME and file engine | Reuse the same Gatekeeper/Executor protocol and server state machine |
+| Local secrets | User-scoped DPAPI or CNG wrapping plus restrictive ACLs; report whether hardware protection is actually available | Separate service identities and ACL-protected key material; define backup and rotation before deployment |
+| Terminal | Windows console or a GUI terminal renderer; preserve UTF-8/ANSI and resize | ConPTY for interactive Windows shell and child processes; Windows 10 1809/Server 2019 is the provisional minimum for this feature |
+| IPC and privilege | N/A | Protected named pipes with explicit DACLs and peer identity checks; separate service identities and restricted process tokens |
+| SPA firewall | Send existing UDP SPA before work connection | A persistent fail-closed work-port block plus temporary WFP authorization after valid SPA; verify priority, expiry and crash behavior against real Windows Firewall policy |
+| Files | Windows path adapter, controlled destination and file hashes | Windows ACL and reparse-point aware access checks; never rely on string-prefix path checks or shell commands |
+| Packaging | Unsigned test `.exe` first; signing/installer only after acceptance | Separate service executable(s), install/uninstall and rollback procedure; no auto-start before policy verification |
+
+Windows paths are UTF-16, while YRL remote file names are byte strings and a Linux server may expose non-UTF-8 names. A Windows client must display such names reversibly (for example hex) and preserve raw bytes on remote operations; a local Windows file name needs an explicit safe mapping or an error. A Windows server must reject names it cannot represent without silent replacement. Case folding, reserved names, alternate data streams, reparse points and junctions require tests before file operations can be accepted.
+
+The first Windows client can be a CLI `yrl.exe` using the portable Rust client. A graphical UI may follow on the same core; its technology should not determine the wire protocol. A Windows server is a separate, larger port. The five current roles and their trust boundaries must be mapped to Windows services and verified, especially the separation between the network-facing Gatekeeper, privileged Firewall, user process Executor, Broker and Audit. SUDO/ROOT semantics cannot be translated to Administrator or LocalSystem by name alone; unsupported privileged operations must fail explicitly until a Windows policy is implemented and reviewed.
+
+## Implementation sequence
+
+1. Split portable protocol/client modules and Linux platform modules behind explicit target gates or crates. Keep the existing Linux build and tests green. Add a Windows target compile gate in CI.
+2. Port client key/profile storage, filesystem staging, console input and the existing CLI commands. Cross-compile `yrl.exe`; run it on a Windows runner against an isolated Linux test server. Verify pinned-key rejection, SPA, auth, PTY, PUT/GET hashes and RESUME.
+3. Implement Windows service accounts/SIDs, protected named-pipe IPC, persistent fail-closed WFP policy and temporary SPA grants. Test service crash, restart, ACL and firewall arbitration before enabling network listeners.
+4. Port Executor process launch, ConPTY, file access and audit/backup lifecycle. Run a Windows server in an isolated Windows VM. Test Linux, Android and Windows clients against it with unchanged protocol vectors and negative security cases.
+5. Package reproducible unsigned test executables with SHA-256 and install/removal instructions. Size, startup memory and active-session memory must be measured on Windows. Sign binaries and consider a stable release only after acceptance and security review.
+
+No step above is a PASS from the cross-compile attempt. GitHub Actions can validate builds and tests, but a self-hosted or disposable Windows VM is still needed for WFP, service isolation, ConPTY and cross-device network tests.
+
+## Primary Windows API references
+
+- [CreatePseudoConsole requirements](https://learn.microsoft.com/en-us/windows/console/createpseudoconsole) and [pseudoconsole session setup](https://learn.microsoft.com/en-us/windows/console/creating-a-pseudoconsole-session).
+- [Windows Filtering Platform overview](https://learn.microsoft.com/en-us/windows/win32/fwp/about-windows-filtering-platform) and [dynamic-session guidance](https://learn.microsoft.com/en-us/windows/win32/fwp/best-practices). Dynamic grants alone would disappear on crash; the work-port block must remain fail-closed.
+- [Named-pipe security](https://learn.microsoft.com/en-us/windows/win32/ipc/named-pipe-security-and-access-rights), [restricted tokens](https://learn.microsoft.com/en-us/windows/win32/secauthz/restricted-tokens) and [service SIDs](https://learn.microsoft.com/en-us/windows/win32/api/winsvc/ns-winsvc-service_sid_info).
+- [DPAPI scope](https://learn.microsoft.com/en-us/windows/win32/api/dpapi/nf-dpapi-cryptprotectdata). User-scoped DPAPI wrapping does not make an active Rust X25519 key non-exportable or prove hardware backing.
