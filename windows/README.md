@@ -1,0 +1,19 @@
+# YRL Windows client preview
+
+This is an **unsigned, incomplete preview** of the graphical Windows client. It contains `Yrl.Client.exe` and `yrl_windows.dll`; keep them in the same directory. It requires Windows 10/11 x64 with the .NET 8 Desktop Runtime. No Windows server is included.
+
+The current window can create a device identity, check an already configured Gatekeeper using SPA and its pinned key, authenticate with both Gatekeeper and Executor pins, and disconnect. The `Проверить шлюз` button does **not** discover unknown servers or verify Executor. The device must already be enrolled on the server. Terminal rendering, file operations, saved server profiles and server administration are not yet in the GUI. Do not treat this preview as an accepted release.
+
+The private device key is wrapped by user-scoped Windows DPAPI in `%LOCALAPPDATA%\YRL\identity.dpapi`. The Rust client's cryptographic-profile history is stored separately in `%LOCALAPPDATA%\YRL\profile_floor.dpapi`. DPAPI wrapping does not prove hardware-backed storage. Back up these files according to your security policy; deleting the profile history can reset a local downgrade floor. The program refuses a corrupt existing identity file.
+
+## Build from source
+
+On Windows x64 with Rust 1.96.0, Visual Studio C++ Build Tools, and .NET 8 SDK with WPF support:
+
+```powershell
+cargo +1.96.0 build -p yrl_windows --release --locked
+dotnet publish windows/Yrl.Client/Yrl.Client.csproj -c Release -r win-x64 --self-contained false -o dist/windows-client-preview
+Copy-Item target/release/yrl_windows.dll dist/windows-client-preview/
+```
+
+The GitHub Actions `Windows Rust core` workflow produces a short-lived unsigned artifact with the executable, DLL and `SHA256SUMS`. Verify the checksums before running. Start `Yrl.Client.exe`, copy its device public key to the server administrator for enrollment, and enter the server address, TCP/SPA ports, Gatekeeper and Executor public keys, account and password. The preview has no installer or automatic server enrollment.

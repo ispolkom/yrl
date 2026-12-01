@@ -39,3 +39,19 @@ jobs:
         run: cargo +1.96.0 build -p yrl_windows --locked
       - name: Build graphical Windows client
         run: dotnet build windows/Yrl.Client/Yrl.Client.csproj -c Release
+      - name: Build preview package
+        shell: pwsh
+        run: |
+          cargo +1.96.0 build -p yrl_windows --release --locked
+          $packageDir = Join-Path $PWD 'dist/windows-client-preview'
+          dotnet publish windows/Yrl.Client/Yrl.Client.csproj -c Release -r win-x64 --self-contained false -o $packageDir
+          Copy-Item target/release/yrl_windows.dll $packageDir
+          Copy-Item windows/README.md (Join-Path $packageDir 'README.md')
+          Get-ChildItem $packageDir -File | Sort-Object Name | ForEach-Object { $sum = (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant(); "$sum  $($_.Name)" } | Set-Content -Encoding ascii (Join-Path $packageDir 'SHA256SUMS')
+      - name: Upload unsigned preview package
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: yrl-windows-client-preview
+          path: dist/windows-client-preview/
+          if-no-files-found: error
+          retention-days: 7

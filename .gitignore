@@ -1,4 +1,6 @@
 target/
+windows/**/bin/
+windows/**/obj/
 
 # Local identities and runtime state created by the README examples.
 srv/
