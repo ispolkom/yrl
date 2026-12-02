@@ -1,0 +1,78 @@
+   Compiling getrandom v0.4.3
+    Checking ctutils v0.4.8
+    Checking sponge-cursor v0.1.0
+    Checking keccak v0.2.2
+    Checking hybrid-array v0.4.15
+    Checking crypto-common v0.2.2
+    Checking module-lattice v0.2.4
+    Checking digest v0.11.3
+    Checking signature v3.0.0
+    Checking shake v0.1.0
+    Checking ml-dsa v0.1.2
+    Checking yrl v0.0.1 (/mnt/ssd480/projects/yrl/crates/yrl)
+error[E0433]: cannot find `unix` in `os`
+  --> crates/yrl/src/hybrid_signature.rs:12:14
+   |
+12 | use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
+   |              ^^^^ could not find `unix` in `os`
+   |
+note: found an item that was configured out
+  --> /rustc/ac68faa20c58cbccd01ee7208bf3b6e93a7d7f96/library\std\src\os\mod.rs:29:4
+   |
+   = note: the item is gated here
+note: found an item that was configured out
+  --> /rustc/ac68faa20c58cbccd01ee7208bf3b6e93a7d7f96/library\std\src\os\mod.rs:84:40
+   |
+   = note: the item is gated here
+
+error[E0425]: cannot find value `O_NOFOLLOW` in crate `libc`
+   --> crates/yrl/src/hybrid_signature.rs:290:95
+    |
+290 |     let mut f = OpenOptions::new().create_new(true).write(true).mode(mode).custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC).open(pa...
+    |                                                                                               ^^^^^^^^^^ not found in `libc`
+
+error[E0425]: cannot find value `O_CLOEXEC` in crate `libc`
+   --> crates/yrl/src/hybrid_signature.rs:290:114
+    |
+290 | ...mode(mode).custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC).open(path)?;
+    |                                                     ^^^^^^^^^ not found in `libc`
+
+error[E0425]: cannot find value `O_NOFOLLOW` in crate `libc`
+   --> crates/yrl/src/hybrid_signature.rs:295:62
+    |
+295 |     let f = OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC).open(path)?;
+    |                                                              ^^^^^^^^^^ not found in `libc`
+
+error[E0425]: cannot find value `O_CLOEXEC` in crate `libc`
+   --> crates/yrl/src/hybrid_signature.rs:295:81
+    |
+295 |     let f = OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC).open(path)?;
+    |                                                                                 ^^^^^^^^^ not found in `libc`
+
+error[E0599]: no associated function or constant named `from_mode` found for struct `Permissions` in the current scope
+   --> crates/yrl/src/hybrid_signature.rs:289:69
+    |
+289 |     if mode == 0o600 { fs::set_permissions(parent, fs::Permissions::from_mode(0o700))?; }
+    |                                                                     ^^^^^^^^^ associated function or constant not found in `Permissions`
+
+error[E0599]: no method named `mode` found for mutable reference `&mut std::fs::OpenOptions` in the current scope
+   --> crates/yrl/src/hybrid_signature.rs:290:65
+    |
+290 |     let mut f = OpenOptions::new().create_new(true).write(true).mode(mode).custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC).open(pa...
+    |                                                                 ^^^^ method not found in `&mut std::fs::OpenOptions`
+
+error[E0599]: no method named `custom_flags` found for mutable reference `&mut std::fs::OpenOptions` in the current scope
+   --> crates/yrl/src/hybrid_signature.rs:295:43
+    |
+295 |     let f = OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC).open(path)?;
+    |                                           ^^^^^^^^^^^^ method not found in `&mut std::fs::OpenOptions`
+    |
+    = help: items from traits can only be used if the trait is in scope
+help: trait `OpenOptionsExt` which provides `custom_flags` is implemented but not in scope; perhaps you want to import it
+    |
+  6 + use std::os::windows::fs::OpenOptionsExt;
+    |
+
+Some errors have detailed explanations: E0425, E0433, E0599.
+For more information about an error, try `rustc --explain E0425`.
+error: could not compile `yrl` (lib) due to 8 previous errors

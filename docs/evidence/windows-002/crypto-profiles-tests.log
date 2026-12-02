@@ -1,0 +1,64 @@
+warning: variable does not need to be mutable
+    --> crates/yrl/src/client.rs:1556:17
+     |
+1556 |             let mut payload = zeroize::Zeroizing::new(phrase.to_vec());
+     |                 ----^^^^^^^
+     |                 |
+     |                 help: remove this `mut`
+     |
+     = note: `#[warn(unused_mut)]` (part of `#[warn(unused)]`) on by default
+
+warning: variable does not need to be mutable
+   --> crates/yrl/src/release.rs:271:9
+    |
+271 |     let mut minimum_root = 0;
+    |         ----^^^^^^^^^^^^
+    |         |
+    |         help: remove this `mut`
+
+warning: type `Header` is more private than the item `parse`
+  --> crates/yrl/src/udp.rs:97:1
+   |
+97 | pub fn parse(p: &[u8]) -> Option<(u64, Header, &[u8])> {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ function `parse` is reachable at visibility `pub`
+   |
+note: but type `Header` is only usable at visibility `pub(self)`
+  --> crates/yrl/src/udp.rs:76:1
+   |
+76 | struct Header {
+   | ^^^^^^^^^^^^^
+   = note: `#[warn(private_interfaces)]` on by default
+
+warning: `yrl` (lib) generated 3 warnings (run `cargo fix --lib -p yrl` to apply 2 suggestions)
+   Compiling yrl v0.0.1 (/mnt/ssd480/projects/yrl/crates/yrl)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2.62s
+     Running tests/crypto_profiles.rs (target/debug/deps/crypto_profiles-7ae1ba09651891e1)
+
+running 25 tests
+test hybrid_signature_backend_availability_matches_feature ... ok
+test fido2_backend_availability_matches_feature ... ok
+test negotiation_rejects_unknown_repeated_and_stripped_profiles ... ok
+test opaque_backend_availability_matches_feature ... ok
+test pq_profile_availability_matches_the_build ... ok
+test profile_store_refuses_public_lock ... ok
+test profile_store_refuses_symlink_lock ... ok
+test rev007_classical_policy_remains_classical ... ok
+test rev007_incompatible_minimum_is_refused ... ok
+test rev007_invalid_server_policy_fails_immediately ... ok
+test rev007_invalid_client_policy_fails_immediately ... ok
+test rev007_known_signed_profile_can_be_decoded ... ok
+test rev007_known_optional_profile_can_be_decoded ... ok
+test rev007_recognition_does_not_change_local_capabilities ... ok
+test rev007_required_minimum_remains_mandatory ... ok
+test rev007_required_profile_cannot_be_replaced ... ok
+test rev007_unavailable_mandatory_profile_is_refused ... ok
+test rev007_unknown_profile_remains_refused ... ok
+test selection_is_bound_to_context_and_exact_offer ... ok
+test tpm_backend_availability_matches_feature ... ok
+test transcript_bound_profile_handshake_uses_independent_contexts ... ok
+test peer_high_water_mark_is_private_persistent_and_monotonic ... ok
+test independent_profile_writers_preserve_all_entries ... ok
+test profile_store_preserves_lock_inode ... ok
+test parallel_profile_writers_preserve_every_peer ... ok
+
+test result: ok. 25 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s

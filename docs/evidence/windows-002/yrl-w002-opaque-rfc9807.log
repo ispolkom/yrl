@@ -1,0 +1,161 @@
+    Checking subtle v2.6.1
+    Checking rand_core v0.10.1
+    Checking cmov v0.5.4
+    Checking const-oid v0.10.3
+   Compiling autocfg v1.5.1
+    Checking cipher v0.4.4
+    Checking hybrid-array v0.4.15
+    Checking digest v0.10.7
+    Checking universal-hash v0.5.1
+    Checking der v0.8.3
+    Checking ff v0.14.0
+    Checking cpubits v0.1.1
+    Checking ctutils v0.4.8
+    Checking base16ct v1.0.0
+    Checking group v0.14.0
+   Compiling curve25519-dalek v5.0.0
+   Compiling syn v3.0.6
+   Compiling rustversion v1.0.23
+    Checking crypto-common v0.2.2
+    Checking block-buffer v0.12.1
+   Compiling num-traits v0.2.19
+   Compiling getrandom v0.4.3
+    Checking curve25519-dalek v4.1.3
+    Checking sec1 v0.8.1
+    Checking polyval v0.6.2
+    Checking aead v0.5.2
+    Checking ghash v0.5.1
+    Checking blake2 v0.10.6
+    Checking digest v0.11.3
+    Checking crypto-bigint v0.7.11
+    Checking sha2 v0.10.9
+    Checking hmac v0.13.0
+    Checking sha2 v0.11.2
+    Checking blake2 v0.11.0
+    Checking poly1305 v0.8.0
+    Checking aes v0.8.4
+    Checking chacha20 v0.9.1
+    Checking ctr v0.9.2
+    Checking chacha20 v0.10.2
+    Checking chacha20poly1305 v0.10.1
+    Checking argon2 v0.6.0
+    Checking generic-array v1.4.2
+    Checking rand v0.10.4
+    Checking aes-gcm v0.10.3
+    Checking hkdf v0.13.0
+    Checking password-hash v0.5.0
+    Checking snow v0.9.6
+    Checking argon2 v0.5.3
+    Checking ed25519-dalek v2.2.0
+    Checking x25519-dalek v2.0.1
+    Checking elliptic-curve v0.14.3
+    Checking hash2curve v0.14.0
+   Compiling derive-where v1.7.0
+   Compiling displaydoc v0.2.7
+    Checking voprf v0.6.0-pre.2
+    Checking opaque-ke v5.0.0-pre.0
+    Checking yrl v0.0.1 (/mnt/ssd480/projects/yrl/crates/yrl)
+error[E0433]: cannot find `unix` in `os`
+  --> crates/yrl/src/opaque_auth.rs:20:14
+   |
+20 | use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+   |              ^^^^ could not find `unix` in `os`
+   |
+note: found an item that was configured out
+  --> /rustc/ac68faa20c58cbccd01ee7208bf3b6e93a7d7f96/library\std\src\os\mod.rs:29:4
+   |
+   = note: the item is gated here
+note: found an item that was configured out
+  --> /rustc/ac68faa20c58cbccd01ee7208bf3b6e93a7d7f96/library\std\src\os\mod.rs:84:40
+   |
+   = note: the item is gated here
+
+error[E0433]: cannot find `unix` in `os`
+   --> crates/yrl/src/opaque_auth.rs:141:44
+    |
+141 |         fs::set_permissions(root, std::os::unix::fs::PermissionsExt::from_mode(0o700))?;
+    |                                            ^^^^ could not find `unix` in `os`
+    |
+note: found an item that was configured out
+   --> /rustc/ac68faa20c58cbccd01ee7208bf3b6e93a7d7f96/library\std\src\os\mod.rs:29:4
+    |
+    = note: the item is gated here
+note: found an item that was configured out
+   --> /rustc/ac68faa20c58cbccd01ee7208bf3b6e93a7d7f96/library\std\src\os\mod.rs:84:40
+    |
+    = note: the item is gated here
+
+error[E0425]: cannot find value `O_NOFOLLOW` in crate `libc`
+   --> crates/yrl/src/opaque_auth.rs:175:62
+    |
+175 |     let f = OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC).open(path)?;
+    |                                                              ^^^^^^^^^^ not found in `libc`
+
+error[E0425]: cannot find value `O_CLOEXEC` in crate `libc`
+   --> crates/yrl/src/opaque_auth.rs:175:81
+    |
+175 |     let f = OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC).open(path)?;
+    |                                                                                 ^^^^^^^^^ not found in `libc`
+
+error[E0425]: cannot find value `O_NOFOLLOW` in crate `libc`
+   --> crates/yrl/src/opaque_auth.rs:187:96
+    |
+187 |     let mut f = OpenOptions::new().create_new(true).write(true).mode(0o600).custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC).open(&...
+    |                                                                                                ^^^^^^^^^^ not found in `libc`
+
+error[E0425]: cannot find value `O_CLOEXEC` in crate `libc`
+   --> crates/yrl/src/opaque_auth.rs:187:115
+    |
+187 | ...ode(0o600).custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC).open(&tmp)?;
+    |                                                     ^^^^^^^^^ not found in `libc`
+
+warning: variable does not need to be mutable
+    --> crates/yrl/src/client.rs:1556:17
+     |
+1556 |             let mut payload = zeroize::Zeroizing::new(phrase.to_vec());
+     |                 ----^^^^^^^
+     |                 |
+     |                 help: remove this `mut`
+     |
+     = note: `#[warn(unused_mut)]` (part of `#[warn(unused)]`) on by default
+
+error[E0599]: no method named `nlink` found for struct `Metadata` in the current scope
+   --> crates/yrl/src/opaque_auth.rs:174:32
+    |
+174 |     if !meta.is_file() || meta.nlink() != 1 || meta.mode() & 0o077 != 0 || meta.len() as usize > max { bail!("unsafe OPAQUE state f...
+    |                                ^^^^^ method not found in `Metadata`
+
+error[E0599]: no method named `mode` found for struct `Metadata` in the current scope
+   --> crates/yrl/src/opaque_auth.rs:174:53
+    |
+174 |     if !meta.is_file() || meta.nlink() != 1 || meta.mode() & 0o077 != 0 || meta.len() as usize > max { bail!("unsafe OPAQUE state f...
+    |                                                     ^^^^
+    |
+help: there is a method `modified` with a similar name
+    |
+174 -     if !meta.is_file() || meta.nlink() != 1 || meta.mode() & 0o077 != 0 || meta.len() as usize > max { bail!("unsafe OPAQUE state file") }
+174 +     if !meta.is_file() || meta.nlink() != 1 || meta.modified() & 0o077 != 0 || meta.len() as usize > max { bail!("unsafe OPAQUE state file") }
+    |
+
+error[E0599]: no method named `custom_flags` found for mutable reference `&mut std::fs::OpenOptions` in the current scope
+   --> crates/yrl/src/opaque_auth.rs:175:43
+    |
+175 |     let f = OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC).open(path)?;
+    |                                           ^^^^^^^^^^^^ method not found in `&mut std::fs::OpenOptions`
+    |
+    = help: items from traits can only be used if the trait is in scope
+help: trait `OpenOptionsExt` which provides `custom_flags` is implemented but not in scope; perhaps you want to import it
+    |
+  7 + use std::os::windows::fs::OpenOptionsExt;
+    |
+
+error[E0599]: no method named `mode` found for mutable reference `&mut std::fs::OpenOptions` in the current scope
+   --> crates/yrl/src/opaque_auth.rs:187:65
+    |
+187 |     let mut f = OpenOptions::new().create_new(true).write(true).mode(0o600).custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC).open(&...
+    |                                                                 ^^^^ method not found in `&mut std::fs::OpenOptions`
+
+Some errors have detailed explanations: E0425, E0433, E0599.
+For more information about an error, try `rustc --explain E0425`.
+warning: `yrl` (lib) generated 1 warning
+error: could not compile `yrl` (lib) due to 10 previous errors; 1 warning emitted

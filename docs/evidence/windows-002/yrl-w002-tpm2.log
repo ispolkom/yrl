@@ -1,0 +1,29 @@
+   Compiling num-traits v0.2.19
+   Compiling serde_core v1.0.228
+    Checking hybrid-array v0.4.15
+    Checking der v0.8.3
+   Compiling serde v1.0.228
+   Compiling target-lexicon v0.12.16
+   Compiling serde_derive v1.0.228
+    Checking crypto-common v0.2.2
+    Checking block-buffer v0.12.1
+    Checking crypto-bigint v0.7.11
+    Checking group v0.14.0
+    Checking spki v0.8.1
+    Checking base16ct v1.0.0
+    Checking digest v0.11.3
+    Checking sec1 v0.8.1
+    Checking pkcs8 v0.11.0
+   Compiling tss-esapi-sys v0.6.0
+    Checking memchr v2.8.0
+    Checking hmac v0.13.0
+error: failed to run custom build command for `tss-esapi-sys v0.6.0`
+
+Caused by:
+  process didn't exit successfully: `/tmp/yrl-windows002-target/debug/build/tss-esapi-sys-33e19bef83bdbdef/build-script-build` (exit status: 101)
+  --- stderr
+
+  thread 'main' (1960169) panicked at /home/iam/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/tss-esapi-sys-0.6.0/build.rs:35:17:
+  Compilation target (architecture, OS) tuple (x86_64, windows) is not part of the supported tuples. Please compile with the "generate-bindings" feature or add support for your platform :)
+  note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+warning: build failed, waiting for other jobs to finish...

@@ -1,0 +1,12 @@
+server=legacy client=legacy client_rc=0 server_rc=0
+  client: OK 0x00010001
+  server: OK 0x00010001
+server=legacy client=negotiated client_rc=1 server_rc=1
+  client: Error: early eof
+  server: Error: server rejected handshake
+server=negotiated client=legacy client_rc=1 server_rc=1
+  client: Error: early eof
+  server: Error: server rejected handshake
+server=negotiated client=negotiated client_rc=0 server_rc=0
+  client: OK 0x00010001
+  server: OK 0x00010001

@@ -1,0 +1,66 @@
+    Checking typenum v1.20.0
+   Compiling syn v1.0.109
+    Checking zeroize v1.8.2
+   Compiling getrandom v0.3.4
+    Checking keccak v0.1.6
+   Compiling syn v3.0.6
+    Checking kem v0.3.0-pre.0
+    Checking arrayvec v0.7.6
+    Checking blake3 v1.8.5
+    Checking generic-array v0.14.7
+    Checking hybrid-array v0.2.3
+    Checking crypto-common v0.1.7
+    Checking block-buffer v0.10.4
+    Checking inout v0.1.4
+    Checking digest v0.10.7
+    Checking cipher v0.4.4
+    Checking universal-hash v0.5.1
+    Checking aead v0.5.2
+    Checking poly1305 v0.8.0
+    Checking chacha20 v0.9.1
+    Checking blake2 v0.10.6
+    Checking curve25519-dalek v4.1.3
+    Checking polyval v0.6.2
+    Checking chacha20poly1305 v0.10.1
+    Checking sha3 v0.10.9
+    Checking ghash v0.5.1
+    Checking sha2 v0.10.9
+    Checking ctr v0.9.2
+    Checking aes v0.8.4
+    Checking ml-kem v0.2.3
+    Checking argon2 v0.5.3
+    Checking aes-gcm v0.10.3
+    Checking ed25519-dalek v2.2.0
+    Checking snow v0.9.6
+    Checking x25519-dalek v2.0.1
+   Compiling displaydoc v0.2.7
+   Compiling thiserror-impl-no-std v2.0.2
+    Checking thiserror-no-std v2.0.2
+    Checking clatter v2.3.0
+    Checking yrl v0.0.1 (/mnt/ssd480/projects/yrl/crates/yrl)
+warning: variable does not need to be mutable
+    --> crates/yrl/src/client.rs:1556:17
+     |
+1556 |             let mut payload = zeroize::Zeroizing::new(phrase.to_vec());
+     |                 ----^^^^^^^
+     |                 |
+     |                 help: remove this `mut`
+     |
+     = note: `#[warn(unused_mut)]` (part of `#[warn(unused)]`) on by default
+
+warning: type `Header` is more private than the item `udp::parse`
+  --> crates/yrl/src/udp.rs:97:1
+   |
+97 | pub fn parse(p: &[u8]) -> Option<(u64, Header, &[u8])> {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ function `udp::parse` is reachable at visibility `pub`
+   |
+note: but type `Header` is only usable at visibility `pub(self)`
+  --> crates/yrl/src/udp.rs:76:1
+   |
+76 | struct Header {
+   | ^^^^^^^^^^^^^
+   = note: `#[warn(private_interfaces)]` on by default
+
+warning: `yrl` (lib) generated 2 warnings (run `cargo fix --lib -p yrl` to apply 1 suggestion)
+    Checking yrl_windows v0.0.1 (/mnt/ssd480/projects/yrl/crates/yrl_windows)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 5.90s
