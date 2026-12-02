@@ -20,6 +20,8 @@ A narrow `yrl_windows` C ABI now exposes identity generation, Gatekeeper probe, 
 
 Windows run [46650996526](https://github.com/ispolkom/yrl/actions/runs/46650996526) passed MSVC core/DLL builds, DPAPI profile-store test, WPF build, release DLL build, package publication and a process-level identity smoke test of the packaged `.exe` + DLL. The downloaded package passed all seven `SHA256SUMS` entries. `Yrl.Client.exe` is 151,552 bytes, SHA-256 `77add6e58a188a4d44daa015671cba62864eabfb0a92ec65c3c3788ba7f74923`; `yrl_windows.dll` is 1,714,688 bytes, SHA-256 `c0de1571ccdc1177082eeaf29a7591d4fefaf799f0ecc1238c9e099c3aa4a9fe`. This is an unsigned preview package, **not** an accepted client/server release. The smoke test did not display the window or connect to a server.
 
+The later [WINDOWS-001 acceptance run](WINDOWS_001_ACCEPTANCE.md) exercised the visible Windows 11 GUI and completed SPA, pinned Noise and LOGIN against a separate Debian 12 VM running the exact installed server DEB. It also exposed the missing VC++ runtime prerequisite and a protocol feature mismatch with the older lab server. These findings do not make the preview a stable release.
+
 Targeted Linux checks after extraction: `cargo check -p yrl --lib` and `--bins`; 10 file-operation, 20 visual-directory, 15 operation-journal, 12 enrollment, 16 SPA, 17 step-up and 24 cryptographic-profile tests passed. The arm64 Android `cargo check -p yrl_mobile` passed with the existing NDK toolchain. These tests are scoped regression evidence, not Windows runtime acceptance.
 
 ## Shared design

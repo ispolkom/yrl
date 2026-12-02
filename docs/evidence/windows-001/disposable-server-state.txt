@@ -1,0 +1,14 @@
+yrl-server	0.0.1+git39687a8.bsi2-1
+79478042c52dc6035c9da5716ec928cb628b6845a73f80e5f84eef0b732c1baf  /opt/yrl/current/yrld
+active
+active
+active
+active
+active
+table inet yrl {
+	set allowed4 {
+		type ipv4_addr . inet_service
+		flags timeout
+	}
+}
+the installation matches the table

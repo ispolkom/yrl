@@ -1,6 +1,6 @@
 # YRL Windows client preview
 
-This is an **unsigned, incomplete preview** of the graphical Windows client. It contains `Yrl.Client.exe` and `yrl_windows.dll`; keep them in the same directory. It requires Windows 10/11 x64 with the .NET 8 Desktop Runtime. No Windows server is included.
+This is an **unsigned, incomplete preview** of the graphical Windows client. It contains `Yrl.Client.exe` and `yrl_windows.dll`; keep them in the same directory. It requires Windows 10/11 x64 with the [.NET 8 Desktop Runtime](https://dotnet.microsoft.com/en-us/download/dotnet/8.0) and the [Microsoft Visual C++ v14 Redistributable (x64)](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist?view=msvc-170). The native DLL failed to load on a clean Windows 11 installation without `VCRUNTIME140.dll`; see the [WINDOWS-001 acceptance report](../docs/WINDOWS_001_ACCEPTANCE.md). No Windows server is included.
 
 The current window can create a device identity, check an already configured Gatekeeper using SPA and its pinned key, authenticate with both Gatekeeper and Executor pins, and disconnect. The `Проверить шлюз` button does **not** discover unknown servers or verify Executor. The device must already be enrolled on the server. Terminal rendering, file operations, saved server profiles and server administration are not yet in the GUI. Do not treat this preview as an accepted release.
 
