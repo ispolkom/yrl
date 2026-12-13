@@ -168,7 +168,7 @@ def main():
         report["cells"].append({"id": "wrong_gatekeeper_pin", "client": "legacy", "server": "legacy", "expected": "safe-refusal", "observed": outcome, "result": "PASS" if assess(outcome, False) else "FAIL", "level": "handshake"})
         for case, feature in [("saved_pq_floor_refuses_classical_offer", "pq-hybrid"), ("damaged_profile_floor_refuses_open", "pq-hybrid")]:
             result = command(["cargo", "test", "--locked", "-p", "yrl", "--no-default-features", "--features", feature, "--test", "crypto_profiles", case], env={**os.environ, "CARGO_TARGET_DIR": str(ROOT / "target/build-001-matrix/policy-tests")})
-            report["cells"].append({"id": case, "client": "pq", "server": "classical", "expected": "safe-refusal", "observed": "refusal" if result.returncode == 0 else "test-failure", "result": "PASS" if result.returncode == 0 and "1 passed" in result.stdout else "FAIL", "level": "handshake", "scope": "policy-unit only", "client_error": result.stderr[-300:] if result.returncode else ""})
+            report["cells"].append({"id": case, "client": "pq", "server": "classical", "expected": "safe-refusal", "observed": "refusal" if result.returncode == 0 else "test-failure", "result": "PASS" if result.returncode == 0 and "1 passed" in result.stdout else "FAIL", "level": "pre-handshake policy", "scope": "policy-unit only", "client_error": result.stderr[-300:] if result.returncode else ""})
         for case, suite, feature, cargo_feature in [
             ("wrong_executor_pin", "threats", "build001_wrong_executor_pin_refuses_login", None),
             ("wrong_password", "login", "l2_every_kind_of_wrong_attempt_looks_the_same", None),
@@ -178,7 +178,7 @@ def main():
             if cargo_feature: args += ["--features", cargo_feature]
             args += [feature, "--", "--test-threads=1"]
             result = command(args, env={**os.environ, "CARGO_TARGET_DIR": str(ROOT / "target/build-001-matrix/policy-tests")})
-            report["cells"].append({"id": case, "expected": "safe-refusal", "observed": "refusal" if result.returncode == 0 else "test-failure", "result": "PASS" if result.returncode == 0 and "1 passed" in result.stdout else "FAIL", "level": "handshake" if case == "wrong_executor_pin" else "LOGIN", "scope": "source-integration", "client_error": result.stderr[-300:] if result.returncode else ""})
+            report["cells"].append({"id": case, "expected": "safe-refusal", "observed": "refusal" if result.returncode == 0 else "test-failure", "result": "PASS" if result.returncode == 0 and "1 passed" in result.stdout else "FAIL", "level": "Executor authentication" if case == "wrong_executor_pin" else "LOGIN", "scope": "source-integration", "client_error": result.stderr[-300:] if result.returncode else ""})
         for case, level, reason in [
             ("new_artifact_spa_admission", "SPA", "new distributed artifacts were not run in a protected guest"),
             ("fido_required_authentication", "LOGIN", "no fresh FIDO-required account mismatch run"),

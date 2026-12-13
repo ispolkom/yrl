@@ -52,6 +52,12 @@ jobs:
           if ($smoke.ExitCode -ne 0) { throw "Windows identity smoke test failed: $($smoke.ExitCode)" }
           python tools/build_manifest.py create --artifact (Join-Path $packageDir 'yrl_windows.dll') --probe (Join-Path $packageDir 'Yrl.Client.exe') --role windows-client --expected-features '' --output (Join-Path $packageDir 'build-capabilities.json')
           python tools/build_manifest.py verify --artifact (Join-Path $packageDir 'yrl_windows.dll') --probe (Join-Path $packageDir 'Yrl.Client.exe') --expected-features '' --manifest (Join-Path $packageDir 'build-capabilities.json')
+          $otherDir = Join-Path $PWD 'dist/windows-substituted-probe'
+          New-Item -ItemType Directory -Path $otherDir | Out-Null
+          Copy-Item (Join-Path $packageDir 'Yrl.Client.exe') $otherDir
+          python tools/build_manifest.py verify --artifact (Join-Path $packageDir 'yrl_windows.dll') --probe (Join-Path $otherDir 'Yrl.Client.exe') --expected-features '' --manifest (Join-Path $packageDir 'build-capabilities.json')
+          if ($LASTEXITCODE -eq 0) { throw 'Substituted Windows probe was accepted' }
+          $global:LASTEXITCODE = 0
           Get-ChildItem $packageDir -File | Sort-Object Name | ForEach-Object { $sum = (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant(); "$sum  $($_.Name)" } | Set-Content -Encoding ascii (Join-Path $packageDir 'SHA256SUMS')
       - name: Upload unsigned preview package
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
