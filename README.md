@@ -19,6 +19,8 @@ Structured commands, real terminals, resumable file transfers, restricted tunnel
 
 ---
 
+BUILD-001-R1 preview build and compatibility evidence: [acceptance report](docs/BUILD001_R1_ACCEPTANCE.md). Installed new-build cross-platform acceptance remains open; REV-009 remains FAIL.
+
 > [!WARNING]
 > **YRL is a working research prototype, not an independently audited security product.** Its security properties are extensively tested, but it should not yet protect systems where a failure could endanger people or irreplaceable data.
 
@@ -83,6 +85,8 @@ The session layer sits above TCP, UDP, or relay transport. The client selects co
 ## Quick start
 
 Requires Linux and a stable Rust toolchain.
+
+BUILD-001 preview builds can report their linked Rust capabilities with `yrl build-capabilities` or `yrld build-capabilities`. The explicit Linux build profiles and per-binary SHA-256 manifests are described in [BUILD-001 architecture](docs/BUILD_001_ARCHITECTURE.md) and [acceptance](docs/BUILD_001_ACCEPTANCE.md). These local manifests do not replace signed releases or installed policy checks.
 
 ```bash
 # build all binaries

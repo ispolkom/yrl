@@ -1,0 +1,245 @@
+{
+  "uri": "qemu:///session",
+  "network": "yrlbr0 192.168.77.0/24",
+  "vms": [
+    {
+      "name": "yrl-relay-01",
+      "state": "shut off",
+      "memory_kib": 2097152,
+      "vcpu": 1,
+      "interfaces": [
+        {
+          "type": "user",
+          "mac": "52:54:00:5e:85:09",
+          "source": null
+        },
+        {
+          "type": "bridge",
+          "mac": "52:54:00:77:00:13",
+          "source": "yrlbr0"
+        }
+      ],
+      "snapshots": [
+        ""
+      ],
+      "disks": [
+        "/mnt/ssd480/virtual-machines/images/yrl-relay-01.qcow2"
+      ],
+      "firmware": {
+        "secure_loader": null,
+        "tpm_model": null
+      },
+      "previous_test_ip": "192.168.77.13",
+      "current_guest_ip_verified": false
+    },
+    {
+      "name": "yrl-test-01",
+      "state": "shut off",
+      "memory_kib": 8388608,
+      "vcpu": 4,
+      "interfaces": [
+        {
+          "type": "user",
+          "mac": "52:54:00:5e:85:09",
+          "source": null
+        },
+        {
+          "type": "bridge",
+          "mac": "52:54:00:77:00:11",
+          "source": "yrlbr0"
+        }
+      ],
+      "snapshots": [
+        ""
+      ],
+      "disks": [
+        "/mnt/ssd480/virtual-machines/images/yrl-test-01.qcow2"
+      ],
+      "firmware": {
+        "secure_loader": null,
+        "tpm_model": "tpm-crb"
+      },
+      "previous_test_ip": "192.168.77.11",
+      "current_guest_ip_verified": true
+    },
+    {
+      "name": "yrl-test-02",
+      "state": "shut off",
+      "memory_kib": 4194304,
+      "vcpu": 2,
+      "interfaces": [
+        {
+          "type": "user",
+          "mac": "52:54:00:5e:85:09",
+          "source": null
+        },
+        {
+          "type": "bridge",
+          "mac": "52:54:00:77:00:12",
+          "source": "yrlbr0"
+        }
+      ],
+      "snapshots": [
+        ""
+      ],
+      "disks": [
+        "/mnt/ssd480/virtual-machines/images/yrl-test-02.qcow2"
+      ],
+      "firmware": {
+        "secure_loader": null,
+        "tpm_model": null
+      },
+      "previous_test_ip": "192.168.77.12",
+      "current_guest_ip_verified": true
+    },
+    {
+      "name": "yrl-win001-server-01",
+      "state": "shut off",
+      "memory_kib": 4194304,
+      "vcpu": 2,
+      "interfaces": [
+        {
+          "type": "user",
+          "mac": "52:54:00:57:10:01",
+          "source": null
+        },
+        {
+          "type": "bridge",
+          "mac": "52:54:00:57:77:15",
+          "source": "yrlbr0"
+        }
+      ],
+      "snapshots": [
+        ""
+      ],
+      "disks": [
+        "/mnt/ssd480/virtual-machines/images/yrl-win001-server-01.qcow2",
+        "/mnt/ssd480/virtual-machines/windows001-server/seed.iso"
+      ],
+      "firmware": {
+        "secure_loader": null,
+        "tpm_model": null
+      },
+      "previous_test_ip": "192.168.77.15",
+      "current_guest_ip_verified": false
+    },
+    {
+      "name": "yrl-win11-client-01",
+      "state": "shut off",
+      "memory_kib": 8388608,
+      "vcpu": 4,
+      "interfaces": [
+        {
+          "type": "user",
+          "mac": "52:54:00:58:12:1b",
+          "source": null
+        },
+        {
+          "type": "bridge",
+          "mac": "52:54:00:57:6b:9f",
+          "source": "yrlbr0"
+        }
+      ],
+      "snapshots": [
+        ""
+      ],
+      "disks": [
+        "/mnt/ssd480/virtual-machines/images/yrl-win11-client-01.qcow2",
+        "/mnt/ssd480/virtual-machines/windows11-client-setup/client-transfer.iso",
+        "/mnt/ssd480/virtual-machines/windows11-client-setup/diagnostic17.iso"
+      ],
+      "firmware": {
+        "secure_loader": "yes",
+        "tpm_model": "tpm-crb"
+      },
+      "previous_test_ip": "192.168.77.14",
+      "current_guest_ip_verified": false
+    },
+    {
+      "name": "yrl-win11-client-02",
+      "state": "shut off",
+      "memory_kib": 4194304,
+      "vcpu": 2,
+      "interfaces": [
+        {
+          "type": "user",
+          "mac": "52:54:00:57:e3:08",
+          "source": null
+        },
+        {
+          "type": "bridge",
+          "mac": "52:54:00:9d:1c:54",
+          "source": "yrlbr0"
+        }
+      ],
+      "snapshots": [
+        ""
+      ],
+      "disks": [
+        "/mnt/ssd480/virtual-machines/images/yrl-win11-client-02.qcow2"
+      ],
+      "firmware": {
+        "secure_loader": "yes",
+        "tpm_model": "tpm-crb"
+      },
+      "previous_test_ip": null,
+      "current_guest_ip_verified": false
+    },
+    {
+      "name": "yrl-win-server-01",
+      "state": "shut off",
+      "memory_kib": 4194304,
+      "vcpu": 2,
+      "interfaces": [
+        {
+          "type": "user",
+          "mac": "52:54:00:cb:5a:c4",
+          "source": null
+        },
+        {
+          "type": "bridge",
+          "mac": "52:54:00:c8:8a:e1",
+          "source": "yrlbr0"
+        }
+      ],
+      "snapshots": [
+        ""
+      ],
+      "disks": [
+        "/mnt/ssd480/virtual-machines/images/yrl-win-server-01.qcow2"
+      ],
+      "firmware": {
+        "secure_loader": "yes",
+        "tpm_model": "tpm-crb"
+      },
+      "previous_test_ip": null,
+      "current_guest_ip_verified": false
+    },
+    {
+      "name": "yrl-rev009-r2-repro",
+      "state": "shut off",
+      "memory_kib": 4194304,
+      "vcpu": 2,
+      "interfaces": [
+        {
+          "type": "user",
+          "mac": "52:54:00:5e:85:09",
+          "source": null
+        }
+      ],
+      "snapshots": [
+        ""
+      ],
+      "disks": [
+        "/mnt/ssd480/virtual-machines/rev009-r2-repro/disk.qcow2"
+      ],
+      "firmware": {
+        "secure_loader": null,
+        "tpm_model": null
+      },
+      "previous_test_ip": null,
+      "current_guest_ip_verified": false
+    }
+  ],
+  "address_note": "Previous test addresses .11-.15 documented; new Windows addresses and free candidates .16/.17 not verified or assigned."
+}

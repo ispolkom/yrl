@@ -1,0 +1,61 @@
+{
+  "schema_version": 1,
+  "cells": [
+    {
+      "id": "legacy_to_legacy",
+      "client": "legacy",
+      "server": "legacy",
+      "level": "handshake",
+      "scope": "existing Debian server/client VMs; no SPA or installed services",
+      "expected": "success",
+      "observed": {
+        "client_rc": 0,
+        "server_rc": 0,
+        "client_out": "OK 0x00010001",
+        "server_out": "OK 0x00010001",
+        "client_err": "",
+        "server_err": ""
+      },
+      "result": "PASS"
+    },
+    {
+      "id": "legacy_to_negotiated",
+      "client": "legacy",
+      "server": "negotiated",
+      "level": "handshake",
+      "scope": "existing Debian server/client VMs; no SPA or installed services",
+      "expected": "safe-refusal",
+      "observed": {
+        "client_rc": 1,
+        "server_rc": 1,
+        "client_out": "",
+        "server_out": "",
+        "client_err": "Error: early eof",
+        "server_err": "Error: server rejected handshake"
+      },
+      "result": "PASS"
+    },
+    {
+      "id": "negotiated_to_legacy",
+      "client": "negotiated",
+      "server": "legacy",
+      "level": "handshake",
+      "scope": "existing Debian server/client VMs; no SPA or installed services",
+      "expected": "safe-refusal",
+      "observed": {
+        "client_rc": 1,
+        "server_rc": 1,
+        "client_out": "",
+        "server_out": "",
+        "client_err": "Error: early eof",
+        "server_err": "Error: server rejected handshake"
+      },
+      "result": "PASS"
+    }
+  ],
+  "probe_sha256": {
+    "legacy": "8fe085de2b22a829fa211ac3058244a039e921212d02010e6d61cbd387a53bf1",
+    "negotiated": "1497a1a40936d183ee41dfcfe6025df8ea86160ee2adfff535973e68b2ab0cf5"
+  },
+  "source": "existing BSI Debian VMs"
+}

@@ -1,0 +1,14 @@
+{
+  "uri": "qemu:///session",
+  "vms": {
+    "yrl-relay-01": "shut off",
+    "yrl-test-01": "shut off",
+    "yrl-test-02": "shut off",
+    "yrl-win001-server-01": "shut off",
+    "yrl-win11-client-01": "shut off",
+    "yrl-win11-client-02": "shut off",
+    "yrl-win-server-01": "shut off",
+    "yrl-rev009-r2-repro": "shut off"
+  },
+  "android_emulator": "stopped after runtime probe"
+}

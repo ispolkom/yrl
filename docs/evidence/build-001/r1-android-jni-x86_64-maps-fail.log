@@ -1,0 +1,2 @@
+INSTRUMENTATION_RESULT: error=java.lang.IllegalArgumentException: JNI library not mapped from installed APK
+INSTRUMENTATION_CODE: 0

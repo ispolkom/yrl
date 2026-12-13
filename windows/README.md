@@ -11,9 +11,9 @@ The private device key is wrapped by user-scoped Windows DPAPI in `%LOCALAPPDATA
 On Windows x64 with Rust 1.96.0, Visual Studio C++ Build Tools, and .NET 8 SDK with WPF support:
 
 ```powershell
-cargo +1.96.0 build -p yrl_windows --release --locked
+cargo +1.96.0 build -p yrl_windows --release --locked --no-default-features --target x86_64-pc-windows-msvc
 dotnet publish windows/Yrl.Client/Yrl.Client.csproj -c Release -r win-x64 --self-contained false -o dist/windows-client-preview
-Copy-Item target/release/yrl_windows.dll dist/windows-client-preview/
+Copy-Item target/x86_64-pc-windows-msvc/release/yrl_windows.dll dist/windows-client-preview/
 ```
 
-The GitHub Actions `Windows Rust core` workflow produces a short-lived unsigned artifact with the executable, DLL and `SHA256SUMS`. Verify the checksums before running. Start `Yrl.Client.exe`, copy its device public key to the server administrator for enrollment, and enter the server address, TCP/SPA ports, Gatekeeper and Executor public keys, account and password. The preview has no installer or automatic server enrollment.
+The GitHub Actions `Windows Rust core` workflow produces a short-lived unsigned artifact with the executable, DLL, a core-derived `build-capabilities.json` and `SHA256SUMS`. Verify the checksums before running. `Yrl.Client.exe build-capabilities` reports the linked Rust core plus `loaded_artifact_sha256` for the DLL loaded from its own directory; compare this hash to the DLL and manifest. It does not report installed server policy. Start `Yrl.Client.exe`, copy its device public key to the server administrator for enrollment, and enter the server address, TCP/SPA ports, Gatekeeper and Executor public keys, account and password. The preview has no installer or automatic server enrollment.

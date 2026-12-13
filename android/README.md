@@ -9,11 +9,12 @@ Install JDK 17, Android SDK platform 35/build-tools 35, Android NDK 27.2.1247901
 ```sh
 export ANDROID_HOME=/path/to/android-sdk
 export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.2.12479018"
-android/build-native.sh
-ANDROID_HOME="$ANDROID_HOME" android/gradlew -p android assembleDebug
+android/build-preview.sh /path/to/new-preview-directory legacy
 ```
 
-Output: `android/app/build/outputs/apk/debug/app-debug.apk`. Native `.so` files and ordinary build APKs are generated locally and ignored by Git. The separate ANDROID-002 debug delivery is in `dist/android-002/`. The Gradle wrapper pins 8.9. The build resolves the Termux terminal-emulator and terminal-view 0.118.0 AARs from JitPack. No signing secret or release keystore is in the repository.
+Output: the requested directory contains `yrl-preview-debug.apk`, `SHA256SUMS` and per-ABI `NATIVE-SHA256SUMS`. The script requires Rust 1.96.0 and NDK 27.2.12479018, uses Cargo.lock and checks each library packaged in the APK. Choose `legacy`, `negotiated` or `pq` explicitly; a matching runtime capability check on Android is still required before acceptance. Native `.so` files and ordinary build APKs are generated locally and ignored by Git. The separate ANDROID-002 debug delivery is in `dist/android-002/`. The Gradle wrapper pins 8.9. The build resolves the Termux terminal-emulator and terminal-view 0.118.0 AARs from JitPack. No signing secret or release keystore is in the repository.
+
+For a local runtime check, build `:app:assembleDebugAndroidTest`, install both exact APKs, then run `adb shell am instrument -w org.yrl.android.test/org.yrl.android.CapabilitiesInstrumentation`. The result includes the runtime ABI, JNI core JSON and SHA-256 of that ABI's library entry in the installed APK. Repeat on each supported ABI; packaging alone does not prove execution.
 
 ## Install
 

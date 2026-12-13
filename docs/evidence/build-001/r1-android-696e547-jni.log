@@ -1,0 +1,5 @@
+INSTRUMENTATION_RESULT: capabilities={"cargo_lock_sha256":"a4c00ee48fbac9cba47a2f3ce92333365c99e299495a36cd9f7a359184eac21c","compiled":{"authentication":["device-key","password-argon2id"],"cargo_features":[],"crypto_profiles":["0x00010001"],"key_storage":["application-managed-exportable-x25519"],"profile_floor_storage":"file-profile-store","wire_format":"legacy-v1"},"component_role":"android-client","defaults":{"enabled_crypto_profiles":["0x00010001"],"minimum_crypto_profile":"0x00010001"},"effective_policy":null,"git_commit":"696e5475501e7116b71ec9d0a25075a2c87ef3cc","rustc":"rustc 1.96.0 (ac68faa20 2026-05-25)","schema_version":1,"source_tree_clean":false,"target":"x86_64-linux-android","target_arch":"x86_64","target_os":"android","yrl_version":"0.0.1"}
+INSTRUMENTATION_RESULT: library_sha256=f488ee9aafb6b248c235770a7b2db08b7120e398851d4a3cb5b76dcb5e945cd0
+INSTRUMENTATION_RESULT: mapped_library=753e94480000-753e9451b000 r--p 00804000 00:16 10829                      /data/app/org.yrl.android-KBKCyGHB6V0aYAKy_vZNQg==/base.apk
+INSTRUMENTATION_RESULT: runtime_abi=x86_64
+INSTRUMENTATION_CODE: -1

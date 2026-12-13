@@ -1,6 +1,14 @@
 # YRL roadmap
 
-## Current development line (2026-11-30)
+## BUILD-001-R1 (2026-12-13)
+
+The [R1 evidence review](docs/BUILD001_R1_ACCEPTANCE.md) tightened exact probe/DLL binding and safe-refusal evaluation, ran the excluded keylife test in the existing Debian VM for six feature configurations, and repeated cross-VM handshakes. A new APK contains three checked ABI libraries; x86_64 JNI runtime evidence is tracked separately. Installed new-build DEB, Windows GUI and Android interoperability remains an acceptance gate. REV-009 is **FAIL** and R2 remains uncorrected.
+
+## BUILD-001 — controlled build identity (2026-12-13)
+
+Development on `build-001/capabilities-matrix` adds one Rust-core capabilities interface for Linux CLI, Windows bridge and Android JNI; isolated feature-profile builds; exact artifact SHA-256 manifests; and an automated cross-build handshake matrix with false-manifest checks. See [architecture](docs/BUILD_001_ARCHITECTURE.md) and [acceptance](docs/BUILD_001_ACCEPTANCE.md). Installed new-build DEB/APK/Windows interoperability, hardware-backed storage and rolling migration remain open. No feature default or wire format changed. Full REV-009 remains **FAIL**; R2 remains uncorrected. Do not merge this branch to `main` before owner review.
+
+## Previous development line (2026-11-30)
 
 `main` now includes the full history of `bsi/security-review`, including the
 addressed physical Firewall integration. The review branch is retained as a

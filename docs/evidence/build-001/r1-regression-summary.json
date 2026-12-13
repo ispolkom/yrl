@@ -1,0 +1,137 @@
+{
+  "schema_version": 1,
+  "baseline_commit": "6765a6ccd7b9c3742e6432e5e7ee70191f97265e",
+  "provenance": "logs contain no captured source SHA or full command; timestamps span four BUILD-001 commits",
+  "runs": [
+    {
+      "file": "workspace-crypto-profiles.log",
+      "sha256": "9f4af417bcd38089758182e5b500e1cf73b71e9dc0cbf5b9f1b4f260314e7a60",
+      "passed": 590,
+      "failed": 0,
+      "ignored": 9,
+      "filtered": 1,
+      "result_lines": 61,
+      "ignored_names": [
+        "keydir::rev006_process_tests::process_worker",
+        "transaction::process_tests::setup_worker",
+        "stepup::rev005_crash_tests::crash_worker",
+        "stepup::rev005_process_tests::process_worker",
+        "update::tests::rev009_rollback_child",
+        "disk_crash_child",
+        "n1_inner",
+        "k1_inner",
+        "journal_crash_child"
+      ]
+    },
+    {
+      "file": "workspace-default.log",
+      "sha256": "24fabfb03317020dab8377b87635b610ce671326b426acb8b2ff31dd20a63700",
+      "passed": 589,
+      "failed": 0,
+      "ignored": 9,
+      "filtered": 1,
+      "result_lines": 61,
+      "ignored_names": [
+        "keydir::rev006_process_tests::process_worker",
+        "transaction::process_tests::setup_worker",
+        "stepup::rev005_crash_tests::crash_worker",
+        "stepup::rev005_process_tests::process_worker",
+        "update::tests::rev009_rollback_child",
+        "disk_crash_child",
+        "n1_inner",
+        "k1_inner",
+        "journal_crash_child"
+      ]
+    },
+    {
+      "file": "workspace-hybrid-signatures-fido2.log",
+      "sha256": "611de5615d6efbf15419a257495674f93dc2873cc0efd3fea83bd296c558f493",
+      "passed": 600,
+      "failed": 0,
+      "ignored": 9,
+      "filtered": 1,
+      "result_lines": 61,
+      "ignored_names": [
+        "keydir::rev006_process_tests::process_worker",
+        "transaction::process_tests::setup_worker",
+        "stepup::rev005_crash_tests::crash_worker",
+        "stepup::rev005_process_tests::process_worker",
+        "update::tests::rev009_rollback_child",
+        "disk_crash_child",
+        "n1_inner",
+        "k1_inner",
+        "journal_crash_child"
+      ]
+    },
+    {
+      "file": "workspace-hybrid-signatures.log",
+      "sha256": "6c720435ef575059728b88ceb28448becdf3a873fe0e7b672a5b88894207c6e6",
+      "passed": 598,
+      "failed": 0,
+      "ignored": 9,
+      "filtered": 1,
+      "result_lines": 61,
+      "ignored_names": [
+        "keydir::rev006_process_tests::process_worker",
+        "transaction::process_tests::setup_worker",
+        "stepup::rev005_crash_tests::crash_worker",
+        "stepup::rev005_process_tests::process_worker",
+        "update::tests::rev009_rollback_child",
+        "disk_crash_child",
+        "n1_inner",
+        "k1_inner",
+        "journal_crash_child"
+      ]
+    },
+    {
+      "file": "workspace-opaque-rfc9807.log",
+      "sha256": "23c6a84e04ca1242de339024c79013292a32a5cfa77e722393c12b204df3d110",
+      "passed": 591,
+      "failed": 0,
+      "ignored": 9,
+      "filtered": 1,
+      "result_lines": 61,
+      "ignored_names": [
+        "keydir::rev006_process_tests::process_worker",
+        "transaction::process_tests::setup_worker",
+        "stepup::rev005_crash_tests::crash_worker",
+        "stepup::rev005_process_tests::process_worker",
+        "update::tests::rev009_rollback_child",
+        "disk_crash_child",
+        "n1_inner",
+        "k1_inner",
+        "journal_crash_child"
+      ]
+    },
+    {
+      "file": "workspace-pq-hybrid.log",
+      "sha256": "df4e034a9d93c16f55417be69d36a970001771b32f8fab56013b62d9b1b7c72e",
+      "passed": 592,
+      "failed": 0,
+      "ignored": 9,
+      "filtered": 1,
+      "result_lines": 61,
+      "ignored_names": [
+        "keydir::rev006_process_tests::process_worker",
+        "transaction::process_tests::setup_worker",
+        "stepup::rev005_crash_tests::crash_worker",
+        "stepup::rev005_process_tests::process_worker",
+        "update::tests::rev009_rollback_child",
+        "disk_crash_child",
+        "n1_inner",
+        "k1_inner",
+        "journal_crash_child"
+      ]
+    },
+    {
+      "file": "wrong-executor-pin.log",
+      "sha256": "b5d24726cf182848403d6702a398caebb59e00ce2e9f05daa4245af7637964ab",
+      "passed": 1,
+      "failed": 0,
+      "ignored": 0,
+      "filtered": 14,
+      "result_lines": 1,
+      "ignored_names": []
+    }
+  ]
+}

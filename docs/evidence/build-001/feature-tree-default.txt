@@ -1,0 +1,5 @@
+yrl v0.0.1 (/mnt/ssd480/projects/yrl/crates/yrl)
+├── yrl_mobile v0.0.1 (/mnt/ssd480/projects/yrl/crates/yrl_mobile)
+│   └── yrl_mobile feature "default" (command-line)
+└── yrl_windows v0.0.1 (/mnt/ssd480/projects/yrl/crates/yrl_windows)
+    └── yrl_windows feature "default" (command-line)

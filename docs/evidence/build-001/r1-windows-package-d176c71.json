@@ -1,0 +1,77 @@
+{
+  "artifact_sha256": "d5601128eeaef63b0f119fe6db9ca34f64f1580def3833a32f0c6532409deec4",
+  "gui_exe_sha256": "c76d62166bc4295433cc7903cf7567ea5b8b8ffeb755aba9fe3f71cdced74105",
+  "level": "Windows CI runner package verification",
+  "limits": "Windows runner only; guest dependencies and DEB interaction not tested",
+  "manifest": {
+    "artifact": {
+      "name": "yrl_windows.dll",
+      "sha256": "d5601128eeaef63b0f119fe6db9ca34f64f1580def3833a32f0c6532409deec4"
+    },
+    "build_class": "preview",
+    "cargo_lock_sha256": "a6e363e7eb2b7223bfc8fbb8e9b7c938cdf80a4414216ad300a2087ec257e9f4",
+    "compiled": {
+      "authentication": [
+        "device-key",
+        "password-argon2id"
+      ],
+      "cargo_features": [],
+      "crypto_profiles": [
+        "0x00010001"
+      ],
+      "key_storage": [
+        "application-managed-exportable-x25519"
+      ],
+      "profile_floor_storage": "dpapi-user-profile-store",
+      "wire_format": "legacy-v1"
+    },
+    "component_role": "windows-client",
+    "defaults": {
+      "enabled_crypto_profiles": [
+        "0x00010001"
+      ],
+      "minimum_crypto_profile": "0x00010001"
+    },
+    "effective_policy": null,
+    "git_commit": "d176c71afdc4362302c13370988203096fb51d5e",
+    "rustc": "rustc 1.96.0 (ac68faa20 2026-05-25)",
+    "schema_version": 1,
+    "source_tree_clean": true,
+    "target": "x86_64-pc-windows-msvc",
+    "target_arch": "x86_64",
+    "target_os": "windows",
+    "yrl_version": "0.0.1"
+  },
+  "pe_imports": [
+    "ADVAPI32.dll",
+    "KERNEL32.dll",
+    "VCRUNTIME140.dll",
+    "WS2_32.dll",
+    "api-ms-win-core-synch-l1-2-0.dll",
+    "api-ms-win-crt-heap-l1-1-0.dll",
+    "api-ms-win-crt-math-l1-1-0.dll",
+    "api-ms-win-crt-runtime-l1-1-0.dll",
+    "api-ms-win-crt-string-l1-1-0.dll",
+    "bcrypt.dll",
+    "bcryptprimitives.dll",
+    "crypt32.dll",
+    "kernel32.dll",
+    "ntdll.dll",
+    "ws2_32.dll"
+  ],
+  "result": "PASS",
+  "run_url": "https://github.com/ispolkom/yrl/actions/runs/49097758640",
+  "runtime_frameworks": [
+    {
+      "name": "Microsoft.NETCore.App",
+      "version": "8.0.0"
+    },
+    {
+      "name": "Microsoft.WindowsDesktop.App",
+      "version": "8.0.0"
+    }
+  ],
+  "schema_version": 1,
+  "source_commit": "d176c71afdc4362302c13370988203096fb51d5e",
+  "source_tree_clean": true
+}

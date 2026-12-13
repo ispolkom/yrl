@@ -1,0 +1,3 @@
+yrl v0.0.1 (/mnt/ssd480/projects/yrl/crates/yrl)
+└── yrl_mobile v0.0.1 (/mnt/ssd480/projects/yrl/crates/yrl_mobile)
+└── yrl feature "crypto-profiles" (command-line)

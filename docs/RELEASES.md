@@ -18,7 +18,7 @@ yrl-release keygen delegated.key delegated.pub
 yrl-release delegate release-trust root.key delegated.pub 1 VALID_FROM VALID_UNTIL MIN_RELEASE MAX_RELEASE delegation.txt
 ```
 
-`deploy/build-release.sh NEW-DIR` builds all YRL binaries with `--release --locked` and adds source/toolchain provenance. This documents inputs; it does not claim reproducibility. Reproducibility may be claimed only after independent builders compare every artifact hash under a pinned compiler, target, dependencies and build environment.
+`deploy/build-release.sh NEW-DIR legacy|negotiated|pq` builds all Linux binaries with Rust 1.96.0, an explicit target/profile and `--release --locked --no-default-features`. It places binaries in `NEW-DIR/artifacts/`, verifies a Rust-derived capability manifest for each in `NEW-DIR/capabilities/`, and writes `NEW-DIR/SHA256SUMS`. The output is a preview input to the offline signing process below; the capability manifest is not a signature or installed policy. The script documents inputs but does not claim byte-for-byte reproducibility. Such a claim requires independent builders to compare exact hashes under controlled environments.
 
 Create one manifest for the entire directory and sign it with the delegated key:
 

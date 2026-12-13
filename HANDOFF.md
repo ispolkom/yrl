@@ -1,6 +1,14 @@
 # YRL development handoff
 
-## Current entry point: ANDROID-002 mobile debug client (2026-12-01)
+## BUILD-001-R1 review (2026-12-13)
+
+Read [R1 acceptance](docs/BUILD001_R1_ACCEPTANCE.md) and its evidence first. The exact-probe and strict two-sided refusal changes are on `build-001/capabilities-matrix`; the prior seven regression logs have verified counts but no captured source SHA, and the keylife test passed separately in the existing Debian VM for all six configurations. The BSI VMs are shut off after use. Windows guest checks and installed new-build DEB interoperability remain open. The Android SDK is available under `/tmp/yrl-android-sdk` for this session; the x86_64 AVD runtime check is recorded in R1 evidence. REV-009 remains **FAIL**.
+
+## Current entry point: BUILD-001 build identity (2026-12-13)
+
+Baseline `main` is `9723c9530fbcbebe2031f1f4c5d53fe31430195a`. Work is on `build-001/capabilities-matrix`, with no merge into `main`. The Rust core now exposes compile-time capabilities to the Linux CLI, Windows native bridge and Android JNI. Explicit isolated feature builds and an external SHA-256 manifest verifier detect mislabeling; `tools/build_001_matrix.py` tests the cross-build handshake and false declarations. Read [architecture](docs/BUILD_001_ARCHITECTURE.md), [acceptance and test journal](docs/BUILD_001_ACCEPTANCE.md), and machine results under `docs/evidence/build-001/` before making an acceptance claim. This stage leaves wire and feature defaults unchanged; installed new-build DEB/APK/Windows interoperability and rolling migration remain open. Full REV-009 is **FAIL**; REV-009-R2 remains uncorrected. The BSI lab, physical server, and prior artifacts were preserved.
+
+## Previous entry point: ANDROID-002 mobile debug client (2026-12-01)
 
 ANDROID-002 continues the existing Kotlin/JNI/Rust app on `main`. The file
 browser now uses existing FS protocol operations, byte-safe JNI paths and an

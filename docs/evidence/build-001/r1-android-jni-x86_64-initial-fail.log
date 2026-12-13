@@ -1,0 +1,2 @@
+INSTRUMENTATION_RESULT: error=java.io.FileNotFoundException: /data/app/org.yrl.android-j-WsH3DfAfugvNER3M824g==/lib/x86_64/libyrl_mobile.so (No such file or directory)
+INSTRUMENTATION_CODE: 0

@@ -1,0 +1,11 @@
+android.util.AndroidException: INSTRUMENTATION_FAILED: org.yrl.android.test/org.yrl.android.CapabilitiesInstrumentation
+	at com.android.commands.am.Instrument.run(Instrument.java:421)
+	at com.android.commands.am.Am.runInstrument(Am.java:187)
+	at com.android.commands.am.Am.onRun(Am.java:80)
+	at com.android.internal.os.BaseCommand.run(BaseCommand.java:54)
+	at com.android.commands.am.Am.main(Am.java:50)
+	at com.android.internal.os.RuntimeInit.nativeFinishInit(Native Method)
+	at com.android.internal.os.RuntimeInit.main(RuntimeInit.java:285)
+INSTRUMENTATION_STATUS: Error=Unable to find instrumentation info for: ComponentInfo{org.yrl.android.test/org.yrl.android.CapabilitiesInstrumentation}
+INSTRUMENTATION_STATUS: id=ActivityManagerService
+INSTRUMENTATION_STATUS_CODE: -1

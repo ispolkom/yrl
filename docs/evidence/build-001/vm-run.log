@@ -1,0 +1,32 @@
+[
+  {
+    "id": "legacy_to_legacy",
+    "client": "legacy",
+    "server": "legacy",
+    "level": "handshake",
+    "scope": "existing Debian server/client VMs; no SPA or installed services",
+    "expected": "success",
+    "observed": "success",
+    "result": "PASS"
+  },
+  {
+    "id": "legacy_to_negotiated",
+    "client": "legacy",
+    "server": "negotiated",
+    "level": "handshake",
+    "scope": "existing Debian server/client VMs; no SPA or installed services",
+    "expected": "safe-refusal",
+    "observed": "refusal",
+    "result": "PASS"
+  },
+  {
+    "id": "negotiated_to_legacy",
+    "client": "negotiated",
+    "server": "legacy",
+    "level": "handshake",
+    "scope": "existing Debian server/client VMs; no SPA or installed services",
+    "expected": "safe-refusal",
+    "observed": "refusal",
+    "result": "PASS"
+  }
+]

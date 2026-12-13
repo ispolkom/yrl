@@ -1,4 +1,5 @@
 target/
+tools/__pycache__/
 windows/**/bin/
 windows/**/obj/
 /dist/windows-client-preview/

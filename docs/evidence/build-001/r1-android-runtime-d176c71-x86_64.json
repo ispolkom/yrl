@@ -1,0 +1,50 @@
+{
+  "abi": "x86_64",
+  "artifact": {
+    "name": "yrl-preview-debug.apk",
+    "sha256": "c9941b4063ce6a482c47005202579221f415abe343748726bd003a821dc3d7cf"
+  },
+  "core_capabilities": {
+    "cargo_lock_sha256": "a4c00ee48fbac9cba47a2f3ce92333365c99e299495a36cd9f7a359184eac21c",
+    "compiled": {
+      "authentication": [
+        "device-key",
+        "password-argon2id"
+      ],
+      "cargo_features": [],
+      "crypto_profiles": [
+        "0x00010001"
+      ],
+      "key_storage": [
+        "application-managed-exportable-x25519"
+      ],
+      "profile_floor_storage": "file-profile-store",
+      "wire_format": "legacy-v1"
+    },
+    "component_role": "android-client",
+    "defaults": {
+      "enabled_crypto_profiles": [
+        "0x00010001"
+      ],
+      "minimum_crypto_profile": "0x00010001"
+    },
+    "effective_policy": null,
+    "git_commit": "d176c71afdc4362302c13370988203096fb51d5e",
+    "rustc": "rustc 1.96.0 (ac68faa20 2026-05-25)",
+    "schema_version": 1,
+    "source_tree_clean": false,
+    "target": "x86_64-linux-android",
+    "target_arch": "x86_64",
+    "target_os": "android",
+    "yrl_version": "0.0.1"
+  },
+  "level": "Android JNI runtime",
+  "limits": "Only x86_64 executed; APK and native entry checks are not a signature or installed-server policy",
+  "mapped_library": "72f8d3445000-72f8d34e0000 r--p 00804000 00:16 15716                      /data/app/org.yrl.android-k3qE3snqnhsdJ4cJtmREwQ==/base.apk",
+  "native_sha256": "a11c5a8787465a28d3b5de56d56c741f575a884bb9e2a4651b3cccad7c7947b1",
+  "result": "PASS",
+  "runtime": "API 27 x86_64 emulator",
+  "schema_version": 1,
+  "source_commit": "d176c71afdc4362302c13370988203096fb51d5e",
+  "source_tree_clean": false
+}

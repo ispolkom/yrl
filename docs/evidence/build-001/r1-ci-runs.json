@@ -1,0 +1,8 @@
+{
+  "schema_version": 1,
+  "source_commit": "696e5475501e7116b71ec9d0a25075a2c87ef3cc",
+  "runs": [
+    {"id": 49098131983, "workflow": "BUILD-001 compatibility preview", "result": "success", "url": "https://github.com/ispolkom/yrl/actions/runs/49098131983", "scope": "handshake/manifest preview, no installed system"},
+    {"id": 49098132011, "workflow": "Windows Rust core", "result": "success", "url": "https://github.com/ispolkom/yrl/actions/runs/49098132011", "scope": "Windows runner build, adjacent DLL/hash and precise substituted-probe refusal; no Windows guest to DEB interaction"}
+  ]
+}

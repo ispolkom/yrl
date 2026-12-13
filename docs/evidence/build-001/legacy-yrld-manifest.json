@@ -1,0 +1,39 @@
+{
+  "artifact": {
+    "name": "yrld",
+    "sha256": "5234eacb77d81b31ac146358c40fdbff2ee1adf5c213aa0ec56b5c6faf0a89b5"
+  },
+  "build_class": "preview",
+  "cargo_lock_sha256": "a4c00ee48fbac9cba47a2f3ce92333365c99e299495a36cd9f7a359184eac21c",
+  "compiled": {
+    "authentication": [
+      "device-key",
+      "password-argon2id"
+    ],
+    "cargo_features": [],
+    "crypto_profiles": [
+      "0x00010001"
+    ],
+    "key_storage": [
+      "application-managed-exportable-x25519"
+    ],
+    "profile_floor_storage": "file-profile-store",
+    "wire_format": "legacy-v1"
+  },
+  "component_role": "server",
+  "defaults": {
+    "enabled_crypto_profiles": [
+      "0x00010001"
+    ],
+    "minimum_crypto_profile": "0x00010001"
+  },
+  "effective_policy": null,
+  "git_commit": "9723c9530fbcbebe2031f1f4c5d53fe31430195a",
+  "rustc": "rustc 1.96.0 (ac68faa20 2026-05-25)",
+  "schema_version": 1,
+  "source_tree_clean": false,
+  "target": "x86_64-unknown-linux-gnu",
+  "target_arch": "x86_64",
+  "target_os": "linux",
+  "yrl_version": "0.0.1"
+}

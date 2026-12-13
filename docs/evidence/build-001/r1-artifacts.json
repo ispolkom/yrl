@@ -1,0 +1,25 @@
+{
+  "android_apk": {
+    "packaged_abi_sha256": {
+      "arm64-v8a": "31429bf8704ada8598393da15e4dd5865a1cde5b8d249a8974ddba5f530fddb0",
+      "armeabi-v7a": "af1a0613b488489cc563ac9678705fffc544673badc08ee44ea4dbe4243eec85",
+      "x86_64": "f488ee9aafb6b248c235770a7b2db08b7120e398851d4a3cb5b76dcb5e945cd0"
+    },
+    "path": "/mnt/ssd480/projects/yrl-build001-android-696e547/yrl-preview-debug.apk",
+    "sha256": "6a5e8b5dd8211a5b5b544e757ab580ac488f7da16dd1c7b1adc092efc232ec9f"
+  },
+  "linux_handshake_probes": {
+    "legacy": "48c62aa306d379ce8667d99b2a058b306c9f940c5a503368de2e6c4a87836379",
+    "negotiated": "79ac834145644d436a241b52897ba17e5001ba9b40f292676cfbbf324926e980",
+    "pq": "55a1a107159f173a562c129cd544fdc5d4391479ca7264d1086a86715fc68c79"
+  },
+  "schema_version": 1,
+  "scope": "preview artifacts; no new installed DEB",
+  "source_commit": "696e5475501e7116b71ec9d0a25075a2c87ef3cc",
+  "windows_package": {
+    "dll_sha256": "899860589d6e90042a08d1943adc70940cf237ba1352ed842ad5c8039a9104e2",
+    "exe_sha256": "5a57f35ad199d16cd30439255a62e5760020d1e16e3901f381b7d394b6ef5427",
+    "path": "/mnt/ssd480/projects/yrl-build001-windows-696e547",
+    "sha256sums_verified": true
+  }
+}
