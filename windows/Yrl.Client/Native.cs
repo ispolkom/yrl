@@ -2,11 +2,23 @@ using System.Runtime.InteropServices;
 using System.Security;
 using System.Security.Cryptography;
 using System.Text;
+using System.IO;
 
 namespace Yrl.Client;
 
 internal static class Native
 {
+    private static readonly string NativePath = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "yrl_windows.dll"));
+
+    static Native()
+    {
+        NativeLibrary.SetDllImportResolver(typeof(Native).Assembly, (name, assembly, searchPath) =>
+        {
+            if (name != "yrl_windows.dll") return IntPtr.Zero;
+            return NativeLibrary.Load(NativePath);
+        });
+    }
+
     [DllImport("yrl_windows.dll", EntryPoint = "yrl_win_build_capabilities", CallingConvention = CallingConvention.Cdecl)]
     private static extern int BuildCapabilitiesNative(byte[] output, nuint capacity);
 
@@ -16,7 +28,14 @@ internal static class Native
         var length = BuildCapabilitiesNative(buffer, (nuint)buffer.Length);
         if (length <= 1 || length > buffer.Length || buffer[length - 1] != 0)
             throw new InvalidOperationException("Invalid native capabilities response");
-        return new UTF8Encoding(false, true).GetString(buffer, 0, length - 1);
+        var core = new UTF8Encoding(false, true).GetString(buffer, 0, length - 1);
+        using var document = System.Text.Json.JsonDocument.Parse(core);
+        if (document.RootElement.GetProperty("component_role").GetString() != "windows-client")
+            throw new InvalidOperationException("Unexpected native role");
+        var hash = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(NativePath))).ToLowerInvariant();
+        var node = System.Text.Json.Nodes.JsonNode.Parse(core)!.AsObject();
+        node["loaded_artifact_sha256"] = hash;
+        return node.ToJsonString();
     }
     [DllImport("yrl_windows.dll", EntryPoint = "yrl_win_generate_identity", CallingConvention = CallingConvention.Cdecl)]
     internal static extern int GenerateIdentity(byte[] privateKey, byte[] publicKey);

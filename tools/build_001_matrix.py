@@ -70,11 +70,25 @@ def handshake(client, server, client_dir, server_dir, server_public, authorized_
             raise RuntimeError("server did not become ready")
         result = subprocess.run([str(client), "client", address, str(client_dir), server_public], cwd=ROOT, env=environment(client_policy), text=True, capture_output=True, timeout=10)
         server_out, server_err = process.communicate(timeout=10)
-        return result.returncode == 0 and process.returncode == 0, result.stdout.strip(), result.stderr.strip(), server_out.strip(), server_err.strip()
+        return {"client_rc": result.returncode, "server_rc": process.returncode,
+                "client_out": result.stdout.strip(), "client_err": result.stderr.strip(),
+                "server_out": server_out.strip(), "server_err": server_err.strip()}
     finally:
         if process.poll() is None:
             process.kill()
             process.communicate()
+
+
+def assess(outcome, should_succeed):
+    client_ok = outcome["client_rc"] == 0 and outcome["client_out"].startswith("OK 0x")
+    server_ok = outcome["server_rc"] == 0 and outcome["server_out"].startswith("OK 0x")
+    if should_succeed:
+        return client_ok and server_ok and outcome["client_out"] == outcome["server_out"]
+    return (outcome["client_rc"] == 1 and outcome["server_rc"] == 1
+            and not client_ok and not server_ok
+            and "Error: early eof" in outcome["client_err"]
+            and "Error: server rejected handshake" in outcome["server_err"]
+            and "timeout" not in (outcome["client_err"] + outcome["server_err"]).lower())
 
 
 def negative_manifest_tests(binary, manifest, features, directory):
@@ -82,6 +96,20 @@ def negative_manifest_tests(binary, manifest, features, directory):
     data = json.loads(manifest.read_text())
     results = {}
     altered = directory / "tampered.json"
+    for label, mutate in [
+        ("forged_commit", lambda d: d.__setitem__("git_commit", "0" * 40)),
+        ("forged_architecture", lambda d: d.__setitem__("target_arch", "aarch64")),
+        ("forged_target", lambda d: d.__setitem__("target", "aarch64-unknown-linux-gnu")),
+        ("forged_crypto_profiles", lambda d: d["compiled"].__setitem__("crypto_profiles", [])),
+    ]:
+        forged = json.loads(manifest.read_text())
+        mutate(forged)
+        altered.write_text(json.dumps(forged))
+        results[label] = command([*tool[:tool.index("--manifest") + 1], str(altered), *tool[tool.index("--manifest") + 2:]]).returncode != 0
+    copied_probe = directory / "substituted-probe"
+    copied_probe.write_bytes(binary.read_bytes())
+    copied_probe.chmod(0o700)
+    results["substituted_probe"] = command([*tool[:tool.index("--probe") + 1], str(copied_probe), *tool[tool.index("--probe") + 2:]]).returncode != 0
     data["compiled"]["wire_format"] = "forged"
     altered.write_text(json.dumps(data))
     results["tampered_manifest"] = command([*tool[:tool.index("--manifest") + 1], str(altered), *tool[tool.index("--manifest") + 2:]]).returncode != 0
@@ -128,16 +156,16 @@ def main():
             report["builds"][name] = {"sha256": hashlib.sha256(binary.read_bytes()).hexdigest(), "capabilities": json.loads(manifest.read_text())}
         report["negative_manifest"] = negative_manifest_tests(*built["legacy"], PROFILES["legacy"], output)
         for name, client, server, should_succeed, cp, sp in CASES:
-            success, client_out, client_err, server_out, server_err = handshake(built[client][0], built[server][0], client_dir, server_dir, server_public.stdout.strip(), client_public.stdout.strip(), cp, sp)
-            correct = success == should_succeed and (not success or ("OK" in client_out and "OK" in server_out))
-            report["cells"].append({"id": name, "client": client, "server": server, "expected": "success" if should_succeed else "safe-refusal", "observed": "success" if success else "refusal", "result": "PASS" if correct else "FAIL", "level": "handshake", "client_error": client_err[:160], "server_error": server_err[:160]})
+            outcome = handshake(built[client][0], built[server][0], client_dir, server_dir, server_public.stdout.strip(), client_public.stdout.strip(), cp, sp)
+            correct = assess(outcome, should_succeed)
+            report["cells"].append({"id": name, "client": client, "server": server, "expected": "success" if should_succeed else "safe-refusal", "observed": outcome, "result": "PASS" if correct else "FAIL", "level": "handshake"})
         stranger_dir = output / "stranger"
         stranger = command([str(built["legacy"][0]), "keygen", str(stranger_dir)])
         if stranger.returncode: raise RuntimeError("stranger key generation failed")
-        success, _, client_err, _, server_err = handshake(built["legacy"][0], built["legacy"][0], stranger_dir, server_dir, server_public.stdout.strip(), client_public.stdout.strip(), None, None)
-        report["cells"].append({"id": "unknown_device_key", "client": "legacy", "server": "legacy", "expected": "safe-refusal", "observed": "success" if success else "refusal", "result": "FAIL" if success else "PASS", "level": "handshake", "client_error": client_err[:160], "server_error": server_err[:160]})
-        success, _, client_err, _, server_err = handshake(built["legacy"][0], built["legacy"][0], client_dir, server_dir, stranger.stdout.strip(), client_public.stdout.strip(), None, None)
-        report["cells"].append({"id": "wrong_gatekeeper_pin", "client": "legacy", "server": "legacy", "expected": "safe-refusal", "observed": "success" if success else "refusal", "result": "FAIL" if success else "PASS", "level": "handshake", "client_error": client_err[:160], "server_error": server_err[:160]})
+        outcome = handshake(built["legacy"][0], built["legacy"][0], stranger_dir, server_dir, server_public.stdout.strip(), client_public.stdout.strip(), None, None)
+        report["cells"].append({"id": "unknown_device_key", "client": "legacy", "server": "legacy", "expected": "safe-refusal", "observed": outcome, "result": "PASS" if assess(outcome, False) else "FAIL", "level": "handshake"})
+        outcome = handshake(built["legacy"][0], built["legacy"][0], client_dir, server_dir, stranger.stdout.strip(), client_public.stdout.strip(), None, None)
+        report["cells"].append({"id": "wrong_gatekeeper_pin", "client": "legacy", "server": "legacy", "expected": "safe-refusal", "observed": outcome, "result": "PASS" if assess(outcome, False) else "FAIL", "level": "handshake"})
         for case, feature in [("saved_pq_floor_refuses_classical_offer", "pq-hybrid"), ("damaged_profile_floor_refuses_open", "pq-hybrid")]:
             result = command(["cargo", "test", "--locked", "-p", "yrl", "--no-default-features", "--features", feature, "--test", "crypto_profiles", case], env={**os.environ, "CARGO_TARGET_DIR": str(ROOT / "target/build-001-matrix/policy-tests")})
             report["cells"].append({"id": case, "client": "pq", "server": "classical", "expected": "safe-refusal", "observed": "refusal" if result.returncode == 0 else "test-failure", "result": "PASS" if result.returncode == 0 and "1 passed" in result.stdout else "FAIL", "level": "handshake", "scope": "policy-unit only", "client_error": result.stderr[-300:] if result.returncode else ""})

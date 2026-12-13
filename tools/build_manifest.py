@@ -26,8 +26,21 @@ def sha256(path):
 def core(probe):
     data = subprocess.check_output([str(probe), "build-capabilities"], timeout=20)
     value = json.loads(data)
+    loaded_hash = value.pop("loaded_artifact_sha256", None)
     if value.get("schema_version") != 1 or value.get("effective_policy") is not None:
         raise ValueError("unsupported or falsely effective core capabilities")
+    return value, loaded_hash
+
+
+def bound_core(artifact, probe):
+    value, loaded_hash = core(probe)
+    if artifact.name == "yrl_windows.dll":
+        if probe.name != "Yrl.Client.exe" or probe.parent != artifact.parent:
+            raise ValueError("Windows probe must be the adjacent packaged client")
+        if loaded_hash != sha256(artifact):
+            raise ValueError("loaded Windows DLL hash differs from artifact")
+    elif artifact != probe:
+        raise ValueError("executable probe must be the exact artifact")
     return value
 
 
@@ -51,7 +64,7 @@ def expected(value, features):
 def create(args):
     artifact = pathlib.Path(args.artifact).resolve(strict=True)
     probe = pathlib.Path(args.probe).resolve(strict=True)
-    value = core(probe)
+    value = bound_core(artifact, probe)
     if value.get("component_role") != args.role:
         raise ValueError("component role differs from linked Rust core")
     if artifact.name in NAMED_ROLES and args.role != NAMED_ROLES[artifact.name]:
@@ -76,7 +89,7 @@ def verify(args):
         raise ValueError("component role conflicts with artifact name")
     if value.get("artifact") != {"name": artifact.name, "sha256": sha256(artifact)}:
         raise ValueError("artifact hash or name mismatch")
-    embedded = core(probe)
+    embedded = bound_core(artifact, probe)
     if {k: v for k, v in value.items() if k not in ("artifact", "build_class")} != embedded:
         raise ValueError("manifest differs from linked Rust core")
     expected(embedded, args.expected_features)

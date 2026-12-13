@@ -6,6 +6,7 @@ import pathlib
 import select
 import subprocess
 import sys
+from build_001_matrix import assess
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 KEY = pathlib.Path.home() / ".ssh/yrl-lab"
@@ -51,9 +52,11 @@ def main():
                 command = f"{paths['client']}/{client} client 192.168.77.11:{port} {paths['client']}/keys {server_pub}"
                 args = ["ssh", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes", "-i", str(KEY), "-p", str(NODES["client"]), "codex@127.0.0.1", command]
                 outcome = subprocess.run(args, text=True, capture_output=True, timeout=12)
-                server_out, _ = proc.communicate(timeout=12)
-                success = outcome.returncode == 0 and proc.returncode == 0 and "OK" in outcome.stdout and "OK" in server_out
-                results.append({"id": name, "client": client, "server": server, "level": "handshake", "scope": "existing Debian server/client VMs; no SPA or installed services", "expected": "success" if expected else "safe-refusal", "observed": "success" if success else "refusal", "result": "PASS" if success == expected else "FAIL"})
+                server_out, server_err = proc.communicate(timeout=12)
+                observed = {"client_rc": outcome.returncode, "server_rc": proc.returncode,
+                            "client_out": outcome.stdout.strip(), "server_out": server_out.strip(),
+                            "client_err": outcome.stderr.strip(), "server_err": server_err.strip()}
+                results.append({"id": name, "client": client, "server": server, "level": "handshake", "scope": "existing Debian server/client VMs; no SPA or installed services", "expected": "success" if expected else "safe-refusal", "observed": observed, "result": "PASS" if assess(observed, expected) else "FAIL"})
             finally:
                 if proc.poll() is None:
                     proc.kill()
