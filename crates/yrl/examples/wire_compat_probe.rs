@@ -9,7 +9,7 @@ use yrl::{crypto_profile::{Context, Policy}, keys, session};
 async fn main() -> Result<()> {
     let args: Vec<String> = std::env::args().collect();
     if args.get(1).map(String::as_str) == Some("build-capabilities") {
-        println!("{}", yrl::build_capabilities::json());
+        println!("{}", yrl::build_capabilities::json(yrl::build_capabilities::ComponentRole::HandshakeProbe));
         return Ok(());
     }
     if args.get(1).map(String::as_str) == Some("keygen") && args.len() == 3 {

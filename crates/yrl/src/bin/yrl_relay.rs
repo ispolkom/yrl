@@ -2,7 +2,7 @@
 #[tokio::main]
 async fn main() {
     if std::env::args().nth(1).as_deref() == Some("build-capabilities") {
-        println!("{}", yrl::build_capabilities::json());
+        println!("{}", yrl::build_capabilities::json(yrl::build_capabilities::ComponentRole::Relay));
         return;
     }
     let Some(bind) = std::env::args().nth(1) else {

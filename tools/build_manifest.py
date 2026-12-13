@@ -11,8 +11,8 @@ import pathlib
 import subprocess
 import sys
 
-ROLES = {"client", "server", "relay", "audit", "release-tool", "update-tool", "windows-client", "android-client"}
-NAMED_ROLES = {"yrl": "client", "yrld": "server", "yrl-relay": "relay", "yrl-audit": "audit", "yrl-release": "release-tool", "yrl-update": "update-tool", "yrl_windows.dll": "windows-client", "libyrl_mobile.so": "android-client"}
+ROLES = {"client", "server", "relay", "audit", "release-tool", "update-tool", "windows-client", "android-client", "handshake-probe"}
+NAMED_ROLES = {"yrl": "client", "yrld": "server", "yrl-relay": "relay", "yrl-audit": "audit", "yrl-release": "release-tool", "yrl-update": "update-tool", "yrl_windows.dll": "windows-client", "libyrl_mobile.so": "android-client", "wire_compat_probe": "handshake-probe"}
 
 
 def sha256(path):
@@ -52,10 +52,11 @@ def create(args):
     artifact = pathlib.Path(args.artifact).resolve(strict=True)
     probe = pathlib.Path(args.probe).resolve(strict=True)
     value = core(probe)
+    if value.get("component_role") != args.role:
+        raise ValueError("component role differs from linked Rust core")
     if artifact.name in NAMED_ROLES and args.role != NAMED_ROLES[artifact.name]:
         raise ValueError("component role conflicts with artifact name")
     expected(value, args.expected_features)
-    value["component_role"] = args.role
     value["artifact"] = {"name": artifact.name, "sha256": sha256(artifact)}
     value["build_class"] = "preview"
     output = pathlib.Path(args.output)
@@ -76,7 +77,7 @@ def verify(args):
     if value.get("artifact") != {"name": artifact.name, "sha256": sha256(artifact)}:
         raise ValueError("artifact hash or name mismatch")
     embedded = core(probe)
-    if {k: v for k, v in value.items() if k not in ("component_role", "artifact", "build_class")} != embedded:
+    if {k: v for k, v in value.items() if k not in ("artifact", "build_class")} != embedded:
         raise ValueError("manifest differs from linked Rust core")
     expected(embedded, args.expected_features)
     print(f"PASS {artifact.name} {value['artifact']['sha256']}")

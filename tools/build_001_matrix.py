@@ -39,7 +39,7 @@ def build(profile, output):
     binary = target_dir / target / "debug" / "examples" / "wire_compat_probe"
     manifest = output / profile / "probe.json"
     manifest.parent.mkdir(parents=True, exist_ok=True)
-    args = [sys.executable, str(ROOT / "tools/build_manifest.py"), "create", "--artifact", str(binary), "--probe", str(binary), "--role", "client", "--expected-features", EXPECTED[profile], "--output", str(manifest)]
+    args = [sys.executable, str(ROOT / "tools/build_manifest.py"), "create", "--artifact", str(binary), "--probe", str(binary), "--role", "handshake-probe", "--expected-features", EXPECTED[profile], "--output", str(manifest)]
     if command(args).returncode:
         raise RuntimeError(f"{profile} manifest creation failed")
     args = [sys.executable, str(ROOT / "tools/build_manifest.py"), "verify", "--artifact", str(binary), "--probe", str(binary), "--expected-features", EXPECTED[profile], "--manifest", str(manifest)]
@@ -89,6 +89,10 @@ def negative_manifest_tests(binary, manifest, features, directory):
     data["compiled"]["cargo_features"] = ["crypto-profiles"]
     altered.write_text(json.dumps(data))
     results["forged_feature_manifest"] = command([*tool[:tool.index("--manifest") + 1], str(altered), *tool[tool.index("--manifest") + 2:]]).returncode != 0
+    data = json.loads(manifest.read_text())
+    data["component_role"] = "server"
+    altered.write_text(json.dumps(data))
+    results["forged_component_role"] = command([*tool[:tool.index("--manifest") + 1], str(altered), *tool[tool.index("--manifest") + 2:]]).returncode != 0
     wrong = "crypto-profiles" if features != "crypto-profiles" else ""
     results["false_feature_description"] = command([*tool[:tool.index("--expected-features") + 1], wrong]).returncode != 0
     changed = directory / binary.name
@@ -97,13 +101,13 @@ def negative_manifest_tests(binary, manifest, features, directory):
     false_core = json.loads(manifest.read_text())
     false_core["compiled"]["wire_format"] = "negotiated-v1"
     fake_probe = directory / "false-core-probe"
-    fake_probe.write_text("#!/usr/bin/env python3\nimport json\nprint(" + repr(json.dumps({k: v for k, v in false_core.items() if k not in ("component_role", "artifact", "build_class")})) + ")\n")
+    fake_probe.write_text("#!/usr/bin/env python3\nprint(" + repr(json.dumps({k: v for k, v in false_core.items() if k not in ("artifact", "build_class")})) + ")\n")
     fake_probe.chmod(0o700)
-    create = [sys.executable, str(ROOT / "tools/build_manifest.py"), "create", "--artifact", str(binary), "--probe", str(fake_probe), "--role", "client", "--expected-features", features, "--output", str(directory / "should-not-exist.json")]
+    create = [sys.executable, str(ROOT / "tools/build_manifest.py"), "create", "--artifact", str(binary), "--probe", str(fake_probe), "--role", "handshake-probe", "--expected-features", features, "--output", str(directory / "should-not-exist.json")]
     results["false_core_wire_description"] = command(create).returncode != 0
     false_core["compiled"]["wire_format"] = "legacy-v1"
     false_core["compiled"]["cargo_features"] = ["crypto-profiles"]
-    fake_probe.write_text("#!/usr/bin/env python3\nprint(" + repr(json.dumps({k: v for k, v in false_core.items() if k not in ("component_role", "artifact", "build_class")})) + ")\n")
+    fake_probe.write_text("#!/usr/bin/env python3\nprint(" + repr(json.dumps({k: v for k, v in false_core.items() if k not in ("artifact", "build_class")})) + ")\n")
     results["false_core_feature_description"] = command(create).returncode != 0
     return results
 
@@ -137,12 +141,19 @@ def main():
         for case, feature in [("saved_pq_floor_refuses_classical_offer", "pq-hybrid"), ("damaged_profile_floor_refuses_open", "pq-hybrid")]:
             result = command(["cargo", "test", "--locked", "-p", "yrl", "--no-default-features", "--features", feature, "--test", "crypto_profiles", case], env={**os.environ, "CARGO_TARGET_DIR": str(ROOT / "target/build-001-matrix/policy-tests")})
             report["cells"].append({"id": case, "client": "pq", "server": "classical", "expected": "safe-refusal", "observed": "refusal" if result.returncode == 0 else "test-failure", "result": "PASS" if result.returncode == 0 and "1 passed" in result.stdout else "FAIL", "level": "handshake", "scope": "policy-unit only", "client_error": result.stderr[-300:] if result.returncode else ""})
-        for case, suite, feature in [("wrong_executor_pin", "threats", "build001_wrong_executor_pin_refuses_login"), ("wrong_password", "login", "l2_every_kind_of_wrong_attempt_looks_the_same")]:
-            result = command(["cargo", "test", "--locked", "-p", "yrl", "--test", suite, feature, "--", "--test-threads=1"], env={**os.environ, "CARGO_TARGET_DIR": str(ROOT / "target/build-001-matrix/policy-tests")})
+        for case, suite, feature, cargo_feature in [
+            ("wrong_executor_pin", "threats", "build001_wrong_executor_pin_refuses_login", None),
+            ("wrong_password", "login", "l2_every_kind_of_wrong_attempt_looks_the_same", None),
+            ("opaque_required_rejects_legacy_login", "login", "build001_opaque_required_rejects_legacy_login", "opaque-rfc9807"),
+        ]:
+            args = ["cargo", "test", "--locked", "-p", "yrl", "--test", suite]
+            if cargo_feature: args += ["--features", cargo_feature]
+            args += [feature, "--", "--test-threads=1"]
+            result = command(args, env={**os.environ, "CARGO_TARGET_DIR": str(ROOT / "target/build-001-matrix/policy-tests")})
             report["cells"].append({"id": case, "expected": "safe-refusal", "observed": "refusal" if result.returncode == 0 else "test-failure", "result": "PASS" if result.returncode == 0 and "1 passed" in result.stdout else "FAIL", "level": "handshake" if case == "wrong_executor_pin" else "LOGIN", "scope": "source-integration", "client_error": result.stderr[-300:] if result.returncode else ""})
         for case, level, reason in [
             ("new_artifact_spa_admission", "SPA", "new distributed artifacts were not run in a protected guest"),
-            ("incompatible_required_authentication", "LOGIN", "no fresh installed OPAQUE/FIDO mismatch run"),
+            ("fido_required_authentication", "LOGIN", "no fresh FIDO-required account mismatch run"),
             ("linux_cli_to_linux_deb", "installed-system", "new preview client was not exercised against an installed exact DEB"),
             ("windows_gui_to_linux_deb", "installed-system", "new Windows package was not installed with the exact DEB"),
             ("android_apk_to_linux_deb", "installed-system", "Android SDK/NDK and runtime are unavailable on this host"),

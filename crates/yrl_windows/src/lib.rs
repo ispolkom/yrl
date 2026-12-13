@@ -15,7 +15,7 @@ use zeroize::{Zeroize, Zeroizing};
 /// or -1 for a null/short output buffer. No secrets or runtime policy are exposed.
 #[no_mangle]
 pub unsafe extern "C" fn yrl_win_build_capabilities(out: *mut c_char, capacity: usize) -> i32 {
-    let data = yrl::build_capabilities::json();
+    let data = yrl::build_capabilities::json(yrl::build_capabilities::ComponentRole::WindowsClient);
     let required = data.len() + 1;
     if out.is_null() || capacity < required || required > i32::MAX as usize { return -1; }
     unsafe {
