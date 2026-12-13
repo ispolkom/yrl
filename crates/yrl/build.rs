@@ -55,4 +55,10 @@ fn main() {
         "cargo:rerun-if-changed={}",
         root.join(".git/HEAD").display()
     );
+    if let Some(branch) = output("git", &["symbolic-ref", "-q", "HEAD"], &root) {
+        if let Some(path) = output("git", &["rev-parse", "--git-path", &branch], &root) {
+            let path = PathBuf::from(path);
+            println!("cargo:rerun-if-changed={}", if path.is_absolute() { path } else { root.join(path) }.display());
+        }
+    }
 }

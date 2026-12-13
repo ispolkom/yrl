@@ -11,6 +11,8 @@ import pathlib
 import subprocess
 import sys
 
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+
 ROLES = {"client", "server", "relay", "audit", "release-tool", "update-tool", "windows-client", "android-client", "handshake-probe"}
 NAMED_ROLES = {"yrl": "client", "yrld": "server", "yrl-relay": "relay", "yrl-audit": "audit", "yrl-release": "release-tool", "yrl-update": "update-tool", "yrl_windows.dll": "windows-client", "libyrl_mobile.so": "android-client", "wire_compat_probe": "handshake-probe"}
 
@@ -44,6 +46,13 @@ def bound_core(artifact, probe):
     return value
 
 
+def checkout_matches(value):
+    commit = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
+    clean = not subprocess.check_output(["git", "status", "--porcelain"], cwd=ROOT, text=True).strip()
+    if value.get("git_commit") != commit or value.get("source_tree_clean") != clean:
+        raise ValueError("linked Rust build provenance differs from current checkout")
+
+
 def expected(value, features):
     actual = sorted(value["compiled"]["cargo_features"])
     declared = sorted(filter(None, features.split(",")))
@@ -65,6 +74,7 @@ def create(args):
     artifact = pathlib.Path(args.artifact).resolve(strict=True)
     probe = pathlib.Path(args.probe).resolve(strict=True)
     value = bound_core(artifact, probe)
+    checkout_matches(value)
     if value.get("component_role") != args.role:
         raise ValueError("component role differs from linked Rust core")
     if artifact.name in NAMED_ROLES and args.role != NAMED_ROLES[artifact.name]:
