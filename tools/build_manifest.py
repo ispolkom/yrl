@@ -35,14 +35,15 @@ def core(probe):
 
 
 def bound_core(artifact, probe):
-    value, loaded_hash = core(probe)
     if artifact.name == "yrl_windows.dll":
         if probe.name != "Yrl.Client.exe" or probe.parent != artifact.parent:
             raise ValueError("Windows probe must be the adjacent packaged client")
-        if loaded_hash != sha256(artifact):
-            raise ValueError("loaded Windows DLL hash differs from artifact")
     elif artifact != probe:
         raise ValueError("executable probe must be the exact artifact")
+    value, loaded_hash = core(probe)
+    if artifact.name == "yrl_windows.dll":
+        if loaded_hash != sha256(artifact):
+            raise ValueError("loaded Windows DLL hash differs from artifact")
     return value
 
 
