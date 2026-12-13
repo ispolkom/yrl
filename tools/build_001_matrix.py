@@ -58,12 +58,12 @@ def environment(policy):
     return result
 
 
-def handshake(client, server, client_dir, server_dir, server_public, client_policy, server_policy):
+def handshake(client, server, client_dir, server_dir, server_public, authorized_client_public, client_policy, server_policy):
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
     address = f"127.0.0.1:{port}"
-    process = subprocess.Popen([str(server), "server", address, str(server_dir)], cwd=ROOT, env=environment(server_policy), stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, bufsize=1)
+    process = subprocess.Popen([str(server), "server", address, str(server_dir), authorized_client_public], cwd=ROOT, env=environment(server_policy), stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, bufsize=1)
     try:
         ready, _, _ = select.select([process.stdout], [], [], 10)
         if not ready or process.stdout.readline().strip() != "READY":
@@ -85,6 +85,10 @@ def negative_manifest_tests(binary, manifest, features, directory):
     data["compiled"]["wire_format"] = "forged"
     altered.write_text(json.dumps(data))
     results["tampered_manifest"] = command([*tool[:tool.index("--manifest") + 1], str(altered), *tool[tool.index("--manifest") + 2:]]).returncode != 0
+    data = json.loads(manifest.read_text())
+    data["compiled"]["cargo_features"] = ["crypto-profiles"]
+    altered.write_text(json.dumps(data))
+    results["forged_feature_manifest"] = command([*tool[:tool.index("--manifest") + 1], str(altered), *tool[tool.index("--manifest") + 2:]]).returncode != 0
     wrong = "crypto-profiles" if features != "crypto-profiles" else ""
     results["false_feature_description"] = command([*tool[:tool.index("--expected-features") + 1], wrong]).returncode != 0
     changed = directory / binary.name
@@ -109,9 +113,16 @@ def main():
             report["builds"][name] = {"sha256": hashlib.sha256(binary.read_bytes()).hexdigest(), "capabilities": json.loads(manifest.read_text())}
         report["negative_manifest"] = negative_manifest_tests(*built["legacy"], PROFILES["legacy"], output)
         for name, client, server, should_succeed, cp, sp in CASES:
-            success, client_out, client_err, server_out, server_err = handshake(built[client][0], built[server][0], client_dir, server_dir, server_public.stdout.strip(), cp, sp)
+            success, client_out, client_err, server_out, server_err = handshake(built[client][0], built[server][0], client_dir, server_dir, server_public.stdout.strip(), client_public.stdout.strip(), cp, sp)
             correct = success == should_succeed and (not success or ("OK" in client_out and "OK" in server_out))
             report["cells"].append({"id": name, "client": client, "server": server, "expected": "success" if should_succeed else "safe-refusal", "observed": "success" if success else "refusal", "result": "PASS" if correct else "FAIL", "level": "handshake", "client_error": client_err[:160], "server_error": server_err[:160]})
+        stranger_dir = output / "stranger"
+        stranger = command([str(built["legacy"][0]), "keygen", str(stranger_dir)])
+        if stranger.returncode: raise RuntimeError("stranger key generation failed")
+        success, _, client_err, _, server_err = handshake(built["legacy"][0], built["legacy"][0], stranger_dir, server_dir, server_public.stdout.strip(), client_public.stdout.strip(), None, None)
+        report["cells"].append({"id": "unknown_device_key", "client": "legacy", "server": "legacy", "expected": "safe-refusal", "observed": "success" if success else "refusal", "result": "FAIL" if success else "PASS", "level": "handshake", "client_error": client_err[:160], "server_error": server_err[:160]})
+        success, _, client_err, _, server_err = handshake(built["legacy"][0], built["legacy"][0], client_dir, server_dir, stranger.stdout.strip(), client_public.stdout.strip(), None, None)
+        report["cells"].append({"id": "wrong_gatekeeper_pin", "client": "legacy", "server": "legacy", "expected": "safe-refusal", "observed": "success" if success else "refusal", "result": "FAIL" if success else "PASS", "level": "handshake", "client_error": client_err[:160], "server_error": server_err[:160]})
         for case, feature in [("saved_pq_floor_refuses_classical_offer", "pq-hybrid"), ("damaged_profile_floor_refuses_open", "pq-hybrid")]:
             result = command(["cargo", "test", "--locked", "-p", "yrl", "--no-default-features", "--features", feature, "--test", "crypto_profiles", case], env={**os.environ, "CARGO_TARGET_DIR": str(ROOT / "target/build-001-matrix/policy-tests")})
             report["cells"].append({"id": case, "client": "pq", "server": "classical", "expected": "safe-refusal", "observed": "refusal" if result.returncode == 0 else "test-failure", "result": "PASS" if result.returncode == 0 and "1 passed" in result.stdout else "FAIL", "level": "policy-unit", "client_error": result.stderr[-300:] if result.returncode else ""})

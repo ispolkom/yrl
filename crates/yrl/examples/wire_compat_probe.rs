@@ -17,13 +17,14 @@ async fn main() -> Result<()> {
         return Ok(());
     }
     let run = async { match args.as_slice() {
-        [_, mode, address, key_dir] if mode == "server" => {
+        [_, mode, address, key_dir, authorized_peer] if mode == "server" => {
             let keys = keys::load(Path::new(key_dir))?;
+            let authorized = vec![yrl::keys::Authorized { public: hex::decode(authorized_peer)?, label: "probe".into(), rights: vec![] }];
             let listener = TcpListener::bind(address).await?;
             println!("READY");
             let (mut stream, _) = listener.accept().await?;
             session::server_handshake_open_context(
-                &mut stream, &keys, &[], session::REKEY_EVERY, true,
+                &mut stream, &keys, &authorized, session::REKEY_EVERY, false,
                 Context::Gatekeeper, Policy::from_env()?,
             ).await.map(|(secure, _)| secure.profile()).map_err(|_| anyhow::anyhow!("server rejected handshake"))
         }
@@ -36,7 +37,7 @@ async fn main() -> Result<()> {
                 Context::Gatekeeper, Policy::from_env()?,
             ).await.map(|secure| secure.profile())
         }
-        _ => anyhow::bail!("usage: wire_compat_probe server <address> <server-key-dir> | client <address> <client-key-dir> <server-public-hex>"),
+        _ => anyhow::bail!("usage: wire_compat_probe server <address> <server-key-dir> <authorized-client-public-hex> | client <address> <client-key-dir> <server-public-hex>"),
     }};
     let profile = tokio::time::timeout(Duration::from_secs(5), run)
         .await.context("handshake timeout")??;
