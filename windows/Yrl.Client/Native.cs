@@ -7,6 +7,17 @@ namespace Yrl.Client;
 
 internal static class Native
 {
+    [DllImport("yrl_windows.dll", EntryPoint = "yrl_win_build_capabilities", CallingConvention = CallingConvention.Cdecl)]
+    private static extern int BuildCapabilitiesNative(byte[] output, nuint capacity);
+
+    internal static string BuildCapabilities()
+    {
+        var buffer = new byte[8192];
+        var length = BuildCapabilitiesNative(buffer, (nuint)buffer.Length);
+        if (length <= 1 || length > buffer.Length || buffer[length - 1] != 0)
+            throw new InvalidOperationException("Invalid native capabilities response");
+        return new UTF8Encoding(false, true).GetString(buffer, 0, length - 1);
+    }
     [DllImport("yrl_windows.dll", EntryPoint = "yrl_win_generate_identity", CallingConvention = CallingConvention.Cdecl)]
     internal static extern int GenerateIdentity(byte[] privateKey, byte[] publicKey);
 

@@ -1,5 +1,7 @@
 using System.Windows;
 using System.Security.Cryptography;
+using System.IO;
+using System.Text;
 
 namespace Yrl.Client;
 
@@ -8,6 +10,18 @@ public partial class App : Application
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+        if (e.Args.Length == 1 && (e.Args[0] == "--build-capabilities" || e.Args[0] == "build-capabilities"))
+        {
+            try
+            {
+                using var output = new StreamWriter(System.Console.OpenStandardOutput(), new UTF8Encoding(false));
+                output.WriteLine(Native.BuildCapabilities());
+                output.Flush();
+                Shutdown(0);
+            }
+            catch { Shutdown(1); }
+            return;
+        }
         if (e.Args.Length == 1 && e.Args[0] == "--selftest-identity")
         {
             byte[]? first = null;

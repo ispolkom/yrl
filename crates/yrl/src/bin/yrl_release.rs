@@ -7,6 +7,10 @@ where
     Ok(s.parse()?)
 }
 fn main() {
+    if std::env::args().nth(1).as_deref() == Some("build-capabilities") {
+        println!("{}", yrl::build_capabilities::json());
+        return;
+    }
     if let Err(e) = run(&std::env::args().collect::<Vec<_>>()) {
         eprintln!("error: {e}");
         std::process::exit(1)

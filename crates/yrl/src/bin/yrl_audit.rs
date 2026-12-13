@@ -4,6 +4,10 @@ use yrl::auditexport::Outcome;
 
 #[tokio::main]
 async fn main() {
+    if std::env::args().nth(1).as_deref() == Some("build-capabilities") {
+        println!("{}", yrl::build_capabilities::json());
+        return;
+    }
     let args: Vec<String> = std::env::args().collect();
     let result = run(&args).await;
     match result {

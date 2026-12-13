@@ -5,6 +5,10 @@ use yrl::{keys, server};
 
 #[tokio::main]
 async fn main() {
+    if std::env::args().nth(1).as_deref() == Some("build-capabilities") {
+        println!("{}", yrl::build_capabilities::json());
+        return;
+    }
     if std::env::args().nth(1).as_deref() == Some("sandbox-selftest") {
         std::process::exit(sandbox_selftest()); // used by the tests: what does the wall really stop?
     }

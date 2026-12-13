@@ -29,6 +29,12 @@ fn runtime() -> &'static Runtime {
             .expect("Tokio runtime")
     })
 }
+#[no_mangle]
+pub extern "system" fn Java_org_yrl_android_NativeBridge_buildCapabilities(
+    mut env: JNIEnv, _: JClass,
+) -> jstring {
+    text(&mut env, &yrl::build_capabilities::json())
+}
 fn sessions() -> &'static Mutex<HashMap<u64, Arc<Client>>> {
     SESSIONS.get_or_init(|| Mutex::new(HashMap::new()))
 }

@@ -42,6 +42,7 @@ async fn run(a: &[String]) -> anyhow::Result<()> {
     }
     let a = &owned[..];
     match a.get(1).map(String::as_str) {
+        Some("build-capabilities") => println!("{}", yrl::build_capabilities::json()),
         Some("keygen") => {
             let k = keys::init(&PathBuf::from(&a[2]))?;
             println!("client public key (authorize it on the server): {}", hex::encode(&k.public));

@@ -13,6 +13,7 @@ pub mod auditkeys;
 pub mod auditsign;
 #[cfg(unix)]
 pub mod broker;
+pub mod build_capabilities;
 pub mod client;
 pub mod client_transport;
 pub mod client_tun;

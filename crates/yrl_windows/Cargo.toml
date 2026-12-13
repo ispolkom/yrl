@@ -8,7 +8,7 @@ license.workspace = true
 crate-type = ["cdylib"]
 
 [dependencies]
-yrl = { path = "../yrl" }
+yrl = { path = "../yrl", default-features = false }
 tokio = { version = "1.40", features = ["rt-multi-thread", "time", "sync"] }
 zeroize = "1"
 x25519-dalek = { version = "2", features = ["static_secrets"] }

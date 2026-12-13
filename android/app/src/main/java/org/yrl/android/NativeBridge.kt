@@ -1,6 +1,7 @@
 package org.yrl.android
 
 object NativeBridge {
+    external fun buildCapabilities(): String
     init { System.loadLibrary("yrl_mobile") }
     external fun generateIdentity(): ByteArray
     external fun publicKey(secret: ByteArray): ByteArray?

@@ -237,6 +237,28 @@ fn stale_profile_writer_cannot_downgrade_peer() {
     );
 }
 
+#[cfg(feature = "pq-hybrid")]
+#[test]
+fn saved_pq_floor_refuses_classical_offer() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("profiles");
+    let peer = [45u8; 32];
+    ProfileStore::open(&path).unwrap().remember(Context::Gatekeeper, &peer, HYBRID_X25519_MLKEM768).unwrap();
+    let floor = ProfileStore::open(&path).unwrap().minimum(Context::Gatekeeper, &peer, CLASSICAL_V1);
+    assert_eq!(floor, HYBRID_X25519_MLKEM768);
+    let policy = Policy { minimum: floor, supported: vec![CLASSICAL_V1, HYBRID_X25519_MLKEM768] };
+    let classical = Offer { context: Context::Gatekeeper, minimum: CLASSICAL_V1, supported: vec![CLASSICAL_V1] };
+    assert!(policy.select(&classical).is_err());
+}
+
+#[test]
+fn damaged_profile_floor_refuses_open() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("profiles");
+    std::fs::write(&path, b"corrupt floor\n").unwrap();
+    assert!(ProfileStore::open(&path).is_err());
+}
+
 // REV-001: concurrent writers must preserve every peer's policy.
 #[test]
 fn parallel_profile_writers_preserve_every_peer() {

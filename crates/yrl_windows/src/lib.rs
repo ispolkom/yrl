@@ -11,6 +11,20 @@ use yrl::client::{Client, ClientOptions, Knock, OwnedPty, PtyEvent};
 use yrl::key_types::{self, KeyPair};
 use zeroize::{Zeroize, Zeroizing};
 
+/// Copies UTF-8 JSON from the linked Rust core. Returns required bytes including NUL,
+/// or -1 for a null/short output buffer. No secrets or runtime policy are exposed.
+#[no_mangle]
+pub unsafe extern "C" fn yrl_win_build_capabilities(out: *mut c_char, capacity: usize) -> i32 {
+    let data = yrl::build_capabilities::json();
+    let required = data.len() + 1;
+    if out.is_null() || capacity < required || required > i32::MAX as usize { return -1; }
+    unsafe {
+        std::ptr::copy_nonoverlapping(data.as_ptr(), out.cast::<u8>(), data.len());
+        *out.add(data.len()) = 0;
+    }
+    required as i32
+}
+
 const MAX_SESSIONS: usize = 4;
 const MAX_TERMINALS: usize = 8;
 const MAX_IO: usize = 64 * 1024;

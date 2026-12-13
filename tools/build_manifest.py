@@ -1,0 +1,98 @@
+#!/usr/bin/env python3
+"""Bind a BUILD-001 capabilities statement to an exact preview artifact.
+
+The probe must execute the artifact's linked Rust core. This file is not a
+signature, trust root, or runtime-policy report.
+"""
+import argparse
+import hashlib
+import json
+import pathlib
+import subprocess
+import sys
+
+ROLES = {"client", "server", "relay", "audit", "release-tool", "update-tool", "windows-client", "android-client"}
+NAMED_ROLES = {"yrl": "client", "yrld": "server", "yrl-relay": "relay", "yrl-audit": "audit", "yrl-release": "release-tool", "yrl-update": "update-tool", "yrl_windows.dll": "windows-client", "libyrl_mobile.so": "android-client"}
+
+
+def sha256(path):
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def core(probe):
+    data = subprocess.check_output([str(probe), "build-capabilities"], timeout=20)
+    value = json.loads(data)
+    if value.get("schema_version") != 1 or value.get("effective_policy") is not None:
+        raise ValueError("unsupported or falsely effective core capabilities")
+    return value
+
+
+def expected(value, features):
+    actual = sorted(value["compiled"]["cargo_features"])
+    declared = sorted(filter(None, features.split(",")))
+    if actual != declared:
+        raise ValueError(f"feature mismatch: compiled={actual}, declared={declared}")
+
+
+def create(args):
+    artifact = pathlib.Path(args.artifact).resolve(strict=True)
+    probe = pathlib.Path(args.probe).resolve(strict=True)
+    value = core(probe)
+    if artifact.name in NAMED_ROLES and args.role != NAMED_ROLES[artifact.name]:
+        raise ValueError("component role conflicts with artifact name")
+    expected(value, args.expected_features)
+    value["component_role"] = args.role
+    value["artifact"] = {"name": artifact.name, "sha256": sha256(artifact)}
+    value["build_class"] = "preview"
+    output = pathlib.Path(args.output)
+    if output.exists():
+        raise ValueError("refusing to overwrite an existing manifest")
+    output.write_text(json.dumps(value, indent=2, sort_keys=True) + "\n")
+    print(f"{value['artifact']['sha256']}  {artifact.name}")
+
+
+def verify(args):
+    artifact = pathlib.Path(args.artifact).resolve(strict=True)
+    probe = pathlib.Path(args.probe).resolve(strict=True)
+    value = json.loads(pathlib.Path(args.manifest).read_text())
+    if value.get("component_role") not in ROLES or value.get("build_class") != "preview":
+        raise ValueError("invalid component role or build class")
+    if artifact.name in NAMED_ROLES and value["component_role"] != NAMED_ROLES[artifact.name]:
+        raise ValueError("component role conflicts with artifact name")
+    if value.get("artifact") != {"name": artifact.name, "sha256": sha256(artifact)}:
+        raise ValueError("artifact hash or name mismatch")
+    embedded = core(probe)
+    if {k: v for k, v in value.items() if k not in ("component_role", "artifact", "build_class")} != embedded:
+        raise ValueError("manifest differs from linked Rust core")
+    expected(embedded, args.expected_features)
+    print(f"PASS {artifact.name} {value['artifact']['sha256']}")
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    sub = parser.add_subparsers(dest="command", required=True)
+    for action in ("create", "verify"):
+        p = sub.add_parser(action)
+        p.add_argument("--artifact", required=True)
+        p.add_argument("--probe", required=True)
+        p.add_argument("--expected-features", default="")
+        if action == "create":
+            p.add_argument("--role", required=True, choices=sorted(ROLES))
+            p.add_argument("--output", required=True)
+        else:
+            p.add_argument("--manifest", required=True)
+    args = parser.parse_args()
+    try:
+        {"create": create, "verify": verify}[args.command](args)
+    except (ValueError, KeyError, OSError, subprocess.SubprocessError, json.JSONDecodeError) as error:
+        print(f"FAIL: {error}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

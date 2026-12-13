@@ -67,6 +67,13 @@ async fn t3_wrong_server_key_is_refused_by_the_client() {
 }
 
 #[tokio::test]
+async fn build001_wrong_executor_pin_refuses_login() {
+    let r = rig("exec").await;
+    let wrong = keys::generate();
+    assert!(Client::connect_pinned(&r.addr, &r.client, &r.server_pub, &wrong.public, T).await.is_err(), "a wrong Executor pin must refuse before LOGIN");
+}
+
+#[tokio::test]
 async fn t4_tampered_replayed_and_reordered_frames_close_the_session() {
     let r = rig("exec").await;
     let ping = |sec: &yrl::session::Secure| {

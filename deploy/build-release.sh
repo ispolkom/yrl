@@ -1,17 +1,38 @@
-#!/bin/sh
-set -eu
-if [ "$#" -ne 1 ]; then echo "usage: $0 NEW-ARTIFACT-DIRECTORY" >&2; exit 64; fi
+#!/usr/bin/env bash
+set -euo pipefail
+if [[ $# != 2 ]]; then echo "usage: $0 NEW-ARTIFACT-DIRECTORY legacy|negotiated|pq" >&2; exit 64; fi
 out=$1
-test ! -e "$out"
+case "$2" in
+  legacy) features='' ;;
+  negotiated) features='crypto-profiles' ;;
+  pq) features='pq-hybrid'; expected_features='crypto-profiles,pq-hybrid' ;;
+  *) echo "unknown feature profile" >&2; exit 64 ;;
+esac
+expected_features=${expected_features:-$features}
+root=$(cd "$(dirname "$0")/.." && pwd)
+[[ ! -e "$out" ]] || { echo "output already exists" >&2; exit 64; }
+[[ $(rustc --version) == 'rustc 1.96.0 '* ]] || { echo "Rust 1.96.0 required" >&2; exit 1; }
 mkdir -m 0700 "$out"
-cargo build --release --locked -p yrl --bins
+out=$(cd "$out" && pwd)
+target=x86_64-unknown-linux-gnu
+args=(build --release --locked --target "$target" --no-default-features -p yrl --bins)
+[[ -z "$features" ]] || args+=(--features "$features")
+export CARGO_TARGET_DIR="$out/build-target"
+cd "$root"
+cargo "${args[@]}"
+mkdir "$out/artifacts" "$out/capabilities"
 for name in yrl yrld yrl-relay yrl-audit yrl-release yrl-update; do
-    install -m 0755 "target/release/$name" "$out/$name"
+    install -m 0755 "$CARGO_TARGET_DIR/$target/release/$name" "$out/artifacts/$name"
+    case "$name" in
+      yrl) role=client ;;
+      yrld) role=server ;;
+      yrl-relay) role=relay ;;
+      yrl-audit) role=audit ;;
+      yrl-release) role=release-tool ;;
+      yrl-update) role=update-tool ;;
+    esac
+    python3 tools/build_manifest.py create --artifact "$out/artifacts/$name" --probe "$out/artifacts/$name" --role "$role" --expected-features "$expected_features" --output "$out/capabilities/$name.json"
+    python3 tools/build_manifest.py verify --artifact "$out/artifacts/$name" --probe "$out/artifacts/$name" --expected-features "$expected_features" --manifest "$out/capabilities/$name.json"
 done
-{
-    echo "source_commit $(git rev-parse HEAD)"
-    echo "rustc $(rustc --version)"
-    echo "cargo $(cargo --version)"
-    echo "target ${CARGO_BUILD_TARGET:-native}"
-} > "$out/provenance.txt"
-echo "Artifacts built in $out; create and sign the manifest offline as documented in docs/RELEASES.md." >&2
+(cd "$out/artifacts" && sha256sum yrl yrld yrl-relay yrl-audit yrl-release yrl-update > "$out/SHA256SUMS")
+echo "Preview artifacts and capability manifests: $out. Signing remains a separate release operation." >&2

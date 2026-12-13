@@ -1,6 +1,10 @@
 //! yrl-relay <bind addr:port>  -  a meeting point for servers behind NAT. It sees only ciphertext and keeps nothing but counters.
 #[tokio::main]
 async fn main() {
+    if std::env::args().nth(1).as_deref() == Some("build-capabilities") {
+        println!("{}", yrl::build_capabilities::json());
+        return;
+    }
     let Some(bind) = std::env::args().nth(1) else {
         eprintln!("usage: yrl-relay <addr:port>");
         std::process::exit(2);

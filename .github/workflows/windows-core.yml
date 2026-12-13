@@ -36,19 +36,22 @@ jobs:
       - name: Test DPAPI profile store on Windows
         run: cargo +1.96.0 test -p yrl --lib --locked windows_profile_store
       - name: Build native Windows client bridge
-        run: cargo +1.96.0 build -p yrl_windows --locked
+        run: cargo +1.96.0 build -p yrl_windows --locked --no-default-features
       - name: Build graphical Windows client
         run: dotnet build windows/Yrl.Client/Yrl.Client.csproj -c Release
       - name: Build preview package
         shell: pwsh
         run: |
-          cargo +1.96.0 build -p yrl_windows --release --locked
+          $env:CARGO_TARGET_DIR = Join-Path $PWD 'target/build-001/windows-legacy'
+          cargo +1.96.0 build -p yrl_windows --release --locked --no-default-features --target x86_64-pc-windows-msvc
           $packageDir = Join-Path $PWD 'dist/windows-client-preview'
           dotnet publish windows/Yrl.Client/Yrl.Client.csproj -c Release -r win-x64 --self-contained false -o $packageDir
-          Copy-Item target/release/yrl_windows.dll $packageDir
+          Copy-Item (Join-Path $env:CARGO_TARGET_DIR 'x86_64-pc-windows-msvc/release/yrl_windows.dll') $packageDir
           Copy-Item windows/README.md (Join-Path $packageDir 'README.md')
           $smoke = Start-Process -FilePath (Join-Path $packageDir 'Yrl.Client.exe') -ArgumentList '--selftest-identity' -Wait -PassThru
           if ($smoke.ExitCode -ne 0) { throw "Windows identity smoke test failed: $($smoke.ExitCode)" }
+          python tools/build_manifest.py create --artifact (Join-Path $packageDir 'yrl_windows.dll') --probe (Join-Path $packageDir 'Yrl.Client.exe') --role windows-client --expected-features '' --output (Join-Path $packageDir 'build-capabilities.json')
+          python tools/build_manifest.py verify --artifact (Join-Path $packageDir 'yrl_windows.dll') --probe (Join-Path $packageDir 'Yrl.Client.exe') --expected-features '' --manifest (Join-Path $packageDir 'build-capabilities.json')
           Get-ChildItem $packageDir -File | Sort-Object Name | ForEach-Object { $sum = (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant(); "$sum  $($_.Name)" } | Set-Content -Encoding ascii (Join-Path $packageDir 'SHA256SUMS')
       - name: Upload unsigned preview package
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
