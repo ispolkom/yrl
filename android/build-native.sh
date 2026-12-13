@@ -10,6 +10,7 @@ esac
 : "${ANDROID_NDK_HOME:?Set ANDROID_NDK_HOME to an installed NDK}"
 root=$(cd "$(dirname "$0")/.." && pwd)
 toolchain="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
+grep -Eq '^Pkg.Revision = 27\.2\.12479018$' "$ANDROID_NDK_HOME/source.properties" || { echo "Android NDK 27.2.12479018 required" >&2; exit 1; }
 [[ $(rustc --version) == 'rustc 1.96.0 '* ]] || { echo "Rust 1.96.0 required" >&2; exit 1; }
 stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT

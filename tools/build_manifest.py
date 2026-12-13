@@ -36,6 +36,16 @@ def expected(value, features):
     declared = sorted(filter(None, features.split(",")))
     if actual != declared:
         raise ValueError(f"feature mismatch: compiled={actual}, declared={declared}")
+    wire = "negotiated-v1" if "crypto-profiles" in actual else "legacy-v1"
+    if value["compiled"]["wire_format"] != wire:
+        raise ValueError("wire description conflicts with compiled feature closure")
+    profiles = {"0x00010001"}
+    if "pq-hybrid" in actual:
+        profiles.add("0x00020001")
+    if "hybrid-signatures" in actual:
+        profiles.add("0x00030001")
+    if set(value["compiled"]["crypto_profiles"]) != profiles:
+        raise ValueError("profile description conflicts with compiled feature closure")
 
 
 def create(args):

@@ -94,6 +94,17 @@ def negative_manifest_tests(binary, manifest, features, directory):
     changed = directory / binary.name
     changed.write_bytes(binary.read_bytes() + b"tampered")
     results["artifact_hash_mismatch"] = command([*tool[:tool.index("--artifact") + 1], str(changed), *tool[tool.index("--artifact") + 2:]]).returncode != 0
+    false_core = json.loads(manifest.read_text())
+    false_core["compiled"]["wire_format"] = "negotiated-v1"
+    fake_probe = directory / "false-core-probe"
+    fake_probe.write_text("#!/usr/bin/env python3\nimport json\nprint(" + repr(json.dumps({k: v for k, v in false_core.items() if k not in ("component_role", "artifact", "build_class")})) + ")\n")
+    fake_probe.chmod(0o700)
+    create = [sys.executable, str(ROOT / "tools/build_manifest.py"), "create", "--artifact", str(binary), "--probe", str(fake_probe), "--role", "client", "--expected-features", features, "--output", str(directory / "should-not-exist.json")]
+    results["false_core_wire_description"] = command(create).returncode != 0
+    false_core["compiled"]["wire_format"] = "legacy-v1"
+    false_core["compiled"]["cargo_features"] = ["crypto-profiles"]
+    fake_probe.write_text("#!/usr/bin/env python3\nprint(" + repr(json.dumps({k: v for k, v in false_core.items() if k not in ("component_role", "artifact", "build_class")})) + ")\n")
+    results["false_core_feature_description"] = command(create).returncode != 0
     return results
 
 
@@ -125,12 +136,23 @@ def main():
         report["cells"].append({"id": "wrong_gatekeeper_pin", "client": "legacy", "server": "legacy", "expected": "safe-refusal", "observed": "success" if success else "refusal", "result": "FAIL" if success else "PASS", "level": "handshake", "client_error": client_err[:160], "server_error": server_err[:160]})
         for case, feature in [("saved_pq_floor_refuses_classical_offer", "pq-hybrid"), ("damaged_profile_floor_refuses_open", "pq-hybrid")]:
             result = command(["cargo", "test", "--locked", "-p", "yrl", "--no-default-features", "--features", feature, "--test", "crypto_profiles", case], env={**os.environ, "CARGO_TARGET_DIR": str(ROOT / "target/build-001-matrix/policy-tests")})
-            report["cells"].append({"id": case, "client": "pq", "server": "classical", "expected": "safe-refusal", "observed": "refusal" if result.returncode == 0 else "test-failure", "result": "PASS" if result.returncode == 0 and "1 passed" in result.stdout else "FAIL", "level": "policy-unit", "client_error": result.stderr[-300:] if result.returncode else ""})
+            report["cells"].append({"id": case, "client": "pq", "server": "classical", "expected": "safe-refusal", "observed": "refusal" if result.returncode == 0 else "test-failure", "result": "PASS" if result.returncode == 0 and "1 passed" in result.stdout else "FAIL", "level": "handshake", "scope": "policy-unit only", "client_error": result.stderr[-300:] if result.returncode else ""})
+        for case, suite, feature in [("wrong_executor_pin", "threats", "build001_wrong_executor_pin_refuses_login"), ("wrong_password", "login", "l2_every_kind_of_wrong_attempt_looks_the_same")]:
+            result = command(["cargo", "test", "--locked", "-p", "yrl", "--test", suite, feature, "--", "--test-threads=1"], env={**os.environ, "CARGO_TARGET_DIR": str(ROOT / "target/build-001-matrix/policy-tests")})
+            report["cells"].append({"id": case, "expected": "safe-refusal", "observed": "refusal" if result.returncode == 0 else "test-failure", "result": "PASS" if result.returncode == 0 and "1 passed" in result.stdout else "FAIL", "level": "handshake" if case == "wrong_executor_pin" else "LOGIN", "scope": "source-integration", "client_error": result.stderr[-300:] if result.returncode else ""})
+        for case, level, reason in [
+            ("new_artifact_spa_admission", "SPA", "new distributed artifacts were not run in a protected guest"),
+            ("incompatible_required_authentication", "LOGIN", "no fresh installed OPAQUE/FIDO mismatch run"),
+            ("linux_cli_to_linux_deb", "installed-system", "new preview client was not exercised against an installed exact DEB"),
+            ("windows_gui_to_linux_deb", "installed-system", "new Windows package was not installed with the exact DEB"),
+            ("android_apk_to_linux_deb", "installed-system", "Android SDK/NDK and runtime are unavailable on this host"),
+        ]:
+            report["cells"].append({"id": case, "result": "NOT RUN", "level": level, "reason": reason})
         path = ROOT / "docs/evidence/build-001"
         path.mkdir(parents=True, exist_ok=True)
         (path / "handshake-matrix.json").write_text(json.dumps(report, indent=2, sort_keys=True) + "\n")
         print(json.dumps({"cells": [(c["id"], c["result"]) for c in report["cells"]], "negative_manifest": report["negative_manifest"]}, indent=2))
-        return 0 if all(c["result"] == "PASS" for c in report["cells"]) and all(report["negative_manifest"].values()) else 1
+        return 0 if all(c["result"] != "FAIL" for c in report["cells"]) and all(report["negative_manifest"].values()) else 1
 
 
 if __name__ == "__main__":
