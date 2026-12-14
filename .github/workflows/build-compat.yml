@@ -6,6 +6,8 @@ on:
       - Cargo.lock
       - crates/yrl/**
       - tools/build_001_matrix.py
+      - tools/test_build_001_matrix.py
+      - tools/test_build_manifest.py
       - tools/build_manifest.py
       - .github/workflows/build-compat.yml
   pull_request:
@@ -22,12 +24,13 @@ jobs:
       - name: Run cross-build and false-label matrix
         run: |
           rustup default 1.96.0
+          python3 -m unittest discover -s tools -p 'test_build_*.py'
           python3 tools/build_001_matrix.py
       - name: Upload preview evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: build-001-handshake-preview
-          path: docs/evidence/build-001/handshake-matrix.json
+          path: docs/evidence/build-001-r2/handshake-matrix.json
           if-no-files-found: warn
           retention-days: 7

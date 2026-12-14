@@ -35,6 +35,33 @@ pub extern "system" fn Java_org_yrl_android_NativeBridge_buildCapabilities(
 ) -> jstring {
     text(&mut env, &yrl::build_capabilities::json(yrl::build_capabilities::ComponentRole::AndroidClient))
 }
+
+#[cfg(target_os = "android")]
+#[no_mangle]
+pub extern "system" fn Java_org_yrl_android_NativeBridge_loadedModulePath(
+    mut env: JNIEnv, _: JClass,
+) -> jstring {
+    use std::ffi::{c_char, c_int, c_void, CStr};
+    #[repr(C)]
+    struct DlInfo {
+        fname: *const c_char,
+        fbase: *mut c_void,
+        sname: *const c_char,
+        saddr: *mut c_void,
+    }
+    #[link(name = "dl")]
+    unsafe extern "C" {
+        fn dladdr(addr: *const c_void, info: *mut DlInfo) -> c_int;
+    }
+    let mut info = DlInfo { fname: std::ptr::null(), fbase: std::ptr::null_mut(),
+                            sname: std::ptr::null(), saddr: std::ptr::null_mut() };
+    let address = Java_org_yrl_android_NativeBridge_buildCapabilities as *const c_void;
+    let path = unsafe {
+        if dladdr(address, &mut info) == 0 || info.fname.is_null() { None }
+        else { CStr::from_ptr(info.fname).to_str().ok() }
+    };
+    text(&mut env, path.unwrap_or(""))
+}
 fn sessions() -> &'static Mutex<HashMap<u64, Arc<Client>>> {
     SESSIONS.get_or_init(|| Mutex::new(HashMap::new()))
 }

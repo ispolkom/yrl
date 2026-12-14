@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 import pathlib
+import re
 import select
 import socket
 import subprocess
@@ -13,13 +14,16 @@ import tempfile
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 PROFILES = {"legacy": "", "negotiated": "crypto-profiles", "pq": "pq-hybrid"}
 EXPECTED = {"legacy": "", "negotiated": "crypto-profiles", "pq": "crypto-profiles,pq-hybrid"}
+CLASSICAL = 0x00010001
+PQ_HYBRID = 0x00020001
+VALID_PROFILES = {CLASSICAL, PQ_HYBRID, 0x00030001}
 CASES = [
-    ("legacy_to_negotiated", "legacy", "negotiated", False, None, None),
-    ("negotiated_to_legacy", "negotiated", "legacy", False, None, None),
-    ("pq_required_to_classical", "pq", "negotiated", False, "pq", None),
-    ("legacy_to_legacy", "legacy", "legacy", True, None, None),
-    ("negotiated_to_negotiated", "negotiated", "negotiated", True, None, None),
-    ("pq_required_to_pq", "pq", "pq", True, "pq", "pq"),
+    ("legacy_to_negotiated", "legacy", "negotiated", None, None, None),
+    ("negotiated_to_legacy", "negotiated", "legacy", None, None, None),
+    ("pq_required_to_classical", "pq", "negotiated", None, "pq", None),
+    ("legacy_to_legacy", "legacy", "legacy", CLASSICAL, None, None),
+    ("negotiated_to_negotiated", "negotiated", "negotiated", CLASSICAL, None, None),
+    ("pq_required_to_pq", "pq", "pq", PQ_HYBRID, "pq", "pq"),
 ]
 
 
@@ -79,13 +83,25 @@ def handshake(client, server, client_dir, server_dir, server_public, authorized_
             process.communicate()
 
 
-def assess(outcome, should_succeed):
-    client_ok = outcome["client_rc"] == 0 and outcome["client_out"].startswith("OK 0x")
-    server_ok = outcome["server_rc"] == 0 and outcome["server_out"].startswith("OK 0x")
-    if should_succeed:
-        return client_ok and server_ok and outcome["client_out"] == outcome["server_out"]
+def assess(outcome, expected_profile):
+    if expected_profile is not None:
+        if expected_profile not in VALID_PROFILES:
+            raise ValueError(f"unknown expected profile: {expected_profile:#x}")
+        if outcome["client_rc"] != 0 or outcome["server_rc"] != 0:
+            return False
+        profiles = []
+        for side in ("client", "server"):
+            match = re.fullmatch(r"OK 0x([0-9a-f]{8})", outcome[f"{side}_out"])
+            if match is None:
+                return False
+            profile = int(match.group(1), 16)
+            if profile not in VALID_PROFILES:
+                return False
+            profiles.append(profile)
+        return profiles == [expected_profile, expected_profile]
+    if "OK" in outcome["client_out"] or "OK" in outcome["server_out"]:
+        return False
     return (outcome["client_rc"] == 1 and outcome["server_rc"] == 1
-            and not client_ok and not server_ok
             and "Error: early eof" in outcome["client_err"]
             and "Error: server rejected handshake" in outcome["server_err"]
             and "timeout" not in (outcome["client_err"] + outcome["server_err"]).lower())
@@ -93,8 +109,20 @@ def assess(outcome, should_succeed):
 
 def negative_manifest_tests(binary, manifest, features, directory):
     tool = [sys.executable, str(ROOT / "tools/build_manifest.py"), "verify", "--artifact", str(binary), "--probe", str(binary), "--manifest", str(manifest), "--expected-features", features]
-    data = json.loads(manifest.read_text())
     results = {}
+    diagnostics = {}
+    def reject(label, args, expected_reason):
+        result = command(args)
+        results[label] = result.returncode == 1 and expected_reason in result.stderr
+        diagnostics[label] = {"exit_code": result.returncode, "expected_reason": expected_reason,
+                              "observed_stderr": result.stderr.strip(), "result": "PASS" if results[label] else "FAIL"}
+
+    def altered_manifest(label, mutate, reason="manifest differs from linked Rust core"):
+        forged = json.loads(manifest.read_text())
+        mutate(forged)
+        altered.write_text(json.dumps(forged))
+        reject(label, [*tool[:tool.index("--manifest") + 1], str(altered), *tool[tool.index("--manifest") + 2:]], reason)
+
     altered = directory / "tampered.json"
     for label, mutate in [
         ("forged_commit", lambda d: d.__setitem__("git_commit", "0" * 40)),
@@ -102,42 +130,20 @@ def negative_manifest_tests(binary, manifest, features, directory):
         ("forged_target", lambda d: d.__setitem__("target", "aarch64-unknown-linux-gnu")),
         ("forged_crypto_profiles", lambda d: d["compiled"].__setitem__("crypto_profiles", [])),
     ]:
-        forged = json.loads(manifest.read_text())
-        mutate(forged)
-        altered.write_text(json.dumps(forged))
-        results[label] = command([*tool[:tool.index("--manifest") + 1], str(altered), *tool[tool.index("--manifest") + 2:]]).returncode != 0
+        altered_manifest(label, mutate)
     copied_probe = directory / "substituted-probe"
     copied_probe.write_bytes(binary.read_bytes())
     copied_probe.chmod(0o700)
-    results["substituted_probe"] = command([*tool[:tool.index("--probe") + 1], str(copied_probe), *tool[tool.index("--probe") + 2:]]).returncode != 0
-    data["compiled"]["wire_format"] = "forged"
-    altered.write_text(json.dumps(data))
-    results["tampered_manifest"] = command([*tool[:tool.index("--manifest") + 1], str(altered), *tool[tool.index("--manifest") + 2:]]).returncode != 0
-    data = json.loads(manifest.read_text())
-    data["compiled"]["cargo_features"] = ["crypto-profiles"]
-    altered.write_text(json.dumps(data))
-    results["forged_feature_manifest"] = command([*tool[:tool.index("--manifest") + 1], str(altered), *tool[tool.index("--manifest") + 2:]]).returncode != 0
-    data = json.loads(manifest.read_text())
-    data["component_role"] = "server"
-    altered.write_text(json.dumps(data))
-    results["forged_component_role"] = command([*tool[:tool.index("--manifest") + 1], str(altered), *tool[tool.index("--manifest") + 2:]]).returncode != 0
+    reject("substituted_probe", [*tool[:tool.index("--probe") + 1], str(copied_probe), *tool[tool.index("--probe") + 2:]], "executable probe must be the exact artifact")
+    altered_manifest("tampered_manifest", lambda d: d["compiled"].__setitem__("wire_format", "forged"))
+    altered_manifest("forged_feature_manifest", lambda d: d["compiled"].__setitem__("cargo_features", ["crypto-profiles"]))
+    altered_manifest("forged_component_role", lambda d: d.__setitem__("component_role", "server"), "component role conflicts with artifact name")
     wrong = "crypto-profiles" if features != "crypto-profiles" else ""
-    results["false_feature_description"] = command([*tool[:tool.index("--expected-features") + 1], wrong]).returncode != 0
+    reject("false_feature_description", [*tool[:tool.index("--expected-features") + 1], wrong], "feature mismatch")
     changed = directory / binary.name
     changed.write_bytes(binary.read_bytes() + b"tampered")
-    results["artifact_hash_mismatch"] = command([*tool[:tool.index("--artifact") + 1], str(changed), *tool[tool.index("--artifact") + 2:]]).returncode != 0
-    false_core = json.loads(manifest.read_text())
-    false_core["compiled"]["wire_format"] = "negotiated-v1"
-    fake_probe = directory / "false-core-probe"
-    fake_probe.write_text("#!/usr/bin/env python3\nprint(" + repr(json.dumps({k: v for k, v in false_core.items() if k not in ("artifact", "build_class")})) + ")\n")
-    fake_probe.chmod(0o700)
-    create = [sys.executable, str(ROOT / "tools/build_manifest.py"), "create", "--artifact", str(binary), "--probe", str(fake_probe), "--role", "handshake-probe", "--expected-features", features, "--output", str(directory / "should-not-exist.json")]
-    results["false_core_wire_description"] = command(create).returncode != 0
-    false_core["compiled"]["wire_format"] = "legacy-v1"
-    false_core["compiled"]["cargo_features"] = ["crypto-profiles"]
-    fake_probe.write_text("#!/usr/bin/env python3\nprint(" + repr(json.dumps({k: v for k, v in false_core.items() if k not in ("artifact", "build_class")})) + ")\n")
-    results["false_core_feature_description"] = command(create).returncode != 0
-    return results
+    reject("artifact_hash_mismatch", [*tool[:tool.index("--artifact") + 1], str(changed), *tool[tool.index("--artifact") + 2:]], "artifact hash or name mismatch")
+    return results, diagnostics
 
 
 def main():
@@ -154,18 +160,18 @@ def main():
         report = {"schema_version": 1, "level": "handshake", "builds": {}, "cells": [], "negative_manifest": {}}
         for name, (binary, manifest) in built.items():
             report["builds"][name] = {"sha256": hashlib.sha256(binary.read_bytes()).hexdigest(), "capabilities": json.loads(manifest.read_text())}
-        report["negative_manifest"] = negative_manifest_tests(*built["legacy"], PROFILES["legacy"], output)
-        for name, client, server, should_succeed, cp, sp in CASES:
+        report["negative_manifest"], report["negative_manifest_diagnostics"] = negative_manifest_tests(*built["legacy"], PROFILES["legacy"], output)
+        for name, client, server, expected_profile, cp, sp in CASES:
             outcome = handshake(built[client][0], built[server][0], client_dir, server_dir, server_public.stdout.strip(), client_public.stdout.strip(), cp, sp)
-            correct = assess(outcome, should_succeed)
-            report["cells"].append({"id": name, "client": client, "server": server, "expected": "success" if should_succeed else "safe-refusal", "observed": outcome, "result": "PASS" if correct else "FAIL", "level": "handshake"})
+            correct = assess(outcome, expected_profile)
+            report["cells"].append({"id": name, "client": client, "server": server, "expected": f"profile 0x{expected_profile:08x}" if expected_profile is not None else "safe-refusal", "observed": outcome, "result": "PASS" if correct else "FAIL", "level": "handshake"})
         stranger_dir = output / "stranger"
         stranger = command([str(built["legacy"][0]), "keygen", str(stranger_dir)])
         if stranger.returncode: raise RuntimeError("stranger key generation failed")
         outcome = handshake(built["legacy"][0], built["legacy"][0], stranger_dir, server_dir, server_public.stdout.strip(), client_public.stdout.strip(), None, None)
-        report["cells"].append({"id": "unknown_device_key", "client": "legacy", "server": "legacy", "expected": "safe-refusal", "observed": outcome, "result": "PASS" if assess(outcome, False) else "FAIL", "level": "handshake"})
+        report["cells"].append({"id": "unknown_device_key", "client": "legacy", "server": "legacy", "expected": "safe-refusal", "observed": outcome, "result": "PASS" if assess(outcome, None) else "FAIL", "level": "handshake"})
         outcome = handshake(built["legacy"][0], built["legacy"][0], client_dir, server_dir, stranger.stdout.strip(), client_public.stdout.strip(), None, None)
-        report["cells"].append({"id": "wrong_gatekeeper_pin", "client": "legacy", "server": "legacy", "expected": "safe-refusal", "observed": outcome, "result": "PASS" if assess(outcome, False) else "FAIL", "level": "handshake"})
+        report["cells"].append({"id": "wrong_gatekeeper_pin", "client": "legacy", "server": "legacy", "expected": "safe-refusal", "observed": outcome, "result": "PASS" if assess(outcome, None) else "FAIL", "level": "handshake"})
         for case, feature in [("saved_pq_floor_refuses_classical_offer", "pq-hybrid"), ("damaged_profile_floor_refuses_open", "pq-hybrid")]:
             result = command(["cargo", "test", "--locked", "-p", "yrl", "--no-default-features", "--features", feature, "--test", "crypto_profiles", case], env={**os.environ, "CARGO_TARGET_DIR": str(ROOT / "target/build-001-matrix/policy-tests")})
             report["cells"].append({"id": case, "client": "pq", "server": "classical", "expected": "safe-refusal", "observed": "refusal" if result.returncode == 0 else "test-failure", "result": "PASS" if result.returncode == 0 and "1 passed" in result.stdout else "FAIL", "level": "pre-handshake policy", "scope": "policy-unit only", "client_error": result.stderr[-300:] if result.returncode else ""})
@@ -187,9 +193,9 @@ def main():
             ("android_apk_to_linux_deb", "installed-system", "Android SDK/NDK and runtime are unavailable on this host"),
         ]:
             report["cells"].append({"id": case, "result": "NOT RUN", "level": level, "reason": reason})
-        path = ROOT / "docs/evidence/build-001"
-        path.mkdir(parents=True, exist_ok=True)
-        (path / "handshake-matrix.json").write_text(json.dumps(report, indent=2, sort_keys=True) + "\n")
+        path = ROOT / "docs/evidence/build-001-r2/handshake-matrix.json"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(report, indent=2, sort_keys=True) + "\n")
         print(json.dumps({"cells": [(c["id"], c["result"]) for c in report["cells"]], "negative_manifest": report["negative_manifest"]}, indent=2))
         return 0 if all(c["result"] != "FAIL" for c in report["cells"]) and all(report["negative_manifest"].values()) else 1
 

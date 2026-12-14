@@ -17,7 +17,10 @@ out=$(cd "$out" && pwd)
 target=x86_64-unknown-linux-gnu
 args=(build --release --locked --target "$target" --no-default-features -p yrl --bins)
 [[ -z "$features" ]] || args+=(--features "$features")
-export CARGO_TARGET_DIR="$out/build-target"
+export CARGO_TARGET_DIR="${YRL_BUILD_TARGET_DIR:-$out/build-target}"
+mkdir -p "$CARGO_TARGET_DIR"
+CARGO_TARGET_DIR=$(cd "$CARGO_TARGET_DIR" && pwd)
+export CARGO_TARGET_DIR
 cd "$root"
 cargo "${args[@]}"
 mkdir "$out/artifacts" "$out/capabilities"

@@ -6,7 +6,7 @@ import pathlib
 import select
 import subprocess
 import sys
-from build_001_matrix import assess
+from build_001_matrix import assess, CLASSICAL
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 KEY = pathlib.Path.home() / ".ssh/yrl-lab"
@@ -39,8 +39,8 @@ def main():
                     raise RuntimeError(f"guest artifact hash mismatch: {node}/{profile}")
         server_pub = ssh("server", f"{paths['server']}/legacy keygen {paths['server']}/keys")
         client_pub = ssh("client", f"{paths['client']}/legacy keygen {paths['client']}/keys")
-        cases = [("legacy_to_legacy", "legacy", "legacy", True), ("legacy_to_negotiated", "legacy", "negotiated", False), ("negotiated_to_legacy", "negotiated", "legacy", False)]
-        for index, (name, client, server, expected) in enumerate(cases):
+        cases = [("legacy_to_legacy", "legacy", "legacy", CLASSICAL), ("legacy_to_negotiated", "legacy", "negotiated", None), ("negotiated_to_legacy", "negotiated", "legacy", None)]
+        for index, (name, client, server, expected_profile) in enumerate(cases):
             port = 23410 + index
             remote = f"{paths['server']}/{server} server 192.168.77.11:{port} {paths['server']}/keys {client_pub}"
             args = ["ssh", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes", "-i", str(KEY), "-p", str(NODES["server"]), "codex@127.0.0.1", remote]
@@ -56,7 +56,7 @@ def main():
                 observed = {"client_rc": outcome.returncode, "server_rc": proc.returncode,
                             "client_out": outcome.stdout.strip(), "server_out": server_out.strip(),
                             "client_err": outcome.stderr.strip(), "server_err": server_err.strip()}
-                results.append({"id": name, "client": client, "server": server, "level": "handshake", "scope": "existing Debian server/client VMs; no SPA or installed services", "expected": "success" if expected else "safe-refusal", "observed": observed, "result": "PASS" if assess(observed, expected) else "FAIL"})
+                results.append({"id": name, "client": client, "server": server, "level": "handshake", "scope": "existing Debian server/client VMs; no SPA or installed services", "expected": f"profile 0x{expected_profile:08x}" if expected_profile is not None else "safe-refusal", "observed": observed, "result": "PASS" if assess(observed, expected_profile) else "FAIL"})
             finally:
                 if proc.poll() is None:
                     proc.kill()
@@ -64,7 +64,8 @@ def main():
     finally:
         for node, path in paths.items():
             ssh(node, f"rm -rf -- {path}")
-    evidence = ROOT / "docs/evidence/build-001/vm-handshake-matrix.json"
+    evidence = ROOT / "docs/evidence/build-001-r2/vm-handshake-matrix.json"
+    evidence.parent.mkdir(parents=True, exist_ok=True)
     evidence.write_text(json.dumps({"schema_version": 1, "cells": results, "probe_sha256": {name: hashlib.sha256(path.read_bytes()).hexdigest() for name, path in PROBES.items()}, "source": "existing BSI Debian VMs"}, indent=2) + "\n")
     print(json.dumps(results, indent=2))
     return 0 if all(row["result"] == "PASS" for row in results) else 1

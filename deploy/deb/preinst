@@ -1,0 +1,14 @@
+#!/bin/sh
+set -eu
+case "${1:-}" in
+  install)
+    if [ -e /opt/yrl/current ] || [ -L /opt/yrl/current ]; then
+      echo 'Existing YRL generation present; refusing automatic replacement.' >&2
+      exit 1
+    fi
+    ;;
+  upgrade)
+    echo 'Automatic YRL package upgrade is disabled; use a reviewed release transition.' >&2
+    exit 1
+    ;;
+esac

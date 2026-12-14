@@ -1,0 +1,17 @@
+#!/bin/sh
+set -eu
+case "${1:-}" in
+  configure)
+    (cd / && sha256sum -c /usr/share/yrl/SHA256SUMS >/dev/null)
+    printf 'y\n' | /usr/share/yrl/install.sh prepare /usr/lib/yrl/bootstrap
+    for name in yrl yrld yrl-relay yrl-audit yrl-release yrl-update; do
+      cmp -s "/usr/lib/yrl/bootstrap/$name" "/opt/yrl/current/$name" || {
+        echo "Installed $name differs from package; refusing configuration." >&2
+        exit 1
+      }
+    done
+    : > /var/lib/yrl/.deb-managed
+    chmod 0600 /var/lib/yrl/.deb-managed
+    echo 'YRL preview prepared but not started. Authorize a lab device and account, fix layout, then explicitly start.'
+    ;;
+esac

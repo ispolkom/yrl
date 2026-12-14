@@ -9,15 +9,24 @@ namespace Yrl.Client;
 internal static class Native
 {
     private static readonly string NativePath = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "yrl_windows.dll"));
+    private static readonly object LoadLock = new();
+    private static IntPtr LoadedHandle;
 
     static Native()
     {
         NativeLibrary.SetDllImportResolver(typeof(Native).Assembly, (name, assembly, searchPath) =>
         {
             if (name != "yrl_windows.dll") return IntPtr.Zero;
-            return NativeLibrary.Load(NativePath);
+            lock (LoadLock)
+            {
+                if (LoadedHandle == IntPtr.Zero) LoadedHandle = NativeLibrary.Load(NativePath);
+                return LoadedHandle;
+            }
         });
     }
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern uint GetModuleFileName(IntPtr module, StringBuilder path, uint capacity);
 
     [DllImport("yrl_windows.dll", EntryPoint = "yrl_win_build_capabilities", CallingConvention = CallingConvention.Cdecl)]
     private static extern int BuildCapabilitiesNative(byte[] output, nuint capacity);
@@ -32,7 +41,16 @@ internal static class Native
         using var document = System.Text.Json.JsonDocument.Parse(core);
         if (document.RootElement.GetProperty("component_role").GetString() != "windows-client")
             throw new InvalidOperationException("Unexpected native role");
-        var hash = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(NativePath))).ToLowerInvariant();
+        var path = new StringBuilder(32768);
+        var lengthOfPath = GetModuleFileName(LoadedHandle, path, (uint)path.Capacity);
+        if (lengthOfPath == 0 || lengthOfPath >= path.Capacity)
+            throw new InvalidOperationException("Could not identify loaded native module");
+        var loadedPath = Path.GetFullPath(path.ToString());
+        if (!string.Equals(loadedPath, NativePath, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("Loaded native module differs from packaged DLL");
+        // This is a hash of the on-disk file identified by the loaded module handle.
+        // It is not a measurement of relocated process memory.
+        var hash = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(loadedPath))).ToLowerInvariant();
         var node = System.Text.Json.Nodes.JsonNode.Parse(core)!.AsObject();
         node["loaded_artifact_sha256"] = hash;
         return node.ToJsonString();
