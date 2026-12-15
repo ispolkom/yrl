@@ -1,0 +1,65 @@
+{
+  "schema": 1,
+  "source_commit": "b127dee01d941ab8206e3dcc586d533813e291d6",
+  "source_checkout_clean": true,
+  "rustc": "rustc 1.96.0 (ac68faa20 2026-05-25)",
+  "cargo_lock_sha256": "a4c00ee48fbac9cba47a2f3ce92333365c99e299495a36cd9f7a359184eac21c",
+  "artifacts": {
+    "release_deb": {
+      "path": "/mnt/ssd480/projects/yrl-build001-r2-b127-deb-release/yrl-server_0.0.1+gitb127dee01d94.build001r2-1_amd64.deb",
+      "sha256": "546552541b526dc86da2559fd6a73ffc286666cf5270c9a3119317b276fb2d35"
+    },
+    "release_yrl": {
+      "path": "/mnt/ssd480/projects/yrl-build001-r2-b127-release/artifacts/yrl",
+      "sha256": "ed3ff1366dee8834ac08b7aea0a6cc466f2edfcbd557e67e2575e56b54766d3a"
+    },
+    "release_yrld": {
+      "path": "/mnt/ssd480/projects/yrl-build001-r2-b127-release/artifacts/yrld",
+      "sha256": "913a2f6e16067b84adf9285aae471cbb8e7ae848dc4913dbf3520c3c8b6320f5"
+    },
+    "negotiated_deb": {
+      "path": "/mnt/ssd480/projects/yrl-build001-r2-b127-deb-negotiated/yrl-server_0.0.1+gitb127dee01d94.build001r2-1_amd64.deb",
+      "sha256": "e4c14b6e1723851c79b0db7290ee27eca8c0719a2750edd2f8c21e6ee0701958"
+    },
+    "negotiated_yrl": {
+      "path": "/mnt/ssd480/projects/yrl-build001-r2-b127-negotiated/artifacts/yrl",
+      "sha256": "68f93c6d4d40357370781d697fe3a52a9615ca7467fc60e3ecd19d832d488190"
+    },
+    "negotiated_yrld": {
+      "path": "/mnt/ssd480/projects/yrl-build001-r2-b127-negotiated/artifacts/yrld",
+      "sha256": "edfc60bd3f4db18bbbeae13a55ff538deb3fdac86117e41e814c788bc67d3b7a"
+    },
+    "pq_deb": {
+      "path": "/mnt/ssd480/projects/yrl-build001-r2-b127-deb-pq/yrl-server_0.0.1+gitb127dee01d94.build001r2-1_amd64.deb",
+      "sha256": "10bf5e1e40134bca15162970407cf51537c71454533a3823f48d6368953b47ba"
+    },
+    "pq_yrl": {
+      "path": "/mnt/ssd480/projects/yrl-build001-r2-b127-pq/artifacts/yrl",
+      "sha256": "d6915c2668115b750076e56087b22efa3b4bd4fbaab9ecd83438b8fe7e7b325f"
+    },
+    "pq_yrld": {
+      "path": "/mnt/ssd480/projects/yrl-build001-r2-b127-pq/artifacts/yrld",
+      "sha256": "f84b47068fae8e9a367cae2459b4481d444cc1250b451de9ca83fdec432fdb13"
+    },
+    "android_apk": {
+      "path": "/mnt/ssd480/projects/yrl-build001-r2-b127-android-apk/yrl-preview-debug.apk",
+      "sha256": "c578f0145cfe44fa6b12db0337c35165988e65246fb13c30c1300475c735b887"
+    },
+    "windows_actions_zip": {
+      "path": "/mnt/ssd480/projects/yrl-build001-r2-b127-windows-preview/artifact.zip",
+      "sha256": "172a2baf227e9675e48e8071ea5ded858d5e2fd6ade82b4509c5db2f26f9a9da"
+    },
+    "windows_dll": {
+      "path": "/mnt/ssd480/projects/yrl-build001-r2-b127-windows-preview/files/yrl_windows.dll",
+      "sha256": "15b50fb9928344360bb46373e69ce57f7400bebdc45cd259863943e15d53c844"
+    },
+    "windows_gui_exe": {
+      "path": "/mnt/ssd480/projects/yrl-build001-r2-b127-windows-preview/files/Yrl.Client.exe",
+      "sha256": "fc3156667f2dcde12e095d39cc5769b3d062d5c627afd638a151aa4dc9ed51e3"
+    },
+    "windows_lab_iso": {
+      "path": "/mnt/ssd480/projects/yrl-build001-r2-b127-windows-preview/b127-preview.iso",
+      "sha256": "07126033b7339080fcd2679540d38cebf6f1ee1f75b5924f438c02c97245a63d"
+    }
+  }
+}

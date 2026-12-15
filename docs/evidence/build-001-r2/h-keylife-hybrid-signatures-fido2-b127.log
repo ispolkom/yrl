@@ -1,0 +1,11 @@
+Tue Dec 15 19:39:44 UTC 2026
+source_commit=b127dee01d941ab8206e3dcc586d533813e291d6
+2d6cf8172245014027a01d47e5837dd081aee17f626cb749cd34c6187a31253c  /mnt/ssd480/projects/yrl/target/debug/deps/keylife-e2bc799929180b8d
+guest=yrl-build001-r2-client (Debian 12; five YRL services inactive)
+
+running 1 test
+test encrypted_recovery_rotation_revocation_and_legacy_migration ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.16s
+
+exit_code=0

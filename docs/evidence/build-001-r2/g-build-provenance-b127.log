@@ -1,0 +1,9 @@
+clean_worktree=/mnt/ssd480/projects/yrl-build001-r2-clean
+commit=b127dee01d941ab8206e3dcc586d533813e291d6
+status_porcelain=CLEAN
+rustc 1.96.0 (ac68faa20 2026-05-25)
+cargo 1.96.0 (30a34c682 2026-05-25)
+a4c00ee48fbac9cba47a2f3ce92333365c99e299495a36cd9f7a359184eac21c  Cargo.lock
+Linux target=x86_64-unknown-linux-gnu; cargo build --release --locked --target x86_64-unknown-linux-gnu --no-default-features -p yrl --bins [--features crypto-profiles|pq-hybrid]
+Android NDK=27.2.12479018; android/build-preview.sh OUT legacy; Rust targets=aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android; Gradle 8.9
+DEB: deploy/build-deb-preview.sh OUT RELEASE_DIR; package type=preview, no stable publication

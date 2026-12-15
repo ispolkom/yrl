@@ -1,0 +1,67 @@
+2026-12-15T03:24:15+0000 yrl-test-02 systemd[1]: Stopping yrl-gatekeeper.service - YRL gatekeeper (the only part that talks to the network)...
+2026-12-15T03:24:15+0000 yrl-test-02 systemd[1]: yrl-gatekeeper.service: Deactivated successfully.
+2026-12-15T03:24:15+0000 yrl-test-02 systemd[1]: Stopped yrl-gatekeeper.service - YRL gatekeeper (the only part that talks to the network).
+2026-12-15T03:24:15+0000 yrl-test-02 systemd[1]: Stopping yrl-firewall.service - YRL firewall program (the only one that changes the packet filter)...
+2026-12-15T03:24:15+0000 yrl-test-02 systemd[1]: yrl-firewall.service: Deactivated successfully.
+2026-12-15T03:24:15+0000 yrl-test-02 systemd[1]: Stopped yrl-firewall.service - YRL firewall program (the only one that changes the packet filter).
+2026-12-15T03:24:15+0000 yrl-test-02 systemd[1]: Stopping yrl-executor.service - YRL executor (acts for the logged-in person, as that person's system user)...
+2026-12-15T03:24:15+0000 yrl-test-02 systemd[1]: yrl-executor.service: Deactivated successfully.
+2026-12-15T03:24:15+0000 yrl-test-02 systemd[1]: Stopped yrl-executor.service - YRL executor (acts for the logged-in person, as that person's system user).
+2026-12-15T03:24:15+0000 yrl-test-02 systemd[1]: Stopping yrl-audit.service - YRL audit journal (hash chain, signed checkpoints)...
+2026-12-15T03:24:15+0000 yrl-test-02 systemd[1]: yrl-audit.service: Deactivated successfully.
+2026-12-15T03:24:15+0000 yrl-test-02 systemd[1]: Stopped yrl-audit.service - YRL audit journal (hash chain, signed checkpoints).
+2026-12-15T03:24:15+0000 yrl-test-02 systemd[1]: Starting yrl-audit.service - YRL audit journal (hash chain, signed checkpoints)...
+2026-12-15T03:24:15+0000 yrl-test-02 yrld[1405]: [yrld] audit ready on /run/yrl/audit/audit.sock
+2026-12-15T03:24:15+0000 yrl-test-02 systemd[1]: Started yrl-audit.service - YRL audit journal (hash chain, signed checkpoints).
+2026-12-15T03:24:15+0000 yrl-test-02 systemd[1]: Starting yrl-firewall.service - YRL firewall program (the only one that changes the packet filter)...
+2026-12-15T03:24:15+0000 yrl-test-02 systemd[1]: Starting yrl-executor.service - YRL executor (acts for the logged-in person, as that person's system user)...
+2026-12-15T03:24:15+0000 yrl-test-02 yrld[1409]: [yrld] firewall ready on /run/yrl/fw/firewall.sock
+2026-12-15T03:24:15+0000 yrl-test-02 systemd[1]: Started yrl-firewall.service - YRL firewall program (the only one that changes the packet filter).
+2026-12-15T03:24:15+0000 yrl-test-02 yrld[1412]: [yrld] executor ready on /run/yrl/exec/ipc.sock
+2026-12-15T03:24:15+0000 yrl-test-02 systemd[1]: Started yrl-executor.service - YRL executor (acts for the logged-in person, as that person's system user).
+2026-12-15T03:24:15+0000 yrl-test-02 systemd[1]: Starting yrl-gatekeeper.service - YRL gatekeeper (the only part that talks to the network)...
+2026-12-15T03:24:15+0000 yrl-test-02 yrld[1421]: [yrld] listening for knocks on 0.0.0.0:2223 (udp, never answers)
+2026-12-15T03:24:15+0000 yrl-test-02 yrld[1421]: [yrld] gatekeeper listening on 0.0.0.0:2222
+2026-12-15T03:24:15+0000 yrl-test-02 systemd[1]: Started yrl-gatekeeper.service - YRL gatekeeper (the only part that talks to the network).
+2026-12-15T03:24:23+0000 yrl-test-02 yrld[1421]: [yrld] spa: accepted
+2026-12-15T03:24:23+0000 yrl-test-02 yrld[1412]: [yrld] key accepted: 'bsi-r2'
+2026-12-15T03:24:23+0000 yrl-test-02 yrld[1412]: [yrld] login ok via 'bsi-r2'
+2026-12-15T03:24:23+0000 yrl-test-02 yrld[1412]: [yrld] session closed via 'end-to-end client'
+2026-12-15T03:24:23+0000 yrl-test-02 yrld[1421]: [yrld] spa: accepted
+2026-12-15T03:24:23+0000 yrl-test-02 yrld[1412]: [yrld] key accepted: 'bsi-r2'
+2026-12-15T03:24:23+0000 yrl-test-02 yrld[1412]: [yrld] resume refused via 'bsi-r2'
+2026-12-15T03:26:55+0000 yrl-test-02 systemd[1]: Stopping yrl-gatekeeper.service - YRL gatekeeper (the only part that talks to the network)...
+2026-12-15T03:26:55+0000 yrl-test-02 systemd[1]: yrl-gatekeeper.service: Deactivated successfully.
+2026-12-15T03:26:55+0000 yrl-test-02 systemd[1]: Stopped yrl-gatekeeper.service - YRL gatekeeper (the only part that talks to the network).
+2026-12-15T03:26:55+0000 yrl-test-02 systemd[1]: Stopping yrl-firewall.service - YRL firewall program (the only one that changes the packet filter)...
+2026-12-15T03:26:55+0000 yrl-test-02 systemd[1]: yrl-firewall.service: Deactivated successfully.
+2026-12-15T03:26:55+0000 yrl-test-02 systemd[1]: Stopped yrl-firewall.service - YRL firewall program (the only one that changes the packet filter).
+2026-12-15T03:26:55+0000 yrl-test-02 systemd[1]: Stopping yrl-executor.service - YRL executor (acts for the logged-in person, as that person's system user)...
+2026-12-15T03:26:55+0000 yrl-test-02 systemd[1]: yrl-executor.service: Deactivated successfully.
+2026-12-15T03:26:55+0000 yrl-test-02 systemd[1]: Stopped yrl-executor.service - YRL executor (acts for the logged-in person, as that person's system user).
+2026-12-15T03:26:55+0000 yrl-test-02 systemd[1]: Stopping yrl-audit.service - YRL audit journal (hash chain, signed checkpoints)...
+2026-12-15T03:26:55+0000 yrl-test-02 systemd[1]: yrl-audit.service: Deactivated successfully.
+2026-12-15T03:26:55+0000 yrl-test-02 systemd[1]: Stopped yrl-audit.service - YRL audit journal (hash chain, signed checkpoints).
+2026-12-15T03:27:18+0000 yrl-test-02 systemd[1]: Starting yrl-audit.service - YRL audit journal (hash chain, signed checkpoints)...
+2026-12-15T03:27:18+0000 yrl-test-02 yrld[1726]: [yrld] audit ready on /run/yrl/audit/audit.sock
+2026-12-15T03:27:18+0000 yrl-test-02 systemd[1]: Started yrl-audit.service - YRL audit journal (hash chain, signed checkpoints).
+2026-12-15T03:27:18+0000 yrl-test-02 systemd[1]: Starting yrl-firewall.service - YRL firewall program (the only one that changes the packet filter)...
+2026-12-15T03:27:18+0000 yrl-test-02 systemd[1]: Starting yrl-executor.service - YRL executor (acts for the logged-in person, as that person's system user)...
+2026-12-15T03:27:18+0000 yrl-test-02 yrld[1733]: [yrld] executor ready on /run/yrl/exec/ipc.sock
+2026-12-15T03:27:18+0000 yrl-test-02 systemd[1]: Started yrl-executor.service - YRL executor (acts for the logged-in person, as that person's system user).
+2026-12-15T03:27:18+0000 yrl-test-02 yrld[1730]: [yrld] firewall ready on /run/yrl/fw/firewall.sock
+2026-12-15T03:27:18+0000 yrl-test-02 systemd[1]: Started yrl-firewall.service - YRL firewall program (the only one that changes the packet filter).
+2026-12-15T03:27:18+0000 yrl-test-02 systemd[1]: Starting yrl-gatekeeper.service - YRL gatekeeper (the only part that talks to the network)...
+2026-12-15T03:27:18+0000 yrl-test-02 yrld[1742]: [yrld] listening for knocks on 0.0.0.0:2223 (udp, never answers)
+2026-12-15T03:27:18+0000 yrl-test-02 yrld[1742]: [yrld] gatekeeper listening on 0.0.0.0:2222
+2026-12-15T03:27:18+0000 yrl-test-02 systemd[1]: Started yrl-gatekeeper.service - YRL gatekeeper (the only part that talks to the network).
+2026-12-15T03:27:29+0000 yrl-test-02 yrld[1742]: [yrld] spa: accepted
+2026-12-15T03:27:30+0000 yrl-test-02 yrld[1733]: [yrld] key accepted: 'bsi-r2'
+2026-12-15T03:27:30+0000 yrl-test-02 yrld[1733]: [yrld] login ok via 'bsi-r2'
+2026-12-15T03:27:30+0000 yrl-test-02 yrld[1733]: [yrld] session closed via 'end-to-end client'
+2026-12-15T03:27:30+0000 yrl-test-02 yrld[1742]: [yrld] spa: accepted
+2026-12-15T03:27:30+0000 yrl-test-02 yrld[1733]: [yrld] key accepted: 'bsi-r2'
+2026-12-15T03:27:30+0000 yrl-test-02 yrld[1733]: [yrld] resume refused via 'bsi-r2'
+ordinary: 14 records, 2 checkpoints, 4 not yet sealed, sealed up to #8 (154c2834f2ff3ba3)
+security: 93 records, 3 checkpoints, 5 not yet sealed, sealed up to #86 (d038c4938257df08)
+all journals verify (2 archived, 0 deletion witnesses, 107 active records)

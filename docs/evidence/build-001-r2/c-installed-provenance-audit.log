@@ -1,0 +1,7 @@
+ordinary: 0 records, 0 checkpoints, 0 not yet sealed
+security: 1 records, 0 checkpoints, 1 not yet sealed
+all journals verify (0 archived, 0 deletion witnesses, 1 active records)
+832f1379acd6513f0d1ce94473a155d3c19ad4b31399bc8ceb4d7df548b1ab50  /opt/yrl/current/yrl
+ffc00a3d5e50d844a40a9bc50bccd159ca9a00a69f904433c35cf82ca9c714d8  /opt/yrl/current/yrld
+ffc00a3d5e50d844a40a9bc50bccd159ca9a00a69f904433c35cf82ca9c714d8  /usr/lib/yrl/bootstrap/yrld
+install ok installed 0.0.1+git22fe37e04abe.build001r2-1

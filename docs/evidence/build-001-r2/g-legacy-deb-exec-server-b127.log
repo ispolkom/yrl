@@ -1,0 +1,15 @@
+2026-12-15T19:24:14+0000 yrl-test-02 yrld[3806]: [yrld] connection dropped (gate handshake failed)
+2026-12-15T19:24:14+0000 yrl-test-02 yrld[3806]: [yrld] spa: accepted
+2026-12-15T19:24:14+0000 yrl-test-02 yrld[3806]: [yrld] connection dropped (gate handshake failed)
+2026-12-15T19:24:14+0000 yrl-test-02 yrld[3806]: [yrld] spa: accepted
+2026-12-15T19:24:14+0000 yrl-test-02 yrld[3806]: [yrld] connection dropped (gate handshake failed)
+2026-12-15T19:24:15+0000 yrl-test-02 yrld[3806]: [yrld] spa: accepted
+2026-12-15T19:24:34+0000 yrl-test-02 yrld[3806]: [yrld] spa: accepted
+2026-12-15T19:24:34+0000 yrl-test-02 yrld[3797]: [yrld] key accepted: 'bsi-r2'
+2026-12-15T19:24:34+0000 yrl-test-02 yrld[3797]: [yrld] login ok via 'bsi-r2'
+2026-12-15T19:24:34+0000 yrl-test-02 yrld[3797]: [yrld] exec started via 'end-to-end client'
+2026-12-15T19:24:34+0000 yrl-test-02 yrld[3797]: [yrld] connection lost (Io); the session is kept
+2026-12-15T19:24:34+0000 yrl-test-02 yrld[3797]: [yrld] session closed via 'end-to-end client'
+ordinary: 42 records, 9 checkpoints, 4 not yet sealed, sealed up to #36 (e8f054888d91db79)
+security: 658 records, 13 checkpoints, 79 not yet sealed, sealed up to #577 (bf095218d6a0866d)
+all journals verify (2 archived, 0 deletion witnesses, 700 active records)

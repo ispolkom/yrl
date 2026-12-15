@@ -1,0 +1,13 @@
+test_exact_profiles_required_on_both_sides (test_build_001_matrix.AssessTests.test_exact_profiles_required_on_both_sides) ... ok
+test_malformed_and_unsupported_success_claims_fail (test_build_001_matrix.AssessTests.test_malformed_and_unsupported_success_claims_fail) ... ok
+test_refusal_cannot_contain_success_evidence (test_build_001_matrix.AssessTests.test_refusal_cannot_contain_success_evidence) ... ok
+test_timeouts_crashes_and_unilateral_success_fail (test_build_001_matrix.AssessTests.test_timeouts_crashes_and_unilateral_success_fail) ... ok
+test_forged_feature_closure_rejected_for_its_contents (test_build_manifest.CoreDescriptionTests.test_forged_feature_closure_rejected_for_its_contents) ... ok
+test_forged_profile_rejected_for_its_contents (test_build_manifest.CoreDescriptionTests.test_forged_profile_rejected_for_its_contents) ... ok
+test_forged_wire_rejected_for_its_contents (test_build_manifest.CoreDescriptionTests.test_forged_wire_rejected_for_its_contents) ... ok
+test_valid_legacy_description (test_build_manifest.CoreDescriptionTests.test_valid_legacy_description) ... ok
+
+----------------------------------------------------------------------
+Ran 8 tests in 0.001s
+
+OK

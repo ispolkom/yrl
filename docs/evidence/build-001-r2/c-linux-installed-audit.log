@@ -1,0 +1,33 @@
+ordinary: 5 records, 0 checkpoints, 5 not yet sealed
+security: 29 records, 2 checkpoints, 6 not yet sealed, sealed up to #21 (ecdffe872289b4e7)
+all journals verify (0 archived, 0 deletion witnesses, 34 active records)
+Starting yrl-audit.service - YRL audit journal (hash chain, signed checkpoints)...
+[yrld] audit ready on /run/yrl/audit/audit.sock
+Started yrl-audit.service - YRL audit journal (hash chain, signed checkpoints).
+Starting yrl-executor.service - YRL executor (acts for the logged-in person, as that person's system user)...
+[yrld] executor ready on /run/yrl/exec/ipc.sock
+Started yrl-executor.service - YRL executor (acts for the logged-in person, as that person's system user).
+Starting yrl-gatekeeper.service - YRL gatekeeper (the only part that talks to the network)...
+[yrld] listening for knocks on 0.0.0.0:2223 (udp, never answers)
+[yrld] gatekeeper listening on 0.0.0.0:2222
+Started yrl-gatekeeper.service - YRL gatekeeper (the only part that talks to the network).
+[yrld] spa: accepted
+[yrld] spa: accepted
+[yrld] spa: accepted
+[yrld] spa: accepted
+[yrld] spa: accepted
+[yrld] spa: accepted
+[yrld] spa: accepted
+[yrld] spa: accepted
+[yrld] spa: accepted
+[yrld] spa: accepted
+[yrld] spa: accepted
+[yrld] key accepted: 'bsi-r2'
+[yrld] login ok via 'bsi-r2'
+[yrld] session closed via 'end-to-end client'
+[yrld] spa: accepted
+[yrld] key accepted: 'bsi-r2'
+[yrld] resume refused via 'bsi-r2'
+[yrld] spa: accepted
+[yrld] key accepted: 'bsi-r2'
+[yrld] login failed via 'bsi-r2': wrong password, or no such account

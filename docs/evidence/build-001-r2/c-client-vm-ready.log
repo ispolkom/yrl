@@ -1,0 +1,9 @@
+832f1379acd6513f0d1ce94473a155d3c19ad4b31399bc8ceb4d7df548b1ab50  /home/codex/r2-yrl
+600 /home/codex/r2-password
+700 /home/codex/r2-client
+PING 192.168.77.12 (192.168.77.12) 56(84) bytes of data.
+64 bytes from 192.168.77.12: icmp_seq=1 ttl=64 time=0.932 ms
+
+--- 192.168.77.12 ping statistics ---
+1 packets transmitted, 1 received, 0% packet loss, time 0ms
+rtt min/avg/max/mdev = 0.932/0.932/0.932/0.000 ms

@@ -1,0 +1,88 @@
+{
+  "cells": [
+    [
+      "legacy_to_negotiated",
+      "PASS"
+    ],
+    [
+      "negotiated_to_legacy",
+      "PASS"
+    ],
+    [
+      "pq_required_to_classical",
+      "PASS"
+    ],
+    [
+      "legacy_to_legacy",
+      "PASS"
+    ],
+    [
+      "negotiated_to_negotiated",
+      "PASS"
+    ],
+    [
+      "pq_required_to_pq",
+      "PASS"
+    ],
+    [
+      "unknown_device_key",
+      "PASS"
+    ],
+    [
+      "wrong_gatekeeper_pin",
+      "PASS"
+    ],
+    [
+      "saved_pq_floor_refuses_classical_offer",
+      "PASS"
+    ],
+    [
+      "damaged_profile_floor_refuses_open",
+      "PASS"
+    ],
+    [
+      "wrong_executor_pin",
+      "PASS"
+    ],
+    [
+      "wrong_password",
+      "PASS"
+    ],
+    [
+      "opaque_required_rejects_legacy_login",
+      "PASS"
+    ],
+    [
+      "new_artifact_spa_admission",
+      "NOT RUN"
+    ],
+    [
+      "fido_required_authentication",
+      "NOT RUN"
+    ],
+    [
+      "linux_cli_to_linux_deb",
+      "NOT RUN"
+    ],
+    [
+      "windows_gui_to_linux_deb",
+      "NOT RUN"
+    ],
+    [
+      "android_apk_to_linux_deb",
+      "NOT RUN"
+    ]
+  ],
+  "negative_manifest": {
+    "forged_commit": true,
+    "forged_architecture": true,
+    "forged_target": true,
+    "forged_crypto_profiles": true,
+    "substituted_probe": true,
+    "tampered_manifest": true,
+    "forged_feature_manifest": true,
+    "forged_component_role": true,
+    "false_feature_description": true,
+    "artifact_hash_mismatch": true
+  }
+}

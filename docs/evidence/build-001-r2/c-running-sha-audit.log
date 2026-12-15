@@ -1,0 +1,8 @@
+yrl-audit pid=921 ffc00a3d5e50d844a40a9bc50bccd159ca9a00a69f904433c35cf82ca9c714d8  /proc/921/exe
+yrl-broker pid=924 ffc00a3d5e50d844a40a9bc50bccd159ca9a00a69f904433c35cf82ca9c714d8  /proc/924/exe
+yrl-executor pid=932 ffc00a3d5e50d844a40a9bc50bccd159ca9a00a69f904433c35cf82ca9c714d8  /proc/932/exe
+yrl-firewall pid=925 ffc00a3d5e50d844a40a9bc50bccd159ca9a00a69f904433c35cf82ca9c714d8  /proc/925/exe
+yrl-gatekeeper pid=941 ffc00a3d5e50d844a40a9bc50bccd159ca9a00a69f904433c35cf82ca9c714d8  /proc/941/exe
+ordinary: 32 records, 5 checkpoints, 0 not yet sealed, sealed up to #30 (c4e46d270312c132)
+security: 132 records, 7 checkpoints, 0 not yet sealed, sealed up to #130 (c2b5cb0f37654ec3)
+all journals verify (0 archived, 0 deletion witnesses, 164 active records)

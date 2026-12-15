@@ -1,0 +1,32 @@
+0:	from all lookup local 
+10000:	from all fwmark 0xc0000/0xd0000 lookup legacy_system 
+13000:	from all fwmark 0x10063/0x1ffff lookup local_network 
+15000:	from all fwmark 0x0/0x10000 lookup legacy_system 
+16000:	from all fwmark 0x0/0x10000 lookup legacy_network 
+17000:	from all fwmark 0x0/0x10000 lookup local_network 
+23000:	from all fwmark 0x0/0xffff uidrange 0-0 lookup main 
+32000:	from all unreachable
+default via 10.0.2.2 dev eth0 
+10.0.2.0/24 dev eth0  proto kernel  scope link  src 10.0.2.15 
+broadcast 10.0.2.0 dev eth0  table local  proto kernel  scope link  src 10.0.2.15 
+local 10.0.2.15 dev eth0  table local  proto kernel  scope host  src 10.0.2.15 
+broadcast 10.0.2.255 dev eth0  table local  proto kernel  scope link  src 10.0.2.15 
+broadcast 127.0.0.0 dev lo  table local  proto kernel  scope link  src 127.0.0.1 
+local 127.0.0.0/8 dev lo  table local  proto kernel  scope host  src 127.0.0.1 
+local 127.0.0.1 dev lo  table local  proto kernel  scope host  src 127.0.0.1 
+broadcast 127.255.255.255 dev lo  table local  proto kernel  scope link  src 127.0.0.1 
+unreachable default dev lo  proto kernel  metric 4294967295  error -101
+unreachable default dev lo  proto kernel  metric 4294967295  error -101
+unreachable default dev lo  proto kernel  metric 4294967295  error -101
+fe80::/64 dev eth0  table 1002  proto kernel  metric 256 
+fec0::/64 dev eth0  table 1002  proto kernel  metric 256  expires 86243sec
+default via fe80::2 dev eth0  table 1002  proto ra  metric 1024  expires 1643sec hoplimit 64
+unreachable default dev lo  proto kernel  metric 4294967295  error -101
+unreachable default dev lo  proto kernel  metric 4294967295  error -101
+local ::1 dev lo  table local  proto none  metric 0 
+local fe80::5054:ff:fe12:3456 dev lo  table local  proto none  metric 0 
+local fec0::5054:ff:fe12:3456 dev lo  table local  proto none  metric 0 
+ff00::/8 dev eth0  table local  metric 256 
+unreachable default dev lo  proto kernel  metric 4294967295  error -101
+1
+

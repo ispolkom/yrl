@@ -1,5 +1,9 @@
 # YRL development handoff
 
+## BUILD-001-R2 checkpoint (2026-12-15)
+
+Read [R2 acceptance](docs/BUILD001_R2_ACCEPTANCE.md) and its [final structured matrix](docs/evidence/build-001-r2/installed-matrix-b127.json) before extending acceptance claims. Code checkpoints `22fe37e` and `b127dee` are published on `build-001/capabilities-matrix`; final preview DEBs and Android APK came from a separate clean checkout at `b127dee`. Existing Debian base disks and REV-009-R2 VM remain untouched. Two temporary overlay Debian VMs were used; the final legacy package remains installed in the shut-down server overlay after sequential legacy, negotiated and PQ trials. The initial installed PQ FAIL at `22fe37e` led to a five-service systemd crypto-policy correction at `b127dee`; preserve the red logs. Windows VM was shut down and its original diagnostic ISO restored after guest login could not be completed. The Windows preview ZIP and dedicated R2 ISO are preserved outside Git. Final regression logs for `b127dee` are under `docs/evidence/build-001-r2/h-final-*.log`; only logs with `exit_code=0` count as complete. Full REV-009 remains **FAIL**.
+
 ## BUILD-001-R1 review (2026-12-13)
 
 Read [R1 acceptance](docs/BUILD001_R1_ACCEPTANCE.md) and its evidence first. The exact-probe and strict two-sided refusal changes are on `build-001/capabilities-matrix`; the prior seven regression logs have verified counts but no captured source SHA, and the keylife test passed separately in the existing Debian VM for all six configurations. The BSI VMs are shut off after use. Windows guest checks and installed new-build DEB interoperability remain open. The Android SDK is available under `/tmp/yrl-android-sdk` for this session; the x86_64 AVD runtime check is recorded in R1 evidence. REV-009 remains **FAIL**.

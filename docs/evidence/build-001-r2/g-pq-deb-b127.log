@@ -1,0 +1,16 @@
+yrl: OK
+yrld: OK
+yrl-relay: OK
+yrl-audit: OK
+yrl-release: OK
+yrl-update: OK
+b127dee01d941ab8206e3dcc586d533813e291d6 0.0.1 ['crypto-profiles', 'pq-hybrid']
+PASS yrl d6915c2668115b750076e56087b22efa3b4bd4fbaab9ecd83438b8fe7e7b325f
+PASS yrld f84b47068fae8e9a367cae2459b4481d444cc1250b451de9ca83fdec432fdb13
+PASS yrl-relay a3f2da43df9ff0caf1d5846e66c721bc739776d26f5dbf80acf4928ede4d4662
+PASS yrl-audit 1d430ee433e90e59b1318dedf3a5cd6313857f8bce91e82b3cc66432380d91ab
+PASS yrl-release c8ed161fe3aecb2dde9a4b724ae21e264c9de264fb465d92280a015341752330
+PASS yrl-update 921ddd79247055103152b26940acd19d42276afd574bb671dbbf7e6e2f7c2152
+dpkg-deb: building package 'yrl-server' in '/mnt/ssd480/projects/yrl-build001-r2-b127-deb-pq/yrl-server_0.0.1+gitb127dee01d94.build001r2-1_amd64.deb'.
+Preview DEB: /mnt/ssd480/projects/yrl-build001-r2-b127-deb-pq/yrl-server_0.0.1+gitb127dee01d94.build001r2-1_amd64.deb
+exit_code=0

@@ -1,0 +1,320 @@
+strace: Process 2150 attached with 23 threads
+[pid  2150] sendto(39, ""..., 16, MSG_DONTWAIT|MSG_NOSIGNAL, NULL, 0) = 16
+[pid  2150] sendto(39, ""..., 16, MSG_DONTWAIT|MSG_NOSIGNAL, NULL, 0) = 16
+[pid  2676] socket(AF_INET, SOCK_DGRAM|SOCK_CLOEXEC|SOCK_NONBLOCK, IPPROTO_IP) = 50
+[pid  2676] bind(50, {sa_family=AF_INET, sin_port=htons(0), sin_addr=inet_addr("0.0.0.0")}, 16) = 0
+[pid  2676] sendto(50, ""..., 94, MSG_NOSIGNAL, {sa_family=AF_INET, sin_port=htons(33334), sin_addr=inet_addr("10.0.2.2")}, 16) = -1 ENETUNREACH (Network is unreachable)
+[pid  2676] socket(AF_INET, SOCK_DGRAM|SOCK_CLOEXEC|SOCK_NONBLOCK, IPPROTO_IP) = 50
+[pid  2676] bind(50, {sa_family=AF_INET, sin_port=htons(0), sin_addr=inet_addr("0.0.0.0")}, 16) = 0
+[pid  2676] sendto(50, ""..., 94, MSG_NOSIGNAL, {sa_family=AF_INET, sin_port=htons(33334), sin_addr=inet_addr("10.0.2.2")}, 16) = -1 ENETUNREACH (Network is unreachable)
+[pid  2676] socket(AF_INET, SOCK_DGRAM|SOCK_CLOEXEC|SOCK_NONBLOCK, IPPROTO_IP) = 50
+[pid  2676] bind(50, {sa_family=AF_INET, sin_port=htons(0), sin_addr=inet_addr("0.0.0.0")}, 16) = 0
+[pid  2676] sendto(50, ""..., 94, MSG_NOSIGNAL, {sa_family=AF_INET, sin_port=htons(33334), sin_addr=inet_addr("10.0.2.2")}, 16) = -1 ENETUNREACH (Network is unreachable)
+[pid  2676] socket(AF_INET, SOCK_DGRAM|SOCK_CLOEXEC|SOCK_NONBLOCK, IPPROTO_IP) = 50
+[pid  2676] bind(50, {sa_family=AF_INET, sin_port=htons(0), sin_addr=inet_addr("0.0.0.0")}, 16) = 0
+[pid  2676] sendto(50, ""..., 94, MSG_NOSIGNAL, {sa_family=AF_INET, sin_port=htons(33334), sin_addr=inet_addr("10.0.2.2")}, 16) = -1 ENETUNREACH (Network is unreachable)
+[pid  2676] socket(AF_INET, SOCK_DGRAM|SOCK_CLOEXEC|SOCK_NONBLOCK, IPPROTO_IP) = 50
+[pid  2676] bind(50, {sa_family=AF_INET, sin_port=htons(0), sin_addr=inet_addr("0.0.0.0")}, 16) = 0
+[pid  2676] sendto(50, ""..., 94, MSG_NOSIGNAL, {sa_family=AF_INET, sin_port=htons(33334), sin_addr=inet_addr("10.0.2.2")}, 16) = -1 ENETUNREACH (Network is unreachable)
+[pid  2676] socket(AF_INET, SOCK_DGRAM|SOCK_CLOEXEC|SOCK_NONBLOCK, IPPROTO_IP) = 50
+[pid  2676] bind(50, {sa_family=AF_INET, sin_port=htons(0), sin_addr=inet_addr("0.0.0.0")}, 16) = 0
+[pid  2676] sendto(50, ""..., 94, MSG_NOSIGNAL, {sa_family=AF_INET, sin_port=htons(33334), sin_addr=inet_addr("10.0.2.2")}, 16) = -1 ENETUNREACH (Network is unreachable)
+[pid  2676] socket(AF_INET, SOCK_DGRAM|SOCK_CLOEXEC|SOCK_NONBLOCK, IPPROTO_IP) = 50
+[pid  2676] bind(50, {sa_family=AF_INET, sin_port=htons(0), sin_addr=inet_addr("0.0.0.0")}, 16) = 0
+[pid  2676] sendto(50, ""..., 94, MSG_NOSIGNAL, {sa_family=AF_INET, sin_port=htons(33334), sin_addr=inet_addr("10.0.2.2")}, 16) = -1 ENETUNREACH (Network is unreachable)
+[pid  2676] socket(AF_INET, SOCK_DGRAM|SOCK_CLOEXEC|SOCK_NONBLOCK, IPPROTO_IP) = 50
+[pid  2676] bind(50, {sa_family=AF_INET, sin_port=htons(0), sin_addr=inet_addr("0.0.0.0")}, 16) = 0
+[pid  2676] sendto(50, ""..., 94, MSG_NOSIGNAL, {sa_family=AF_INET, sin_port=htons(33334), sin_addr=inet_addr("10.0.2.2")}, 16) = -1 ENETUNREACH (Network is unreachable)
+[pid  2676] socket(AF_INET, SOCK_DGRAM|SOCK_CLOEXEC|SOCK_NONBLOCK, IPPROTO_IP) = 50
+[pid  2676] bind(50, {sa_family=AF_INET, sin_port=htons(0), sin_addr=inet_addr("0.0.0.0")}, 16) = 0
+[pid  2676] sendto(50, ""..., 94, MSG_NOSIGNAL, {sa_family=AF_INET, sin_port=htons(33334), sin_addr=inet_addr("10.0.2.2")}, 16) = -1 ENETUNREACH (Network is unreachable)
+[pid  2676] socket(AF_INET, SOCK_DGRAM|SOCK_CLOEXEC|SOCK_NONBLOCK, IPPROTO_IP) = 50
+[pid  2676] bind(50, {sa_family=AF_INET, sin_port=htons(0), sin_addr=inet_addr("0.0.0.0")}, 16) = 0
+[pid  2676] sendto(50, ""..., 94, MSG_NOSIGNAL, {sa_family=AF_INET, sin_port=htons(33334), sin_addr=inet_addr("10.0.2.2")}, 16) = -1 ENETUNREACH (Network is unreachable)
+[pid  2676] socket(AF_INET, SOCK_DGRAM|SOCK_CLOEXEC|SOCK_NONBLOCK, IPPROTO_IP) = 50
+[pid  2676] bind(50, {sa_family=AF_INET, sin_port=htons(0), sin_addr=inet_addr("0.0.0.0")}, 16) = 0
+[pid  2676] sendto(50, ""..., 94, MSG_NOSIGNAL, {sa_family=AF_INET, sin_port=htons(33334), sin_addr=inet_addr("10.0.2.2")}, 16) = -1 ENETUNREACH (Network is unreachable)
+[pid  2676] socket(AF_INET, SOCK_DGRAM|SOCK_CLOEXEC|SOCK_NONBLOCK, IPPROTO_IP) = 50
+[pid  2676] bind(50, {sa_family=AF_INET, sin_port=htons(0), sin_addr=inet_addr("0.0.0.0")}, 16) = 0
+[pid  2676] sendto(50, ""..., 94, MSG_NOSIGNAL, {sa_family=AF_INET, sin_port=htons(33334), sin_addr=inet_addr("10.0.2.2")}, 16) = -1 ENETUNREACH (Network is unreachable)
+[pid  2676] socket(AF_INET, SOCK_DGRAM|SOCK_CLOEXEC|SOCK_NONBLOCK, IPPROTO_IP) = 50
+[pid  2676] bind(50, {sa_family=AF_INET, sin_port=htons(0), sin_addr=inet_addr("0.0.0.0")}, 16) = 0
+[pid  2676] sendto(50, ""..., 94, MSG_NOSIGNAL, {sa_family=AF_INET, sin_port=htons(33334), sin_addr=inet_addr("10.0.2.2")}, 16) = -1 ENETUNREACH (Network is unreachable)
+[pid  2676] socket(AF_INET, SOCK_DGRAM|SOCK_CLOEXEC|SOCK_NONBLOCK, IPPROTO_IP) = 50
+[pid  2676] bind(50, {sa_family=AF_INET, sin_port=htons(0), sin_addr=inet_addr("0.0.0.0")}, 16) = 0
+[pid  2676] sendto(50, ""..., 94, MSG_NOSIGNAL, {sa_family=AF_INET, sin_port=htons(33334), sin_addr=inet_addr("10.0.2.2")}, 16) = -1 ENETUNREACH (Network is unreachable)
+[pid  2676] socket(AF_INET, SOCK_DGRAM|SOCK_CLOEXEC|SOCK_NONBLOCK, IPPROTO_IP) = 50
+[pid  2676] bind(50, {sa_family=AF_INET, sin_port=htons(0), sin_addr=inet_addr("0.0.0.0")}, 16) = 0
+[pid  2676] sendto(50, ""..., 94, MSG_NOSIGNAL, {sa_family=AF_INET, sin_port=htons(33334), sin_addr=inet_addr("10.0.2.2")}, 16) = -1 ENETUNREACH (Network is unreachable)
+[pid  2676] socket(AF_INET, SOCK_DGRAM|SOCK_CLOEXEC|SOCK_NONBLOCK, IPPROTO_IP) = 50
+[pid  2676] bind(50, {sa_family=AF_INET, sin_port=htons(0), sin_addr=inet_addr("0.0.0.0")}, 16) = 0
+[pid  2676] sendto(50, ""..., 94, MSG_NOSIGNAL, {sa_family=AF_INET, sin_port=htons(33334), sin_addr=inet_addr("10.0.2.2")}, 16) = -1 ENETUNREACH (Network is unreachable)
+[pid  2676] socket(AF_INET, SOCK_DGRAM|SOCK_CLOEXEC|SOCK_NONBLOCK, IPPROTO_IP) = 50
+[pid  2676] bind(50, {sa_family=AF_INET, sin_port=htons(0), sin_addr=inet_addr("0.0.0.0")}, 16) = 0
+[pid  2676] sendto(50, ""..., 94, MSG_NOSIGNAL, {sa_family=AF_INET, sin_port=htons(33334), sin_addr=inet_addr("10.0.2.2")}, 16) = -1 ENETUNREACH (Network is unreachable)
+[pid  2676] socket(AF_INET, SOCK_DGRAM|SOCK_CLOEXEC|SOCK_NONBLOCK, IPPROTO_IP) = 50
+[pid  2676] bind(50, {sa_family=AF_INET, sin_port=htons(0), sin_addr=inet_addr("0.0.0.0")}, 16) = 0
+[pid  2676] sendto(50, ""..., 94, MSG_NOSIGNAL, {sa_family=AF_INET, sin_port=htons(33334), sin_addr=inet_addr("10.0.2.2")}, 16) = -1 ENETUNREACH (Network is unreachable)
+[pid  2676] socket(AF_INET, SOCK_DGRAM|SOCK_CLOEXEC|SOCK_NONBLOCK, IPPROTO_IP) = 50
+[pid  2676] bind(50, {sa_family=AF_INET, sin_port=htons(0), sin_addr=inet_addr("0.0.0.0")}, 16) = 0
+[pid  2676] sendto(50, ""..., 94, MSG_NOSIGNAL, {sa_family=AF_INET, sin_port=htons(33334), sin_addr=inet_addr("10.0.2.2")}, 16) = -1 ENETUNREACH (Network is unreachable)
+[pid  2676] socket(AF_INET, SOCK_DGRAM|SOCK_CLOEXEC|SOCK_NONBLOCK, IPPROTO_IP) = 50
+[pid  2676] bind(50, {sa_family=AF_INET, sin_port=htons(0), sin_addr=inet_addr("0.0.0.0")}, 16) = 0
+[pid  2676] sendto(50, ""..., 94, MSG_NOSIGNAL, {sa_family=AF_INET, sin_port=htons(33334), sin_addr=inet_addr("10.0.2.2")}, 16) = -1 ENETUNREACH (Network is unreachable)
+[pid  2676] socket(AF_INET, SOCK_DGRAM|SOCK_CLOEXEC|SOCK_NONBLOCK, IPPROTO_IP) = 50
+[pid  2676] bind(50, {sa_family=AF_INET, sin_port=htons(0), sin_addr=inet_addr("0.0.0.0")}, 16) = 0
+[pid  2676] sendto(50, ""..., 94, MSG_NOSIGNAL, {sa_family=AF_INET, sin_port=htons(33334), sin_addr=inet_addr("10.0.2.2")}, 16) = -1 ENETUNREACH (Network is unreachable)
+[pid  2676] socket(AF_INET, SOCK_DGRAM|SOCK_CLOEXEC|SOCK_NONBLOCK, IPPROTO_IP) = 50
+[pid  2676] bind(50, {sa_family=AF_INET, sin_port=htons(0), sin_addr=inet_addr("0.0.0.0")}, 16) = 0
+[pid  2676] sendto(50, ""..., 94, MSG_NOSIGNAL, {sa_family=AF_INET, sin_port=htons(33334), sin_addr=inet_addr("10.0.2.2")}, 16) = -1 ENETUNREACH (Network is unreachable)
+[pid  2676] socket(AF_INET, SOCK_DGRAM|SOCK_CLOEXEC|SOCK_NONBLOCK, IPPROTO_IP) = 50
+[pid  2676] bind(50, {sa_family=AF_INET, sin_port=htons(0), sin_addr=inet_addr("0.0.0.0")}, 16) = 0
+[pid  2676] sendto(50, ""..., 94, MSG_NOSIGNAL, {sa_family=AF_INET, sin_port=htons(33334), sin_addr=inet_addr("10.0.2.2")}, 16) = -1 ENETUNREACH (Network is unreachable)
+[pid  2676] socket(AF_INET, SOCK_DGRAM|SOCK_CLOEXEC|SOCK_NONBLOCK, IPPROTO_IP) = 50
+[pid  2676] bind(50, {sa_family=AF_INET, sin_port=htons(0), sin_addr=inet_addr("0.0.0.0")}, 16) = 0
+[pid  2676] sendto(50, ""..., 94, MSG_NOSIGNAL, {sa_family=AF_INET, sin_port=htons(33334), sin_addr=inet_addr("10.0.2.2")}, 16) = -1 ENETUNREACH (Network is unreachable)
+[pid  2676] socket(AF_INET, SOCK_DGRAM|SOCK_CLOEXEC|SOCK_NONBLOCK, IPPROTO_IP) = 50
+[pid  2676] bind(50, {sa_family=AF_INET, sin_port=htons(0), sin_addr=inet_addr("0.0.0.0")}, 16) = 0
+[pid  2676] sendto(50, ""..., 94, MSG_NOSIGNAL, {sa_family=AF_INET, sin_port=htons(33334), sin_addr=inet_addr("10.0.2.2")}, 16) = -1 ENETUNREACH (Network is unreachable)
+[pid  2676] socket(AF_INET, SOCK_DGRAM|SOCK_CLOEXEC|SOCK_NONBLOCK, IPPROTO_IP) = 50
+[pid  2676] bind(50, {sa_family=AF_INET, sin_port=htons(0), sin_addr=inet_addr("0.0.0.0")}, 16) = 0
+[pid  2676] sendto(50, ""..., 94, MSG_NOSIGNAL, {sa_family=AF_INET, sin_port=htons(33334), sin_addr=inet_addr("10.0.2.2")}, 16) = -1 ENETUNREACH (Network is unreachable)
+[pid  2676] socket(AF_INET, SOCK_DGRAM|SOCK_CLOEXEC|SOCK_NONBLOCK, IPPROTO_IP) = 50
+[pid  2676] bind(50, {sa_family=AF_INET, sin_port=htons(0), sin_addr=inet_addr("0.0.0.0")}, 16) = 0
+[pid  2676] sendto(50, ""..., 94, MSG_NOSIGNAL, {sa_family=AF_INET, sin_port=htons(33334), sin_addr=inet_addr("10.0.2.2")}, 16) = -1 ENETUNREACH (Network is unreachable)
+[pid  2676] socket(AF_INET, SOCK_DGRAM|SOCK_CLOEXEC|SOCK_NONBLOCK, IPPROTO_IP) = 50
+[pid  2676] bind(50, {sa_family=AF_INET, sin_port=htons(0), sin_addr=inet_addr("0.0.0.0")}, 16) = 0
+[pid  2676] sendto(50, ""..., 94, MSG_NOSIGNAL, {sa_family=AF_INET, sin_port=htons(33334), sin_addr=inet_addr("10.0.2.2")}, 16) = -1 ENETUNREACH (Network is unreachable)
+[pid  2676] socket(AF_INET, SOCK_DGRAM|SOCK_CLOEXEC|SOCK_NONBLOCK, IPPROTO_IP) = 50
+[pid  2676] bind(50, {sa_family=AF_INET, sin_port=htons(0), sin_addr=inet_addr("0.0.0.0")}, 16) = 0
+[pid  2676] sendto(50, ""..., 94, MSG_NOSIGNAL, {sa_family=AF_INET, sin_port=htons(33334), sin_addr=inet_addr("10.0.2.2")}, 16) = -1 ENETUNREACH (Network is unreachable)
+[pid  2676] socket(AF_INET, SOCK_DGRAM|SOCK_CLOEXEC|SOCK_NONBLOCK, IPPROTO_IP) = 50
+[pid  2676] bind(50, {sa_family=AF_INET, sin_port=htons(0), sin_addr=inet_addr("0.0.0.0")}, 16) = 0
+[pid  2676] sendto(50, ""..., 94, MSG_NOSIGNAL, {sa_family=AF_INET, sin_port=htons(33334), sin_addr=inet_addr("10.0.2.2")}, 16) = -1 ENETUNREACH (Network is unreachable)
+[pid  2676] socket(AF_INET, SOCK_DGRAM|SOCK_CLOEXEC|SOCK_NONBLOCK, IPPROTO_IP) = 50
+[pid  2676] bind(50, {sa_family=AF_INET, sin_port=htons(0), sin_addr=inet_addr("0.0.0.0")}, 16) = 0
+[pid  2676] sendto(50, ""..., 94, MSG_NOSIGNAL, {sa_family=AF_INET, sin_port=htons(33334), sin_addr=inet_addr("10.0.2.2")}, 16) = -1 ENETUNREACH (Network is unreachable)
+[pid  2676] socket(AF_INET, SOCK_DGRAM|SOCK_CLOEXEC|SOCK_NONBLOCK, IPPROTO_IP) = 50
+[pid  2676] bind(50, {sa_family=AF_INET, sin_port=htons(0), sin_addr=inet_addr("0.0.0.0")}, 16) = 0
+[pid  2676] sendto(50, ""..., 94, MSG_NOSIGNAL, {sa_family=AF_INET, sin_port=htons(33334), sin_addr=inet_addr("10.0.2.2")}, 16) = -1 ENETUNREACH (Network is unreachable)
+[pid  2676] socket(AF_INET, SOCK_DGRAM|SOCK_CLOEXEC|SOCK_NONBLOCK, IPPROTO_IP) = 50
+[pid  2676] bind(50, {sa_family=AF_INET, sin_port=htons(0), sin_addr=inet_addr("0.0.0.0")}, 16) = 0
+[pid  2676] sendto(50, ""..., 94, MSG_NOSIGNAL, {sa_family=AF_INET, sin_port=htons(33334), sin_addr=inet_addr("10.0.2.2")}, 16) = -1 ENETUNREACH (Network is unreachable)
+[pid  2676] socket(AF_INET, SOCK_DGRAM|SOCK_CLOEXEC|SOCK_NONBLOCK, IPPROTO_IP) = 50
+[pid  2676] bind(50, {sa_family=AF_INET, sin_port=htons(0), sin_addr=inet_addr("0.0.0.0")}, 16) = 0
+[pid  2676] sendto(50, ""..., 94, MSG_NOSIGNAL, {sa_family=AF_INET, sin_port=htons(33334), sin_addr=inet_addr("10.0.2.2")}, 16) = -1 ENETUNREACH (Network is unreachable)
+[pid  2676] socket(AF_INET, SOCK_DGRAM|SOCK_CLOEXEC|SOCK_NONBLOCK, IPPROTO_IP) = 50
+[pid  2676] bind(50, {sa_family=AF_INET, sin_port=htons(0), sin_addr=inet_addr("0.0.0.0")}, 16) = 0
+[pid  2676] sendto(50, ""..., 94, MSG_NOSIGNAL, {sa_family=AF_INET, sin_port=htons(33334), sin_addr=inet_addr("10.0.2.2")}, 16) = -1 ENETUNREACH (Network is unreachable)
+[pid  2676] socket(AF_INET, SOCK_DGRAM|SOCK_CLOEXEC|SOCK_NONBLOCK, IPPROTO_IP) = 50
+[pid  2676] bind(50, {sa_family=AF_INET, sin_port=htons(0), sin_addr=inet_addr("0.0.0.0")}, 16) = 0
+[pid  2676] sendto(50, ""..., 94, MSG_NOSIGNAL, {sa_family=AF_INET, sin_port=htons(33334), sin_addr=inet_addr("10.0.2.2")}, 16) = -1 ENETUNREACH (Network is unreachable)
+[pid  2676] socket(AF_INET, SOCK_DGRAM|SOCK_CLOEXEC|SOCK_NONBLOCK, IPPROTO_IP) = 50
+[pid  2676] bind(50, {sa_family=AF_INET, sin_port=htons(0), sin_addr=inet_addr("0.0.0.0")}, 16) = 0
+[pid  2676] sendto(50, ""..., 94, MSG_NOSIGNAL, {sa_family=AF_INET, sin_port=htons(33334), sin_addr=inet_addr("10.0.2.2")}, 16) = -1 ENETUNREACH (Network is unreachable)
+[pid  2676] socket(AF_INET, SOCK_DGRAM|SOCK_CLOEXEC|SOCK_NONBLOCK, IPPROTO_IP) = 50
+[pid  2676] bind(50, {sa_family=AF_INET, sin_port=htons(0), sin_addr=inet_addr("0.0.0.0")}, 16) = 0
+[pid  2676] sendto(50, ""..., 94, MSG_NOSIGNAL, {sa_family=AF_INET, sin_port=htons(33334), sin_addr=inet_addr("10.0.2.2")}, 16) = -1 ENETUNREACH (Network is unreachable)
+[pid  2676] socket(AF_INET, SOCK_DGRAM|SOCK_CLOEXEC|SOCK_NONBLOCK, IPPROTO_IP) = 50
+[pid  2676] bind(50, {sa_family=AF_INET, sin_port=htons(0), sin_addr=inet_addr("0.0.0.0")}, 16) = 0
+[pid  2676] sendto(50, ""..., 94, MSG_NOSIGNAL, {sa_family=AF_INET, sin_port=htons(33334), sin_addr=inet_addr("10.0.2.2")}, 16) = -1 ENETUNREACH (Network is unreachable)
+[pid  2676] socket(AF_INET, SOCK_DGRAM|SOCK_CLOEXEC|SOCK_NONBLOCK, IPPROTO_IP) = 50
+[pid  2676] bind(50, {sa_family=AF_INET, sin_port=htons(0), sin_addr=inet_addr("0.0.0.0")}, 16) = 0
+[pid  2676] sendto(50, ""..., 94, MSG_NOSIGNAL, {sa_family=AF_INET, sin_port=htons(33334), sin_addr=inet_addr("10.0.2.2")}, 16) = -1 ENETUNREACH (Network is unreachable)
+[pid  2676] socket(AF_INET, SOCK_DGRAM|SOCK_CLOEXEC|SOCK_NONBLOCK, IPPROTO_IP) = 50
+[pid  2676] bind(50, {sa_family=AF_INET, sin_port=htons(0), sin_addr=inet_addr("0.0.0.0")}, 16) = 0
+[pid  2676] sendto(50, ""..., 94, MSG_NOSIGNAL, {sa_family=AF_INET, sin_port=htons(33334), sin_addr=inet_addr("10.0.2.2")}, 16) = -1 ENETUNREACH (Network is unreachable)
+[pid  2676] socket(AF_INET, SOCK_DGRAM|SOCK_CLOEXEC|SOCK_NONBLOCK, IPPROTO_IP) = 50
+[pid  2676] bind(50, {sa_family=AF_INET, sin_port=htons(0), sin_addr=inet_addr("0.0.0.0")}, 16) = 0
+[pid  2676] sendto(50, ""..., 94, MSG_NOSIGNAL, {sa_family=AF_INET, sin_port=htons(33334), sin_addr=inet_addr("10.0.2.2")}, 16) = -1 ENETUNREACH (Network is unreachable)
+[pid  2676] socket(AF_INET, SOCK_DGRAM|SOCK_CLOEXEC|SOCK_NONBLOCK, IPPROTO_IP) = 50
+[pid  2676] bind(50, {sa_family=AF_INET, sin_port=htons(0), sin_addr=inet_addr("0.0.0.0")}, 16) = 0
+[pid  2676] sendto(50, ""..., 94, MSG_NOSIGNAL, {sa_family=AF_INET, sin_port=htons(33334), sin_addr=inet_addr("10.0.2.2")}, 16) = -1 ENETUNREACH (Network is unreachable)
+[pid  2676] socket(AF_INET, SOCK_DGRAM|SOCK_CLOEXEC|SOCK_NONBLOCK, IPPROTO_IP) = 50
+[pid  2676] bind(50, {sa_family=AF_INET, sin_port=htons(0), sin_addr=inet_addr("0.0.0.0")}, 16) = 0
+[pid  2676] sendto(50, ""..., 94, MSG_NOSIGNAL, {sa_family=AF_INET, sin_port=htons(33334), sin_addr=inet_addr("10.0.2.2")}, 16) = -1 ENETUNREACH (Network is unreachable)
+[pid  2676] socket(AF_INET, SOCK_DGRAM|SOCK_CLOEXEC|SOCK_NONBLOCK, IPPROTO_IP) = 50
+[pid  2676] bind(50, {sa_family=AF_INET, sin_port=htons(0), sin_addr=inet_addr("0.0.0.0")}, 16) = 0
+[pid  2676] sendto(50, ""..., 94, MSG_NOSIGNAL, {sa_family=AF_INET, sin_port=htons(33334), sin_addr=inet_addr("10.0.2.2")}, 16) = -1 ENETUNREACH (Network is unreachable)
+[pid  2676] socket(AF_INET, SOCK_DGRAM|SOCK_CLOEXEC|SOCK_NONBLOCK, IPPROTO_IP) = 50
+[pid  2676] bind(50, {sa_family=AF_INET, sin_port=htons(0), sin_addr=inet_addr("0.0.0.0")}, 16) = 0
+[pid  2676] sendto(50, ""..., 94, MSG_NOSIGNAL, {sa_family=AF_INET, sin_port=htons(33334), sin_addr=inet_addr("10.0.2.2")}, 16) = -1 ENETUNREACH (Network is unreachable)
+[pid  2676] socket(AF_INET, SOCK_DGRAM|SOCK_CLOEXEC|SOCK_NONBLOCK, IPPROTO_IP) = 50
+[pid  2676] bind(50, {sa_family=AF_INET, sin_port=htons(0), sin_addr=inet_addr("0.0.0.0")}, 16) = 0
+[pid  2676] sendto(50, ""..., 94, MSG_NOSIGNAL, {sa_family=AF_INET, sin_port=htons(33334), sin_addr=inet_addr("10.0.2.2")}, 16) = -1 ENETUNREACH (Network is unreachable)
+[pid  2676] socket(AF_INET, SOCK_DGRAM|SOCK_CLOEXEC|SOCK_NONBLOCK, IPPROTO_IP) = 50
+[pid  2676] bind(50, {sa_family=AF_INET, sin_port=htons(0), sin_addr=inet_addr("0.0.0.0")}, 16) = 0
+[pid  2676] sendto(50, ""..., 94, MSG_NOSIGNAL, {sa_family=AF_INET, sin_port=htons(33334), sin_addr=inet_addr("10.0.2.2")}, 16) = -1 ENETUNREACH (Network is unreachable)
+[pid  2676] socket(AF_INET, SOCK_DGRAM|SOCK_CLOEXEC|SOCK_NONBLOCK, IPPROTO_IP) = 50
+[pid  2676] bind(50, {sa_family=AF_INET, sin_port=htons(0), sin_addr=inet_addr("0.0.0.0")}, 16) = 0
+[pid  2676] sendto(50, ""..., 94, MSG_NOSIGNAL, {sa_family=AF_INET, sin_port=htons(33334), sin_addr=inet_addr("10.0.2.2")}, 16) = -1 ENETUNREACH (Network is unreachable)
+[pid  2676] socket(AF_INET, SOCK_DGRAM|SOCK_CLOEXEC|SOCK_NONBLOCK, IPPROTO_IP) = 50
+[pid  2676] bind(50, {sa_family=AF_INET, sin_port=htons(0), sin_addr=inet_addr("0.0.0.0")}, 16) = 0
+[pid  2676] sendto(50, ""..., 94, MSG_NOSIGNAL, {sa_family=AF_INET, sin_port=htons(33334), sin_addr=inet_addr("10.0.2.2")}, 16) = -1 ENETUNREACH (Network is unreachable)
+[pid  2676] socket(AF_INET, SOCK_DGRAM|SOCK_CLOEXEC|SOCK_NONBLOCK, IPPROTO_IP) = 50
+[pid  2676] bind(50, {sa_family=AF_INET, sin_port=htons(0), sin_addr=inet_addr("0.0.0.0")}, 16) = 0
+[pid  2676] sendto(50, ""..., 94, MSG_NOSIGNAL, {sa_family=AF_INET, sin_port=htons(33334), sin_addr=inet_addr("10.0.2.2")}, 16) = -1 ENETUNREACH (Network is unreachable)
+[pid  2676] socket(AF_INET, SOCK_DGRAM|SOCK_CLOEXEC|SOCK_NONBLOCK, IPPROTO_IP) = 50
+[pid  2676] bind(50, {sa_family=AF_INET, sin_port=htons(0), sin_addr=inet_addr("0.0.0.0")}, 16) = 0
+[pid  2676] sendto(50, ""..., 94, MSG_NOSIGNAL, {sa_family=AF_INET, sin_port=htons(33334), sin_addr=inet_addr("10.0.2.2")}, 16) = -1 ENETUNREACH (Network is unreachable)
+[pid  2676] socket(AF_INET, SOCK_DGRAM|SOCK_CLOEXEC|SOCK_NONBLOCK, IPPROTO_IP) = 50
+[pid  2676] bind(50, {sa_family=AF_INET, sin_port=htons(0), sin_addr=inet_addr("0.0.0.0")}, 16) = 0
+[pid  2676] sendto(50, ""..., 94, MSG_NOSIGNAL, {sa_family=AF_INET, sin_port=htons(33334), sin_addr=inet_addr("10.0.2.2")}, 16) = -1 ENETUNREACH (Network is unreachable)
+[pid  2676] socket(AF_INET, SOCK_DGRAM|SOCK_CLOEXEC|SOCK_NONBLOCK, IPPROTO_IP) = 50
+[pid  2676] bind(50, {sa_family=AF_INET, sin_port=htons(0), sin_addr=inet_addr("0.0.0.0")}, 16) = 0
+[pid  2676] sendto(50, ""..., 94, MSG_NOSIGNAL, {sa_family=AF_INET, sin_port=htons(33334), sin_addr=inet_addr("10.0.2.2")}, 16) = -1 ENETUNREACH (Network is unreachable)
+[pid  2676] socket(AF_INET, SOCK_DGRAM|SOCK_CLOEXEC|SOCK_NONBLOCK, IPPROTO_IP) = 50
+[pid  2676] bind(50, {sa_family=AF_INET, sin_port=htons(0), sin_addr=inet_addr("0.0.0.0")}, 16) = 0
+[pid  2676] sendto(50, ""..., 94, MSG_NOSIGNAL, {sa_family=AF_INET, sin_port=htons(33334), sin_addr=inet_addr("10.0.2.2")}, 16) = -1 ENETUNREACH (Network is unreachable)
+[pid  2676] socket(AF_INET, SOCK_DGRAM|SOCK_CLOEXEC|SOCK_NONBLOCK, IPPROTO_IP) = 50
+[pid  2676] bind(50, {sa_family=AF_INET, sin_port=htons(0), sin_addr=inet_addr("0.0.0.0")}, 16) = 0
+[pid  2676] sendto(50, ""..., 94, MSG_NOSIGNAL, {sa_family=AF_INET, sin_port=htons(33334), sin_addr=inet_addr("10.0.2.2")}, 16) = -1 ENETUNREACH (Network is unreachable)
+[pid  2676] socket(AF_INET, SOCK_DGRAM|SOCK_CLOEXEC|SOCK_NONBLOCK, IPPROTO_IP) = 50
+[pid  2676] bind(50, {sa_family=AF_INET, sin_port=htons(0), sin_addr=inet_addr("0.0.0.0")}, 16) = 0
+[pid  2676] sendto(50, ""..., 94, MSG_NOSIGNAL, {sa_family=AF_INET, sin_port=htons(33334), sin_addr=inet_addr("10.0.2.2")}, 16) = -1 ENETUNREACH (Network is unreachable)
+[pid  2676] socket(AF_INET, SOCK_DGRAM|SOCK_CLOEXEC|SOCK_NONBLOCK, IPPROTO_IP) = 50
+[pid  2676] bind(50, {sa_family=AF_INET, sin_port=htons(0), sin_addr=inet_addr("0.0.0.0")}, 16) = 0
+[pid  2676] sendto(50, ""..., 94, MSG_NOSIGNAL, {sa_family=AF_INET, sin_port=htons(33334), sin_addr=inet_addr("10.0.2.2")}, 16) = -1 ENETUNREACH (Network is unreachable)
+[pid  2676] socket(AF_INET, SOCK_DGRAM|SOCK_CLOEXEC|SOCK_NONBLOCK, IPPROTO_IP) = 50
+[pid  2676] bind(50, {sa_family=AF_INET, sin_port=htons(0), sin_addr=inet_addr("0.0.0.0")}, 16) = 0
+[pid  2676] sendto(50, ""..., 94, MSG_NOSIGNAL, {sa_family=AF_INET, sin_port=htons(33334), sin_addr=inet_addr("10.0.2.2")}, 16) = -1 ENETUNREACH (Network is unreachable)
+[pid  2676] socket(AF_INET, SOCK_DGRAM|SOCK_CLOEXEC|SOCK_NONBLOCK, IPPROTO_IP) = 50
+[pid  2676] bind(50, {sa_family=AF_INET, sin_port=htons(0), sin_addr=inet_addr("0.0.0.0")}, 16) = 0
+[pid  2676] sendto(50, ""..., 94, MSG_NOSIGNAL, {sa_family=AF_INET, sin_port=htons(33334), sin_addr=inet_addr("10.0.2.2")}, 16) = -1 ENETUNREACH (Network is unreachable)
+[pid  2676] socket(AF_INET, SOCK_DGRAM|SOCK_CLOEXEC|SOCK_NONBLOCK, IPPROTO_IP) = 50
+[pid  2676] bind(50, {sa_family=AF_INET, sin_port=htons(0), sin_addr=inet_addr("0.0.0.0")}, 16) = 0
+[pid  2676] sendto(50, ""..., 94, MSG_NOSIGNAL, {sa_family=AF_INET, sin_port=htons(33334), sin_addr=inet_addr("10.0.2.2")}, 16) = -1 ENETUNREACH (Network is unreachable)
+[pid  2676] socket(AF_INET, SOCK_DGRAM|SOCK_CLOEXEC|SOCK_NONBLOCK, IPPROTO_IP) = 50
+[pid  2676] bind(50, {sa_family=AF_INET, sin_port=htons(0), sin_addr=inet_addr("0.0.0.0")}, 16) = 0
+[pid  2676] sendto(50, ""..., 94, MSG_NOSIGNAL, {sa_family=AF_INET, sin_port=htons(33334), sin_addr=inet_addr("10.0.2.2")}, 16) = -1 ENETUNREACH (Network is unreachable)
+[pid  2676] socket(AF_INET, SOCK_DGRAM|SOCK_CLOEXEC|SOCK_NONBLOCK, IPPROTO_IP) = 50
+[pid  2676] bind(50, {sa_family=AF_INET, sin_port=htons(0), sin_addr=inet_addr("0.0.0.0")}, 16) = 0
+[pid  2676] sendto(50, ""..., 94, MSG_NOSIGNAL, {sa_family=AF_INET, sin_port=htons(33334), sin_addr=inet_addr("10.0.2.2")}, 16) = -1 ENETUNREACH (Network is unreachable)
+[pid  2676] socket(AF_INET, SOCK_DGRAM|SOCK_CLOEXEC|SOCK_NONBLOCK, IPPROTO_IP) = 50
+[pid  2676] bind(50, {sa_family=AF_INET, sin_port=htons(0), sin_addr=inet_addr("0.0.0.0")}, 16) = 0
+[pid  2676] sendto(50, ""..., 94, MSG_NOSIGNAL, {sa_family=AF_INET, sin_port=htons(33334), sin_addr=inet_addr("10.0.2.2")}, 16) = -1 ENETUNREACH (Network is unreachable)
+[pid  2676] socket(AF_INET, SOCK_DGRAM|SOCK_CLOEXEC|SOCK_NONBLOCK, IPPROTO_IP) = 50
+[pid  2676] bind(50, {sa_family=AF_INET, sin_port=htons(0), sin_addr=inet_addr("0.0.0.0")}, 16) = 0
+[pid  2676] sendto(50, ""..., 94, MSG_NOSIGNAL, {sa_family=AF_INET, sin_port=htons(33334), sin_addr=inet_addr("10.0.2.2")}, 16) = -1 ENETUNREACH (Network is unreachable)
+[pid  2676] socket(AF_INET, SOCK_DGRAM|SOCK_CLOEXEC|SOCK_NONBLOCK, IPPROTO_IP) = 50
+[pid  2676] bind(50, {sa_family=AF_INET, sin_port=htons(0), sin_addr=inet_addr("0.0.0.0")}, 16) = 0
+[pid  2676] sendto(50, ""..., 94, MSG_NOSIGNAL, {sa_family=AF_INET, sin_port=htons(33334), sin_addr=inet_addr("10.0.2.2")}, 16) = -1 ENETUNREACH (Network is unreachable)
+[pid  2676] socket(AF_INET, SOCK_DGRAM|SOCK_CLOEXEC|SOCK_NONBLOCK, IPPROTO_IP) = 50
+[pid  2676] bind(50, {sa_family=AF_INET, sin_port=htons(0), sin_addr=inet_addr("0.0.0.0")}, 16) = 0
+[pid  2676] sendto(50, ""..., 94, MSG_NOSIGNAL, {sa_family=AF_INET, sin_port=htons(33334), sin_addr=inet_addr("10.0.2.2")}, 16) = -1 ENETUNREACH (Network is unreachable)
+[pid  2676] socket(AF_INET, SOCK_DGRAM|SOCK_CLOEXEC|SOCK_NONBLOCK, IPPROTO_IP) = 50
+[pid  2676] bind(50, {sa_family=AF_INET, sin_port=htons(0), sin_addr=inet_addr("0.0.0.0")}, 16) = 0
+[pid  2676] sendto(50, ""..., 94, MSG_NOSIGNAL, {sa_family=AF_INET, sin_port=htons(33334), sin_addr=inet_addr("10.0.2.2")}, 16) = -1 ENETUNREACH (Network is unreachable)
+[pid  2676] socket(AF_INET, SOCK_DGRAM|SOCK_CLOEXEC|SOCK_NONBLOCK, IPPROTO_IP) = 50
+[pid  2676] bind(50, {sa_family=AF_INET, sin_port=htons(0), sin_addr=inet_addr("0.0.0.0")}, 16) = 0
+[pid  2676] sendto(50, ""..., 94, MSG_NOSIGNAL, {sa_family=AF_INET, sin_port=htons(33334), sin_addr=inet_addr("10.0.2.2")}, 16) = -1 ENETUNREACH (Network is unreachable)
+[pid  2676] socket(AF_INET, SOCK_DGRAM|SOCK_CLOEXEC|SOCK_NONBLOCK, IPPROTO_IP) = 50
+[pid  2676] bind(50, {sa_family=AF_INET, sin_port=htons(0), sin_addr=inet_addr("0.0.0.0")}, 16) = 0
+[pid  2676] sendto(50, ""..., 94, MSG_NOSIGNAL, {sa_family=AF_INET, sin_port=htons(33334), sin_addr=inet_addr("10.0.2.2")}, 16) = -1 ENETUNREACH (Network is unreachable)
+[pid  2676] socket(AF_INET, SOCK_DGRAM|SOCK_CLOEXEC|SOCK_NONBLOCK, IPPROTO_IP) = 50
+[pid  2676] bind(50, {sa_family=AF_INET, sin_port=htons(0), sin_addr=inet_addr("0.0.0.0")}, 16) = 0
+[pid  2676] sendto(50, ""..., 94, MSG_NOSIGNAL, {sa_family=AF_INET, sin_port=htons(33334), sin_addr=inet_addr("10.0.2.2")}, 16) = -1 ENETUNREACH (Network is unreachable)
+[pid  2676] socket(AF_INET, SOCK_DGRAM|SOCK_CLOEXEC|SOCK_NONBLOCK, IPPROTO_IP) = 50
+[pid  2676] bind(50, {sa_family=AF_INET, sin_port=htons(0), sin_addr=inet_addr("0.0.0.0")}, 16) = 0
+[pid  2676] sendto(50, ""..., 94, MSG_NOSIGNAL, {sa_family=AF_INET, sin_port=htons(33334), sin_addr=inet_addr("10.0.2.2")}, 16) = -1 ENETUNREACH (Network is unreachable)
+[pid  2676] socket(AF_INET, SOCK_DGRAM|SOCK_CLOEXEC|SOCK_NONBLOCK, IPPROTO_IP) = 50
+[pid  2676] bind(50, {sa_family=AF_INET, sin_port=htons(0), sin_addr=inet_addr("0.0.0.0")}, 16) = 0
+[pid  2676] sendto(50, ""..., 94, MSG_NOSIGNAL, {sa_family=AF_INET, sin_port=htons(33334), sin_addr=inet_addr("10.0.2.2")}, 16) = -1 ENETUNREACH (Network is unreachable)
+[pid  2676] socket(AF_INET, SOCK_DGRAM|SOCK_CLOEXEC|SOCK_NONBLOCK, IPPROTO_IP) = 50
+[pid  2676] bind(50, {sa_family=AF_INET, sin_port=htons(0), sin_addr=inet_addr("0.0.0.0")}, 16) = 0
+[pid  2676] sendto(50, ""..., 94, MSG_NOSIGNAL, {sa_family=AF_INET, sin_port=htons(33334), sin_addr=inet_addr("10.0.2.2")}, 16) = -1 ENETUNREACH (Network is unreachable)
+[pid  2676] socket(AF_INET, SOCK_DGRAM|SOCK_CLOEXEC|SOCK_NONBLOCK, IPPROTO_IP) = 50
+[pid  2676] bind(50, {sa_family=AF_INET, sin_port=htons(0), sin_addr=inet_addr("0.0.0.0")}, 16) = 0
+[pid  2676] sendto(50, ""..., 94, MSG_NOSIGNAL, {sa_family=AF_INET, sin_port=htons(33334), sin_addr=inet_addr("10.0.2.2")}, 16) = -1 ENETUNREACH (Network is unreachable)
+[pid  2676] socket(AF_INET, SOCK_DGRAM|SOCK_CLOEXEC|SOCK_NONBLOCK, IPPROTO_IP) = 50
+[pid  2676] bind(50, {sa_family=AF_INET, sin_port=htons(0), sin_addr=inet_addr("0.0.0.0")}, 16) = 0
+[pid  2676] sendto(50, ""..., 94, MSG_NOSIGNAL, {sa_family=AF_INET, sin_port=htons(33334), sin_addr=inet_addr("10.0.2.2")}, 16) = -1 ENETUNREACH (Network is unreachable)
+[pid  2676] socket(AF_INET, SOCK_DGRAM|SOCK_CLOEXEC|SOCK_NONBLOCK, IPPROTO_IP) = 50
+[pid  2676] bind(50, {sa_family=AF_INET, sin_port=htons(0), sin_addr=inet_addr("0.0.0.0")}, 16) = 0
+[pid  2676] sendto(50, ""..., 94, MSG_NOSIGNAL, {sa_family=AF_INET, sin_port=htons(33334), sin_addr=inet_addr("10.0.2.2")}, 16) = -1 ENETUNREACH (Network is unreachable)
+[pid  2676] socket(AF_INET, SOCK_DGRAM|SOCK_CLOEXEC|SOCK_NONBLOCK, IPPROTO_IP) = 50
+[pid  2676] bind(50, {sa_family=AF_INET, sin_port=htons(0), sin_addr=inet_addr("0.0.0.0")}, 16) = 0
+[pid  2676] sendto(50, ""..., 94, MSG_NOSIGNAL, {sa_family=AF_INET, sin_port=htons(33334), sin_addr=inet_addr("10.0.2.2")}, 16) = -1 ENETUNREACH (Network is unreachable)
+[pid  2676] socket(AF_INET, SOCK_DGRAM|SOCK_CLOEXEC|SOCK_NONBLOCK, IPPROTO_IP) = 50
+[pid  2676] bind(50, {sa_family=AF_INET, sin_port=htons(0), sin_addr=inet_addr("0.0.0.0")}, 16) = 0
+[pid  2676] sendto(50, ""..., 94, MSG_NOSIGNAL, {sa_family=AF_INET, sin_port=htons(33334), sin_addr=inet_addr("10.0.2.2")}, 16) = -1 ENETUNREACH (Network is unreachable)
+[pid  2676] socket(AF_INET, SOCK_DGRAM|SOCK_CLOEXEC|SOCK_NONBLOCK, IPPROTO_IP) = 50
+[pid  2676] bind(50, {sa_family=AF_INET, sin_port=htons(0), sin_addr=inet_addr("0.0.0.0")}, 16) = 0
+[pid  2676] sendto(50, ""..., 94, MSG_NOSIGNAL, {sa_family=AF_INET, sin_port=htons(33334), sin_addr=inet_addr("10.0.2.2")}, 16) = -1 ENETUNREACH (Network is unreachable)
+[pid  2676] socket(AF_INET, SOCK_DGRAM|SOCK_CLOEXEC|SOCK_NONBLOCK, IPPROTO_IP) = 50
+[pid  2676] bind(50, {sa_family=AF_INET, sin_port=htons(0), sin_addr=inet_addr("0.0.0.0")}, 16) = 0
+[pid  2676] sendto(50, ""..., 94, MSG_NOSIGNAL, {sa_family=AF_INET, sin_port=htons(33334), sin_addr=inet_addr("10.0.2.2")}, 16) = -1 ENETUNREACH (Network is unreachable)
+[pid  2676] socket(AF_INET, SOCK_DGRAM|SOCK_CLOEXEC|SOCK_NONBLOCK, IPPROTO_IP) = 50
+[pid  2676] bind(50, {sa_family=AF_INET, sin_port=htons(0), sin_addr=inet_addr("0.0.0.0")}, 16) = 0
+[pid  2676] sendto(50, ""..., 94, MSG_NOSIGNAL, {sa_family=AF_INET, sin_port=htons(33334), sin_addr=inet_addr("10.0.2.2")}, 16) = -1 ENETUNREACH (Network is unreachable)
+[pid  2676] socket(AF_INET, SOCK_DGRAM|SOCK_CLOEXEC|SOCK_NONBLOCK, IPPROTO_IP) = 50
+[pid  2676] bind(50, {sa_family=AF_INET, sin_port=htons(0), sin_addr=inet_addr("0.0.0.0")}, 16) = 0
+[pid  2676] sendto(50, ""..., 94, MSG_NOSIGNAL, {sa_family=AF_INET, sin_port=htons(33334), sin_addr=inet_addr("10.0.2.2")}, 16) = -1 ENETUNREACH (Network is unreachable)
+[pid  2676] socket(AF_INET, SOCK_DGRAM|SOCK_CLOEXEC|SOCK_NONBLOCK, IPPROTO_IP) = 50
+[pid  2676] bind(50, {sa_family=AF_INET, sin_port=htons(0), sin_addr=inet_addr("0.0.0.0")}, 16) = 0
+[pid  2676] sendto(50, ""..., 94, MSG_NOSIGNAL, {sa_family=AF_INET, sin_port=htons(33334), sin_addr=inet_addr("10.0.2.2")}, 16) = -1 ENETUNREACH (Network is unreachable)
+[pid  2676] socket(AF_INET, SOCK_DGRAM|SOCK_CLOEXEC|SOCK_NONBLOCK, IPPROTO_IP) = 50
+[pid  2676] bind(50, {sa_family=AF_INET, sin_port=htons(0), sin_addr=inet_addr("0.0.0.0")}, 16) = 0
+[pid  2676] sendto(50, ""..., 94, MSG_NOSIGNAL, {sa_family=AF_INET, sin_port=htons(33334), sin_addr=inet_addr("10.0.2.2")}, 16) = -1 ENETUNREACH (Network is unreachable)
+[pid  2676] socket(AF_INET, SOCK_DGRAM|SOCK_CLOEXEC|SOCK_NONBLOCK, IPPROTO_IP) = 50
+[pid  2676] bind(50, {sa_family=AF_INET, sin_port=htons(0), sin_addr=inet_addr("0.0.0.0")}, 16) = 0
+[pid  2676] sendto(50, ""..., 94, MSG_NOSIGNAL, {sa_family=AF_INET, sin_port=htons(33334), sin_addr=inet_addr("10.0.2.2")}, 16) = -1 ENETUNREACH (Network is unreachable)
+[pid  2676] socket(AF_INET, SOCK_DGRAM|SOCK_CLOEXEC|SOCK_NONBLOCK, IPPROTO_IP) = 50
+[pid  2676] bind(50, {sa_family=AF_INET, sin_port=htons(0), sin_addr=inet_addr("0.0.0.0")}, 16) = 0
+[pid  2676] sendto(50, ""..., 94, MSG_NOSIGNAL, {sa_family=AF_INET, sin_port=htons(33334), sin_addr=inet_addr("10.0.2.2")}, 16) = -1 ENETUNREACH (Network is unreachable)
+[pid  2676] socket(AF_INET, SOCK_DGRAM|SOCK_CLOEXEC|SOCK_NONBLOCK, IPPROTO_IP) = 50
+[pid  2676] bind(50, {sa_family=AF_INET, sin_port=htons(0), sin_addr=inet_addr("0.0.0.0")}, 16) = 0
+[pid  2676] sendto(50, ""..., 94, MSG_NOSIGNAL, {sa_family=AF_INET, sin_port=htons(33334), sin_addr=inet_addr("10.0.2.2")}, 16) = -1 ENETUNREACH (Network is unreachable)
+[pid  2676] socket(AF_INET, SOCK_DGRAM|SOCK_CLOEXEC|SOCK_NONBLOCK, IPPROTO_IP) = 50
+[pid  2676] bind(50, {sa_family=AF_INET, sin_port=htons(0), sin_addr=inet_addr("0.0.0.0")}, 16) = 0
+[pid  2676] sendto(50, ""..., 94, MSG_NOSIGNAL, {sa_family=AF_INET, sin_port=htons(33334), sin_addr=inet_addr("10.0.2.2")}, 16) = -1 ENETUNREACH (Network is unreachable)
+[pid  2676] socket(AF_INET, SOCK_DGRAM|SOCK_CLOEXEC|SOCK_NONBLOCK, IPPROTO_IP) = 50
+[pid  2676] bind(50, {sa_family=AF_INET, sin_port=htons(0), sin_addr=inet_addr("0.0.0.0")}, 16) = 0
+[pid  2676] sendto(50, ""..., 94, MSG_NOSIGNAL, {sa_family=AF_INET, sin_port=htons(33334), sin_addr=inet_addr("10.0.2.2")}, 16) = -1 ENETUNREACH (Network is unreachable)
+[pid  2676] socket(AF_INET, SOCK_DGRAM|SOCK_CLOEXEC|SOCK_NONBLOCK, IPPROTO_IP) = 50
+[pid  2676] bind(50, {sa_family=AF_INET, sin_port=htons(0), sin_addr=inet_addr("0.0.0.0")}, 16) = 0
+[pid  2676] sendto(50, ""..., 94, MSG_NOSIGNAL, {sa_family=AF_INET, sin_port=htons(33334), sin_addr=inet_addr("10.0.2.2")}, 16) = -1 ENETUNREACH (Network is unreachable)
+[pid  2676] socket(AF_INET, SOCK_DGRAM|SOCK_CLOEXEC|SOCK_NONBLOCK, IPPROTO_IP) = 50
+[pid  2676] bind(50, {sa_family=AF_INET, sin_port=htons(0), sin_addr=inet_addr("0.0.0.0")}, 16) = 0
+[pid  2676] sendto(50, ""..., 94, MSG_NOSIGNAL, {sa_family=AF_INET, sin_port=htons(33334), sin_addr=inet_addr("10.0.2.2")}, 16) = -1 ENETUNREACH (Network is unreachable)
+[pid  2676] socket(AF_INET, SOCK_DGRAM|SOCK_CLOEXEC|SOCK_NONBLOCK, IPPROTO_IP) = 50
+[pid  2676] bind(50, {sa_family=AF_INET, sin_port=htons(0), sin_addr=inet_addr("0.0.0.0")}, 16) = 0
+[pid  2676] sendto(50, ""..., 94, MSG_NOSIGNAL, {sa_family=AF_INET, sin_port=htons(33334), sin_addr=inet_addr("10.0.2.2")}, 16) = -1 ENETUNREACH (Network is unreachable)
+[pid  2676] socket(AF_INET, SOCK_DGRAM|SOCK_CLOEXEC|SOCK_NONBLOCK, IPPROTO_IP) = 50
+[pid  2676] bind(50, {sa_family=AF_INET, sin_port=htons(0), sin_addr=inet_addr("0.0.0.0")}, 16) = 0
+[pid  2676] sendto(50, ""..., 94, MSG_NOSIGNAL, {sa_family=AF_INET, sin_port=htons(33334), sin_addr=inet_addr("10.0.2.2")}, 16) = -1 ENETUNREACH (Network is unreachable)
+[pid  2676] socket(AF_INET, SOCK_DGRAM|SOCK_CLOEXEC|SOCK_NONBLOCK, IPPROTO_IP) = 50
+[pid  2676] bind(50, {sa_family=AF_INET, sin_port=htons(0), sin_addr=inet_addr("0.0.0.0")}, 16) = 0
+[pid  2676] sendto(50, ""..., 94, MSG_NOSIGNAL, {sa_family=AF_INET, sin_port=htons(33334), sin_addr=inet_addr("10.0.2.2")}, 16) = -1 ENETUNREACH (Network is unreachable)
+[pid  2676] socket(AF_INET, SOCK_DGRAM|SOCK_CLOEXEC|SOCK_NONBLOCK, IPPROTO_IP) = 50
+[pid  2676] bind(50, {sa_family=AF_INET, sin_port=htons(0), sin_addr=inet_addr("0.0.0.0")}, 16) = 0
+[pid  2676] sendto(50, ""..., 94, MSG_NOSIGNAL, {sa_family=AF_INET, sin_port=htons(33334), sin_addr=inet_addr("10.0.2.2")}, 16) = -1 ENETUNREACH (Network is unreachable)
+[pid  2676] socket(AF_INET, SOCK_DGRAM|SOCK_CLOEXEC|SOCK_NONBLOCK, IPPROTO_IP) = 50
+[pid  2676] bind(50, {sa_family=AF_INET, sin_port=htons(0), sin_addr=inet_addr("0.0.0.0")}, 16) = 0
+[pid  2676] sendto(50, ""..., 94, MSG_NOSIGNAL, {sa_family=AF_INET, sin_port=htons(33334), sin_addr=inet_addr("10.0.2.2")}, 16) = -1 ENETUNREACH (Network is unreachable)
+[pid  2676] socket(AF_INET, SOCK_DGRAM|SOCK_CLOEXEC|SOCK_NONBLOCK, IPPROTO_IP) = 50
+[pid  2676] bind(50, {sa_family=AF_INET, sin_port=htons(0), sin_addr=inet_addr("0.0.0.0")}, 16) = 0
+[pid  2676] sendto(50, ""..., 94, MSG_NOSIGNAL, {sa_family=AF_INET, sin_port=htons(33334), sin_addr=inet_addr("10.0.2.2")}, 16) = -1 ENETUNREACH (Network is unreachable)
+strace: Process 2150 detached
+strace: Process 2157 detached
+strace: Process 2158 detached
+strace: Process 2159 detached
+strace: Process 2160 detached
+strace: Process 2161 detached
+strace: Process 2162 detached
+strace: Process 2163 detached
+strace: Process 2164 detached
+strace: Process 2165 detached
+strace: Process 2167 detached
+strace: Process 2168 detached
+strace: Process 2172 detached
+strace: Process 2183 detached
+strace: Process 2184 detached
+strace: Process 2185 detached
+strace: Process 2188 detached
+strace: Process 2676 detached
+strace: Process 2677 detached
+strace: Process 2678 detached
+strace: Process 2688 detached
+strace: Process 3100 detached
+strace: Process 3102 detached

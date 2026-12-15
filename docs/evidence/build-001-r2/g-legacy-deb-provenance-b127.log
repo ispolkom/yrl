@@ -1,0 +1,7 @@
+start_exit=0
+dpkg_verify_exit=0
+audit pid=2192 913a2f6e16067b84adf9285aae471cbb8e7ae848dc4913dbf3520c3c8b6320f5  /proc/2192/exe
+broker pid=2195 913a2f6e16067b84adf9285aae471cbb8e7ae848dc4913dbf3520c3c8b6320f5  /proc/2195/exe
+executor pid=2201 913a2f6e16067b84adf9285aae471cbb8e7ae848dc4913dbf3520c3c8b6320f5  /proc/2201/exe
+firewall pid=2196 913a2f6e16067b84adf9285aae471cbb8e7ae848dc4913dbf3520c3c8b6320f5  /proc/2196/exe
+gatekeeper pid=2208 913a2f6e16067b84adf9285aae471cbb8e7ae848dc4913dbf3520c3c8b6320f5  /proc/2208/exe

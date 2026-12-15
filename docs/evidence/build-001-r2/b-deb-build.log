@@ -1,0 +1,15 @@
+yrl: OK
+yrld: OK
+yrl-relay: OK
+yrl-audit: OK
+yrl-release: OK
+yrl-update: OK
+22fe37e04abe37db41b31c42727f0bd84abd7531 0.0.1 []
+PASS yrl 832f1379acd6513f0d1ce94473a155d3c19ad4b31399bc8ceb4d7df548b1ab50
+PASS yrld ffc00a3d5e50d844a40a9bc50bccd159ca9a00a69f904433c35cf82ca9c714d8
+PASS yrl-relay 51ce939b0452447a76fd0426ce3868dda1aea2c6454bccc24a907011d6a59009
+PASS yrl-audit a7b520bef9665468a214b7467245e817f98af33601ea36d9257fe64585df5fc1
+PASS yrl-release 6ec6bbaa7a342d9ecda10f508b2f1378737858a12896647ed76649fc60a03c91
+PASS yrl-update 00c026520b8720fe2368efd369f5e1919c0147c4cf07d348ea95aec2dc503a87
+dpkg-deb: building package 'yrl-server' in '/mnt/ssd480/projects/yrl-build001-r2-deb/yrl-server_0.0.1+git22fe37e04abe.build001r2-1_amd64.deb'.
+Preview DEB: /mnt/ssd480/projects/yrl-build001-r2-deb/yrl-server_0.0.1+git22fe37e04abe.build001r2-1_amd64.deb

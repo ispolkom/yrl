@@ -1,0 +1,116 @@
+{
+  "schema": 1,
+  "source_commit": "b127dee01d941ab8206e3dcc586d533813e291d6",
+  "workspace": {
+    "default": {
+      "log": "h-final-default-b127.log",
+      "exit_code": 0,
+      "test_binary_summaries": 61,
+      "passed": 589,
+      "failed": 0,
+      "ignored": 9,
+      "filtered": 1
+    },
+    "crypto-profiles": {
+      "log": "h-final-crypto-profiles-b127.log",
+      "exit_code": 0,
+      "test_binary_summaries": 61,
+      "passed": 590,
+      "failed": 0,
+      "ignored": 9,
+      "filtered": 1
+    },
+    "pq-hybrid": {
+      "log": "h-final-pq-hybrid-b127.log",
+      "exit_code": 0,
+      "test_binary_summaries": 61,
+      "passed": 592,
+      "failed": 0,
+      "ignored": 9,
+      "filtered": 1
+    },
+    "hybrid-signatures": {
+      "log": "h-final-hybrid-signatures-b127.log",
+      "exit_code": 0,
+      "test_binary_summaries": 61,
+      "passed": 598,
+      "failed": 0,
+      "ignored": 9,
+      "filtered": 1
+    },
+    "opaque-rfc9807": {
+      "log": "h-final-opaque-rfc9807-b127.log",
+      "exit_code": 0,
+      "test_binary_summaries": 61,
+      "passed": 591,
+      "failed": 0,
+      "ignored": 9,
+      "filtered": 1
+    },
+    "hybrid-signatures-fido2": {
+      "log": "h-final-hybrid-signatures-fido2-b127.log",
+      "exit_code": 0,
+      "test_binary_summaries": 61,
+      "passed": 600,
+      "failed": 0,
+      "ignored": 9,
+      "filtered": 1
+    }
+  },
+  "keylife": {
+    "default": {
+      "log": "h-keylife-default-b127.log",
+      "exit_code": 0,
+      "passed": 1,
+      "failed": 0
+    },
+    "crypto-profiles": {
+      "log": "h-keylife-crypto-profiles-b127.log",
+      "exit_code": 0,
+      "passed": 1,
+      "failed": 0
+    },
+    "pq-hybrid": {
+      "log": "h-keylife-pq-hybrid-b127.log",
+      "exit_code": 0,
+      "passed": 1,
+      "failed": 0
+    },
+    "hybrid-signatures": {
+      "log": "h-keylife-hybrid-signatures-b127.log",
+      "exit_code": 0,
+      "passed": 1,
+      "failed": 0
+    },
+    "opaque-rfc9807": {
+      "log": "h-keylife-opaque-rfc9807-b127.log",
+      "exit_code": 0,
+      "passed": 1,
+      "failed": 0
+    },
+    "hybrid-signatures-fido2": {
+      "log": "h-keylife-hybrid-signatures-fido2-b127.log",
+      "exit_code": 0,
+      "passed": 1,
+      "failed": 0
+    }
+  },
+  "total": {
+    "passed": 3566,
+    "failed": 0,
+    "ignored": 54,
+    "filtered": 6
+  },
+  "ignored_helpers": [
+    "keydir::rev006_process_tests::process_worker",
+    "transaction::process_tests::setup_worker",
+    "stepup::rev005_crash_tests::crash_worker",
+    "stepup::rev005_process_tests::process_worker",
+    "update::tests::rev009_rollback_child",
+    "disk_crash_child",
+    "n1_inner",
+    "k1_inner",
+    "journal_crash_child"
+  ],
+  "filtered_reason": "one encrypted_recovery_rotation_revocation_and_legacy_migration per workspace, separately run in Debian clone with five YRL services inactive"
+}

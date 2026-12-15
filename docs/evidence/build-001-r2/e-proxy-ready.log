@@ -1,0 +1,8 @@
+tcp   LISTEN 0      16           0.0.0.0:33333      0.0.0.0:*    users:(("python3",pid=453,fd=4))
+UNCONN 0      0            0.0.0.0:33334      0.0.0.0:*    users:(("python3",pid=453,fd=3))
+PING 192.168.77.12 (192.168.77.12) 56(84) bytes of data.
+64 bytes from 192.168.77.12: icmp_seq=1 ttl=64 time=0.449 ms
+
+--- 192.168.77.12 ping statistics ---
+1 packets transmitted, 1 received, 0% packet loss, time 0ms
+rtt min/avg/max/mdev = 0.449/0.449/0.449/0.000 ms

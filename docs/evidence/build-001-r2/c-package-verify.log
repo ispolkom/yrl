@@ -1,0 +1,10 @@
+dpkg_verify_exit=0
+usr/share/yrl/systemd/yrl-executor.service: OK
+usr/share/yrl/systemd/yrl-firewall.service: OK
+usr/share/yrl/systemd/yrl-gatekeeper.service: OK
+usr/share/yrl/systemd/yrl-update.service: OK
+usr/share/yrl/systemd/yrl.target: OK
+usr/share/yrl/yrl.env.example: OK
+ordinary: 32 records, 5 checkpoints, 0 not yet sealed, sealed up to #30 (c4e46d270312c132)
+security: 287 records, 10 checkpoints, 0 not yet sealed, sealed up to #285 (3a8edb0e2abb720f)
+all journals verify (0 archived, 0 deletion witnesses, 319 active records)

@@ -1,0 +1,23 @@
+{
+  "schema": 1,
+  "source_commit": "22fe37e04abe37db41b31c42727f0bd84abd7531",
+  "server_deb_sha256": "b7d3ab34f1ece871710d6bac7f89fad828be5107cb1b9b8559d7b6ba4c51546c",
+  "server": "Debian 12, isolated overlay yrl-build001-r2-server, YRL preview DEB, legacy wire, lab identities",
+  "cases": [
+    {"id":"linux_cli_positive", "client":"exact packaged Linux yrl", "level":"authorized-operation", "result":"PASS", "evidence":["c-linux-installed-ping.log","c-linux-installed-exec-fresh-keydir.log","c-linux-installed-audit.log"]},
+    {"id":"android_x86_64_positive", "client":"exact debug APK x86_64 in API 27 emulator", "level":"authorized-operation", "result":"PASS", "evidence":["e-fresh-avd-jni.log","e-android-login.png","e-android-terminal-id.png","e-android-terminal-server.log"]},
+    {"id":"wrong_gatekeeper_pin", "client":"Linux CLI", "level":"SPA/handshake", "result":"PASS", "evidence":["c-negative-gatekeeper-pin.log","c-negative-pin-password-server.log"]},
+    {"id":"wrong_executor_pin", "client":"Linux CLI", "level":"executor-authentication", "result":"PASS", "evidence":["c-negative-executor-pin.log","c-negative-pin-password-server.log"]},
+    {"id":"unknown_device", "client":"Linux CLI", "level":"SPA/handshake", "result":"PASS", "evidence":["c-negative-unknown-key.log","c-negative-key-server.log"]},
+    {"id":"wrong_password", "client":"Linux CLI", "level":"LOGIN", "result":"PASS", "evidence":["c-negative-password.log","c-negative-pin-password-server.log"]},
+    {"id":"negotiated_client_legacy_server", "client":"Linux CLI", "level":"SPA/handshake", "result":"PASS", "evidence":["c-negotiated-client-legacy-deb.log","c-negotiated-client-legacy-server.log"]},
+    {"id":"pq_required_client_legacy_server", "client":"Linux CLI", "level":"SPA/handshake", "result":"PASS", "evidence":["c-pq-required-legacy-deb.log","c-pq-required-legacy-server.log"]},
+    {"id":"legacy_client_negotiated_server", "level":"installed-system", "result":"NOT RUN", "reason":"no negotiated DEB installed in a separate clone"},
+    {"id":"pq_required_client_pq_server", "level":"installed-system", "result":"NOT RUN", "reason":"no PQ DEB installed in a separate clone"},
+    {"id":"opaque_required", "level":"installed-system", "result":"NOT RUN", "reason":"no isolated OPAQUE-required installed policy prepared"},
+    {"id":"fido_required", "level":"installed-system", "result":"BLOCKED", "reason":"no FIDO token passed through to isolated guest"},
+    {"id":"floor_high_water_and_corruption", "level":"installed-system", "result":"NOT RUN", "reason":"no controlled persisted-floor transition performed"},
+    {"id":"windows_gui", "level":"installed-system", "result":"BLOCKED", "reason":"Windows guest login and in-guest runtime inventory unavailable; package verified only in CI and on disk"},
+    {"id":"android_arm_runtime", "level":"installed-system", "result":"BLOCKED", "reason":"ADB physical device no permissions; packaged ARM ABI were not executed"}
+  ]
+}

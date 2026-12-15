@@ -1,0 +1,11 @@
+2026-12-15T19:18:17+0000 yrl-test-02 yrld[2208]: [yrld] spa: accepted
+2026-12-15T19:18:17+0000 yrl-test-02 yrld[2201]: [yrld] key accepted: 'android-r2-fresh'
+2026-12-15T19:18:17+0000 yrl-test-02 yrld[2201]: [yrld] login ok via 'android-r2-fresh'
+2026-12-15T19:18:30+0000 yrl-test-02 yrld[2201]: [yrld] terminal started via 'end-to-end client'
+2026-12-15T19:18:56+0000 yrl-test-02 yrld[2201]: [yrld] connection lost (Io); the session is kept
+2026-12-15T19:18:56+0000 yrl-test-02 yrld[2208]: [yrld] spa: accepted
+2026-12-15T19:18:56+0000 yrl-test-02 yrld[2201]: [yrld] key accepted: 'android-r2-fresh'
+2026-12-15T19:18:56+0000 yrl-test-02 yrld[2201]: [yrld] session resumed via 'android-r2-fresh'
+ordinary: 27 records, 6 checkpoints, 1 not yet sealed, sealed up to #24 (7c4ab5c26b8bbdbc)
+security: 337 records, 8 checkpoints, 2 not yet sealed, sealed up to #333 (a7691515464d5f93)
+all journals verify (2 archived, 0 deletion witnesses, 364 active records)

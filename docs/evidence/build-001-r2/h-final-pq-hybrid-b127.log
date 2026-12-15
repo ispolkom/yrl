@@ -1,0 +1,1239 @@
+Tue Dec 15 19:27:58 UTC 2026
+b127dee01d941ab8206e3dcc586d533813e291d6
+rustc 1.96.0 (ac68faa20 2026-05-25)
+command: cargo test --workspace --locked --features pq-hybrid -- --skip encrypted_recovery_rotation_revocation_and_legacy_migration
+   Compiling yrl v0.0.1 (/mnt/ssd480/projects/yrl-build001-r2-clean/crates/yrl)
+warning: unused import: `crate::util::HashId`
+ --> crates/yrl_link/src/netlayer/nat.rs:7:5
+  |
+7 | use crate::util::HashId;
+  |     ^^^^^^^^^^^^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused import: `Result as WsResult`
+  --> crates/yrl_link/src/netlayer/ws_transport.rs:27:38
+   |
+27 |     tungstenite::{protocol::Message, Result as WsResult},
+   |                                      ^^^^^^^^^^^^^^^^^^
+
+warning: unused variable: `now`
+   --> crates/yrl_link/src/netlayer/encryption.rs:475:13
+    |
+475 |         let now = now_millis();
+    |             ^^^ help: if this is intentional, prefix it with an underscore: `_now`
+    |
+    = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused variable: `my_external_ip`
+  --> crates/yrl_link/src/netlayer/nat.rs:61:9
+   |
+61 |         my_external_ip: Option<&str>,
+   |         ^^^^^^^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_my_external_ip`
+
+warning: unused variable: `old_discovery_socket`
+  --> crates/yrl_link/src/netlayer/port_manager.rs:90:9
+   |
+90 |         old_discovery_socket: &Arc<UdpSocket>,
+   |         ^^^^^^^^^^^^^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_old_discovery_socket`
+
+warning: unused variable: `old_data_socket`
+  --> crates/yrl_link/src/netlayer/port_manager.rs:91:9
+   |
+91 |         old_data_socket: &Arc<UdpSocket>,
+   |         ^^^^^^^^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_old_data_socket`
+
+warning: type `StoredIdentityV1` is more private than the item `StoredIdentity`
+  --> crates/yrl_link/src/core/identity.rs:75:1
+   |
+75 | pub type StoredIdentity = StoredIdentityV1;
+   | ^^^^^^^^^^^^^^^^^^^^^^^ type alias `StoredIdentity` is reachable at visibility `pub`
+   |
+note: but type `StoredIdentityV1` is only usable at visibility `pub(self)`
+  --> crates/yrl_link/src/core/identity.rs:63:1
+   |
+63 | struct StoredIdentityV1 {
+   | ^^^^^^^^^^^^^^^^^^^^^^^
+   = note: `#[warn(private_interfaces)]` on by default
+
+warning: constant `ARGON2_MEMORY_KB` is never used
+  --> crates/yrl_link/src/core/identity.rs:21:7
+   |
+21 | const ARGON2_MEMORY_KB: u32 = 32768;
+   |       ^^^^^^^^^^^^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: constant `ARGON2_ITERATIONS` is never used
+  --> crates/yrl_link/src/core/identity.rs:22:7
+   |
+22 | const ARGON2_ITERATIONS: u32 = 2;
+   |       ^^^^^^^^^^^^^^^^^
+
+warning: struct `EncryptedPrivateKeys` is never constructed
+  --> crates/yrl_link/src/core/identity.rs:38:8
+   |
+38 | struct EncryptedPrivateKeys {
+   |        ^^^^^^^^^^^^^^^^^^^^
+
+warning: struct `StoredIdentityV2` is never constructed
+  --> crates/yrl_link/src/core/identity.rs:48:8
+   |
+48 | struct StoredIdentityV2 {
+   |        ^^^^^^^^^^^^^^^^
+
+warning: function `derive_key` is never used
+  --> crates/yrl_link/src/core/identity.rs:84:4
+   |
+84 | fn derive_key(passphrase: &[u8], salt: &[u8; 32]) -> Result<[u8; 32], String> {
+   |    ^^^^^^^^^^
+
+warning: function `key_passphrase` is never used
+   --> crates/yrl_link/src/core/identity.rs:101:4
+    |
+101 | fn key_passphrase(node_address: &[u8; 32]) -> Vec<u8> {
+    |    ^^^^^^^^^^^^^^
+
+warning: function `encrypt_private_keys` is never used
+   --> crates/yrl_link/src/core/identity.rs:117:4
+    |
+117 | fn encrypt_private_keys(
+    |    ^^^^^^^^^^^^^^^^^^^^
+
+warning: function `decrypt_private_keys` is never used
+   --> crates/yrl_link/src/core/identity.rs:135:4
+    |
+135 | fn decrypt_private_keys(
+    |    ^^^^^^^^^^^^^^^^^^^^
+
+warning: unused `Result` that must be used
+   --> crates/yrl_link/src/netlayer/encryption.rs:593:9
+    |
+593 |         manager_a.handle_key_exchange(&peer_b, &manager_b.local_keys.public);
+    |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = note: this `Result` may be an `Err` variant, which should be handled
+    = note: `#[warn(unused_must_use)]` (part of `#[warn(unused)]`) on by default
+help: use `let _ = ...` to ignore the resulting value
+    |
+593 |         let _ = manager_a.handle_key_exchange(&peer_b, &manager_b.local_keys.public);
+    |         +++++++
+
+warning: unused `Result` that must be used
+   --> crates/yrl_link/src/netlayer/encryption.rs:594:9
+    |
+594 |         manager_b.handle_key_exchange(&peer_a, &manager_a.local_keys.public);
+    |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = note: this `Result` may be an `Err` variant, which should be handled
+help: use `let _ = ...` to ignore the resulting value
+    |
+594 |         let _ = manager_b.handle_key_exchange(&peer_a, &manager_a.local_keys.public);
+    |         +++++++
+
+warning: comparison is useless due to type limits
+   --> crates/yrl_link/src/netlayer/port_manager.rs:148:38
+    |
+148 |             assert!(port >= 49152 && port <= 65535);
+    |                                      ^^^^^^^^^^^^^
+    |
+    = note: `#[warn(unused_comparisons)]` on by default
+
+warning: comparison is useless due to type limits
+   --> crates/yrl_link/src/netlayer/port_manager.rs:156:32
+    |
+156 |         assert!(d1 >= 49152 && d1 <= 65535);
+    |                                ^^^^^^^^^^^
+
+warning: comparison is useless due to type limits
+   --> crates/yrl_link/src/netlayer/port_manager.rs:157:32
+    |
+157 |         assert!(d2 >= 49152 && d2 <= 65535);
+    |                                ^^^^^^^^^^^
+
+warning: `yrl_link` (lib) generated 15 warnings (run `cargo fix --lib -p yrl_link` to apply 6 suggestions)
+warning: `yrl_link` (lib test) generated 20 warnings (15 duplicates)
+warning: variable does not need to be mutable
+   --> crates/yrl_link/tests/link_loopback.rs:100:17
+    |
+100 |     let (mut a, mut b) = (EncryptionManager::new(id(1)), EncryptionManager::new(id(2)));
+    |                 ----^
+    |                 |
+    |                 help: remove this `mut`
+    |
+    = note: `#[warn(unused_mut)]` (part of `#[warn(unused)]`) on by default
+
+warning: `yrl_link` (test "link_loopback") generated 1 warning (run `cargo fix --test "link_loopback" -p yrl_link` to apply 1 suggestion)
+warning: variable does not need to be mutable
+    --> crates/yrl/src/client.rs:1556:17
+     |
+1556 |             let mut payload = zeroize::Zeroizing::new(phrase.to_vec());
+     |                 ----^^^^^^^
+     |                 |
+     |                 help: remove this `mut`
+     |
+     = note: `#[warn(unused_mut)]` (part of `#[warn(unused)]`) on by default
+
+warning: variable does not need to be mutable
+   --> crates/yrl/src/release.rs:271:9
+    |
+271 |     let mut minimum_root = 0;
+    |         ----^^^^^^^^^^^^
+    |         |
+    |         help: remove this `mut`
+
+warning: type `Header` is more private than the item `parse`
+  --> crates/yrl/src/udp.rs:97:1
+   |
+97 | pub fn parse(p: &[u8]) -> Option<(u64, Header, &[u8])> {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ function `parse` is reachable at visibility `pub`
+   |
+note: but type `Header` is only usable at visibility `pub(self)`
+  --> crates/yrl/src/udp.rs:76:1
+   |
+76 | struct Header {
+   | ^^^^^^^^^^^^^
+   = note: `#[warn(private_interfaces)]` on by default
+
+warning: `yrl` (lib test) generated 3 warnings (3 duplicates)
+warning: `yrl` (lib) generated 3 warnings (run `cargo fix --lib -p yrl` to apply 2 suggestions)
+   Compiling yrl_mobile v0.0.1 (/mnt/ssd480/projects/yrl-build001-r2-clean/crates/yrl_mobile)
+warning: function `next` is never used
+  --> crates/yrl/tests/ipc.rs:14:10
+   |
+14 | async fn next(from: &mut tokio::sync::mpsc::Receiver<Frame>) -> Frame {
+   |          ^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `yrl` (test "ipc") generated 1 warning
+warning: variable does not need to be mutable
+  --> crates/yrl/tests/audit_e2e.rs:49:9
+   |
+49 |     let mut p = c.pty_open(24, 80, "xterm").await.unwrap();
+   |         ----^
+   |         |
+   |         help: remove this `mut`
+   |
+   = note: `#[warn(unused_mut)]` (part of `#[warn(unused)]`) on by default
+
+warning: constant `W` is never used
+  --> crates/yrl/tests/spa.rs:10:7
+   |
+10 | const W: Duration = Duration::from_secs(20);
+   |       ^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `yrl` (test "audit_e2e") generated 1 warning (run `cargo fix --test "audit_e2e" -p yrl` to apply 1 suggestion)
+warning: `yrl` (test "spa") generated 1 warning
+warning: function `pair` is never used
+  --> crates/yrl/tests/udp.rs:43:4
+   |
+43 | fn pair(loss: u64, dup: u64, delay: u64, seed: u64) -> (tokio::io::DuplexStream, tokio::io::DuplexStream) {
+   |    ^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `yrl` (test "udp") generated 1 warning
+   Compiling yrl_windows v0.0.1 (/mnt/ssd480/projects/yrl-build001-r2-clean/crates/yrl_windows)
+warning: variable does not need to be mutable
+  --> crates/yrl/tests/tunnels.rs:73:17
+   |
+73 |             let mut t2 = t2;
+   |                 ----^^
+   |                 |
+   |                 help: remove this `mut`
+   |
+   = note: `#[warn(unused_mut)]` (part of `#[warn(unused)]`) on by default
+
+warning: variable does not need to be mutable
+  --> crates/yrl/tests/tunnels.rs:63:9
+   |
+63 |     let mut t = c.tunnel_open("127.0.0.1", port, W).await.unwrap();
+   |         ----^
+   |         |
+   |         help: remove this `mut`
+
+warning: variable does not need to be mutable
+   --> crates/yrl/tests/tunnels.rs:188:9
+    |
+188 |     let mut t = c.tunnel_open("127.0.0.1", port, W).await.unwrap();
+    |         ----^
+    |         |
+    |         help: remove this `mut`
+
+warning: `yrl` (test "tunnels") generated 3 warnings (run `cargo fix --test "tunnels" -p yrl` to apply 3 suggestions)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 39.49s
+     Running unittests src/lib.rs (/mnt/ssd480/projects/yrl/target/debug/deps/key_root-df78ab536b96e7a4)
+
+running 81 tests
+test atomic::rev006_concurrency_tests::published_file_has_only_one_link ... ok
+test atomic::rev006_extended_tests::new_file_is_preserved_after_publication_error ... ok
+test atomic::rev006_extended_tests::failed_backup_publication_is_not_retried ... ok
+test atomic::rev006_publication_tests::publication_consumes_temporary_name ... ok
+test atomic::rev006_concurrency_tests::exclusive_creation_has_exactly_one_winner ... ok
+test atomic::rev006_publication_tests::publication_never_replaces_existing_destination ... ok
+test atomic::rev006_publication_tests::publication_refuses_existing_symbolic_link ... ok
+test atomic::rev006_extended_tests::existing_backup_is_never_overwritten ... ok
+test atomic::rev006_publication_tests::uncertain_publication_leaves_no_extra_link ... ok
+test atomic::rev006_extended_tests::uncertain_replacement_is_not_reported_as_success ... ok
+test atomic::rev006_tests::atomic_write_requires_directory_sync ... ok
+test atomic::rev006_tests::new_file_requires_directory_sync ... ok
+test atomic::rev006_tests::rejected_replacement_preserves_original ... ok
+test atomic::rev006_extended_tests::private_file_permissions_are_preserved ... ok
+test atomic::rev008_temp_link_tests::temporary_symlink_must_not_be_read_or_published ... ok
+test atomic::rev006_tests::backup_requires_directory_sync ... ok
+test atomic::rev006_tests::exclusive_creation_preserves_existing_file ... ok
+test identity_store::rev008_root_context_tests::root_identity_creation_without_local_wrapper_must_fail_before_publication ... ok
+test keydir::rev006_lock_tests::lock_inode_remains_stable ... ok
+test keydir::rev006_lock_tests::multiply_linked_lock_is_refused ... ok
+test keydir::rev006_lock_tests::public_lock_is_refused ... ok
+test keydir::rev006_lock_tests::separate_directories_are_independent ... ok
+test keydir::rev006_lock_tests::symbolic_lock_is_refused ... ok
+test atomic::rev006_tests::successful_replacement_is_readable ... ok
+test keydir::rev006_pending_tests::malformed_marker_requires_recovery ... ok
+test keydir::rev006_pending_tests::marker_has_private_permissions ... ok
+test device::rev008_protocol_tests::direct_device_reader_refuses_pending_and_raw_writers_refuse ... ok
+test keydir::rev006_pending_tests::pending_marker_cannot_be_overwritten ... ok
+test keydir::rev006_pending_tests::unfinished_transaction_survives_reopen ... ok
+test keydir::rev006_pending_tests::completed_transaction_allows_next_operation ... ok
+test atomic::rev006_concurrency_tests::concurrent_backups_are_distinct_and_complete ... ok
+test keydir::rev006_process_tests::process_worker ... ignored
+test keydir::rev006_process_tests::interruption_after_marker_publication ... ok
+test keydir::rev008_lock_inheritance_tests::a_forked_child_retains_flock_until_it_exits ... ok
+test keydir::rev006_lock_tests::independent_instances_cannot_overlap ... ok
+test keydir::rev008_partial_read_tests::hardlinked_key_file_is_not_a_recovery_source ... ok
+test keydir::rev006_process_tests::interruption_after_data_publication ... ok
+test keydir::rev006_process_tests::interruption_after_transaction_completion ... ok
+test keydir::rev008_partial_read_tests::direct_identity_load_refuses_a_pending_transaction ... ok
+test keydir::rev008_partial_read_tests::status_refuses_a_pending_transaction ... ok
+test identity_store::rev008_root_context_tests::root_identity_creation_with_verified_local_wrapper_reopens ... ok
+test login::rev006_setup_fault_tests::first_sync_failure_recovers_consistently ... ok
+test login::rev006_setup_tests::backup_only_directory_must_not_create_a_new_root ... ok
+test login::rev006_setup_fault_tests::third_sync_failure_recovers_consistently ... ok
+test login::rev006_setup_fault_tests::second_sync_failure_recovers_consistently ... ok
+test login::rev006_completion_tests::fourth_sync_failure_recovers_consistently ... ok
+test login::rev006_completion_tests::completed_setup_opens_by_both_wrappers ... ok
+test login::rev006_setup_tests::pending_setup_refuses_reinitialization ... ok
+test login::rev006_setup_tests::failed_initial_directory_sync_prevents_setup ... ok
+test migrate::rev006_rollback_tests::all_restore_failures_are_reported ... ok
+test login::rev006_setup_tests::invalid_parameters_do_not_create_key_material ... ok
+test migrate::rev006_rollback_tests::first_failure_does_not_prevent_second_restore ... ok
+test migrate::rev006_rollback_tests::last_failure_is_reported ... ok
+test migrate::rev006_rollback_tests::complete_rollback_restores_every_original ... ok
+test keydir::rev008_partial_read_tests::login_verification_refuses_a_pending_transaction ... ok
+test login::rev006_setup_tests::existing_setup_is_never_replaced ... ok
+test login::rev006_setup_tests::successful_setup_is_reopenable ... ok
+test migrate::rev006_lifecycle_tests::migration_and_recovery_preserve_identity ... ok
+test transaction::process_tests::recovery_can_be_killed_and_repeated ... ok
+test transaction::process_tests::recovery_can_be_killed_during_cleanup ... ok
+test transaction::process_tests::real_setup_process_recovers_at_each_publication_phase ... ok
+test transaction::process_tests::setup_worker ... ignored
+test transaction::tests::absent_journal_cannot_hide_partial_publication ... ok
+test transaction::process_tests::setup_recovers_after_sigkill_inside_each_write ... ok
+test transaction::tests::damaged_stage_keeps_recovery_closed ... ok
+test transaction::tests::inconsistent_generation_refuses_recovery ... ok
+test transaction::tests::active_revoked_device_hash_refuses_readers ... ok
+test transaction::tests::interrupted_login_reset_backup_temp_must_be_detected_and_cleaned ... ok
+test transaction::tests::inconsistent_journal_mapping_refuses_recovery ... ok
+test transaction::tests::legacy_marker_without_journal_remains_closed ... ok
+test transaction::tests::legacy_inventory_requires_out_of_band_digest_before_adoption ... ok
+test transaction::tests::linked_or_symbolic_staging_refuses_recovery ... ok
+test transaction::tests::missing_active_manifest_with_key_material_must_fail_closed ... ok
+test transaction::tests::prepared_transition_recovers_forward_and_is_idempotent ... ok
+test transaction::tests::symbolic_staging_directory_must_be_rejected_before_publication ... ok
+test transaction::tests::unsafe_staging_permissions_refuse_recovery ... ok
+test transaction::process_tests::real_device_replacement_never_reactivates_revoked_key ... ok
+test transaction::process_tests::independent_processes_cannot_migrate_or_recover_while_key_root_is_locked ... ok
+test transaction::process_tests::real_migration_process_recovers_without_identity_change ... ok
+test transaction::process_tests::real_device_recovery_process_recovers_on_new_machine ... ok
+test transaction::tests::real_setup_recovers_from_injected_write_sync_and_rename_errors ... ok
+
+test result: ok. 79 passed; 0 failed; 2 ignored; 0 measured; 0 filtered out; finished in 6.31s
+
+     Running unittests src/lib.rs (/mnt/ssd480/projects/yrl/target/debug/deps/yrl-69b373efd5d531a9)
+
+running 85 tests
+test build_capabilities::tests::feature_description_tracks_compilation ... ok
+test client::recovery_tests::every_pending_waiter_gets_explicit_session_lost ... ok
+test audit::overload_tests::ordinary_backlog_is_bounded_and_critical_lane_is_reserved ... ok
+test cgroup::tests::explicit_memory_process_cpu_and_io_controls_are_applied_together ... ok
+test cgroup::tests::explicit_io_limits_and_event_counters_are_typed ... ok
+test cgroup::tests::limits_are_validated_and_written_without_an_implicit_bandwidth_cap ... ok
+test disk::rev004_extended_tests::refuses_public_ledger_lock ... ok
+test disk::rev004_extended_tests::refuses_symlink_ledger_lock ... ok
+test disk::rev004_extended_tests::failed_publication_removes_temporary_file ... ok
+test disk::tests::free_space_floor_refuses_before_a_partial_is_opened ... ok
+test disk::rev004_extended_tests::failed_admission_retains_conservative_charge ... ok
+test disk::rev004_extended_tests::failed_completion_retains_conservative_charge ... ok
+test disk::rev004_extended_tests::reservation_retains_exclusive_ownership ... ok
+test disk::tests::parallel_reservations_cannot_both_spend_the_same_global_bytes ... ok
+test disk::rev004_extended_tests::failed_touch_faults_manager_and_preserves_partial ... ok
+test disk::tests::cancellation_removes_only_the_matching_tagged_single_link_partial ... ok
+test disk::tests::rev004_new_reservation_requires_durable_ledger ... ok
+test disk::tests::reservations_are_atomic_across_global_key_and_account_budgets_and_release_once ... ok
+test disk::tests::rev004_failed_release_cannot_enable_new_admission ... ok
+test ipc_admission::tests::principal_cannot_monopolize_and_raii_releases_both_levels ... ok
+test ipc_admission::tests::stalled_handshakes_are_bounded_per_kernel_peer ... ok
+test link::resource_tests::acknowledged_and_closed_frames_release_their_exact_link_charge ... ok
+test link::resource_tests::file_completion_follows_unsent_bulk_payload ... ok
+test network::tests::control_turn_precedes_queued_bulk ... ok
+test network::tests::idle_capacity_is_immediate_and_waiting_flows_rotate ... ok
+test disk::tests::rev004_rejects_second_ledger_owner ... ok
+test disk::tests::ledger_survives_restart_and_exact_owner_can_resume_without_double_charge ... ok
+test disk::tests::rev004_resume_requires_durable_ledger ... ok
+test opjournal::tests::rev003_accept_requires_durable_publication ... ok
+test disk::tests::restart_removes_an_expired_tagged_partial_and_its_charge ... ok
+test disk::tests::ttl_cleanup_skips_active_reservations ... ok
+test opjournal::tests::rev003_failed_rename_removes_temporary_file ... ok
+test opjournal::tests::accepted_and_running_become_unknown_after_crash_and_never_reexecute ... ok
+test opjournal::tests::rev003_fault_blocks_all_further_admission ... ok
+test opjournal::tests::final_result_survives_until_ack_then_becomes_a_replay_tombstone ... ok
+test opjournal::tests::rev003_ack_requires_durable_publication ... ok
+test opjournal::tests::rev003_refuses_public_lock ... ok
+test opjournal::tests::rev003_refuses_symlink_lock ... ok
+test opjournal::tests::rev003_completion_requires_durable_publication ... ok
+test opjournal::tests::status_wire_preserves_unknown_and_terminal_result ... ok
+test stepup::rev005_approval_tests::failed_initialization_refuses_approval ... ok
+test opjournal::tests::rev003_fault_blocks_existing_guard_dispatch ... ok
+test stepup::rev005_approval_tests::locked_root_cannot_receive_approval ... ok
+test stepup::rev005_approval_tests::global_root_lock_blocks_late_approval ... ok
+test stepup::rev005_approval_tests::locked_sudo_cannot_receive_approval ... ok
+test opjournal::tests::rev003_exclusive_journal_ownership ... ok
+test opjournal::tests::rev003_running_requires_durable_publication ... ok
+test opjournal::tests::rev003_guard_retains_journal_ownership ... ok
+test stepup::rev005_crash_tests::crash_worker ... ignored
+test opjournal::tests::rev003_reopen_preserves_replay_protection ... ok
+test stepup::rev005_approval_tests::persistence_failure_refuses_current_approval ... ok
+test stepup::rev005_concurrency_tests::independent_instances_preserve_all_failures ... ok
+test stepup::rev005_approval_tests::persistent_root_lock_survives_reopen ... ok
+test stepup::rev005_process_tests::process_worker ... ignored
+test stepup::rev005_process_tests::public_transaction_lock_is_refused ... ok
+test stepup::rev005_concurrency_tests::root_and_sudo_stores_are_independent ... ok
+test stepup::rev005_process_tests::symlink_transaction_lock_is_refused ... ok
+test stepup::rev005_crash_tests::sigkill_after_dirty_publication ... ok
+test stepup::rev005_crash_tests::sigkill_after_state_publication ... ok
+test stepup::rev005_process_tests::independent_processes_preserve_failure_counters ... ok
+test stepup::rev005_recovery_tests::failed_approval_remains_closed_after_reopen ... ok
+test stepup::rev005_recovery_tests::failed_counter_write_remains_closed_after_reopen ... ok
+test stepup::rev005_tests::key_creation_requires_directory_sync ... ok
+test stepup::rev005_crash_tests::sigkill_after_transaction_completion ... ok
+test stepup::rev005_tests::lockout_save_requires_directory_sync ... ok
+test stepup::rev005_tests::failed_counter_persistence_locks_all_privileged_attempts ... ok
+test stepup::rev005_tests::failed_success_persistence_locks_privileged_attempts ... ok
+test stepup::rev005_recovery_tests::administrative_reset_recovers_persistent_store ... ok
+test stepup::rev005_transaction_fault_tests::root_dirty_publication_failure ... ok
+test stepup::rev005_transaction_fault_tests::root_state_publication_failure ... ok
+test udp::pacing_tests::pacing_uses_rtt_and_the_loss_reduced_window_without_a_fixed_rate ... ok
+test update::tests::r66_activation_switches_one_release_directory_pointer ... ok
+test update::tests::r66_rollback_pointer_never_lowers_the_trusted_high_water_mark ... ok
+test update::tests::r66_update_ledger_refuses_symlinks ... ok
+test stepup::rev005_transaction_fault_tests::root_dirty_removal_failure ... ok
+test update::tests::rev009_missing_ledger_must_not_reset_a_previous_release_floor ... ok
+test stepup::rev005_transaction_fault_tests::sudo_dirty_publication_failure ... ok
+test update::tests::rev009_rollback_child ... ignored, subprocess for rev009_recover_signed_rollback
+test update::tests::update_transactions_cannot_race_on_the_same_ledger ... ok
+test watchdog::tests::pathname_and_abstract_names_are_bounded_before_syscall ... ok
+test update::tests::rev009_interrupted_rollback_keeps_the_release_floor ... ok
+test stepup::rev005_transaction_fault_tests::sudo_dirty_removal_failure ... ok
+
+running 1 test
+test stepup::rev005_transaction_fault_tests::sudo_state_publication_failure ... ok
+
+running 1 test
+test update::tests::rev009_recover_signed_rollback ... ok
+test stepup::rev005_process_tests::sigkill_releases_transaction_lock ... ok
+
+test result: ok. 82 passed; 0 failed; 3 ignored; 0 measured; 0 filtered out; finished in 0.25s
+
+     Running unittests src/bin/yrl.rs (/mnt/ssd480/projects/yrl/target/debug/deps/yrl-0b6ffb9fa20d6551)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/bin/yrl_audit.rs (/mnt/ssd480/projects/yrl/target/debug/deps/yrl_audit-92cdf9d6b1206f75)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/bin/yrl_relay.rs (/mnt/ssd480/projects/yrl/target/debug/deps/yrl_relay-00ef394284599d43)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/bin/yrl_release.rs (/mnt/ssd480/projects/yrl/target/debug/deps/yrl_release-15f1d167add11dd9)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/bin/yrl_update.rs (/mnt/ssd480/projects/yrl/target/debug/deps/yrl_update-ff9d4a93b5f1decb)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/bin/yrld.rs (/mnt/ssd480/projects/yrl/target/debug/deps/yrld-2a887de546edd666)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/audit_e2e.rs (/mnt/ssd480/projects/yrl/target/debug/deps/audit_e2e-97ef422b2e60cc9a)
+
+running 12 tests
+test e12_a_refusal_is_not_retried ... ok
+test e11_the_audit_door_hangs_up_on_anything_that_is_not_an_event ... ok
+test e2_a_failed_login_is_recorded_without_the_name_or_the_password_that_was_typed ... ok
+test e1_an_ordinary_session_leaves_its_marks_with_the_right_names_on_them ... ok
+test e5_a_replayed_answer_is_in_the_security_journal ... ok
+test e6_the_same_request_twice_shows_as_a_repeat ... ok
+test e7_each_part_can_report_only_for_itself_through_the_real_socket ... ok
+test e3_step_ups_are_recorded_at_every_outcome_and_never_with_the_phrase ... ok
+test e10_the_whole_journal_of_a_busy_run_verifies ... ok
+test e8_without_a_journal_privileged_things_do_not_happen_and_ordinary_ones_go_on_counted ... ok
+test e4_the_security_journal_gets_the_events_about_the_protection_itself ... ok
+test e9_after_an_absence_the_loss_is_reported_when_the_journal_is_back ... ok
+
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.40s
+
+     Running tests/audit_export.rs (/mnt/ssd480/projects/yrl/target/debug/deps/audit_export-f0f8562937a86cdc)
+
+running 2 tests
+test r63_export_manifest_signature_is_domain_separated_and_bound_to_anchor ... ok
+test r63_offline_verifier_needs_only_public_material ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
+
+     Running tests/audit_integrity.rs (/mnt/ssd480/projects/yrl/target/debug/deps/audit_integrity-7f50fca8a3c3a8f3)
+
+running 2 tests
+test r62_external_checkpoint_detects_rollback_of_an_active_segment ... ok
+test r62_missing_or_substituted_segment_is_rejected ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.17s
+
+     Running tests/audit_keys.rs (/mnt/ssd480/projects/yrl/target/debug/deps/audit_keys-e8373ee8d0911274)
+
+running 2 tests
+test r64_emergency_transition_requires_pretrusted_recovery_possession ... ok
+test r64_planned_rotation_cross_signs_and_preserves_historical_verification ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.17s
+
+     Running tests/audit_proc.rs (/mnt/ssd480/projects/yrl/target/debug/deps/audit_proc-06f3513bccd22d25)
+
+running 3 tests
+test p1_four_programs_one_journal_and_the_owners_commands_in_it ... ok
+test p3_a_new_device_is_not_added_when_the_journal_cannot_take_note_of_it ... ok
+test p2_an_edit_to_the_files_is_found_by_the_command_and_the_audit_process_will_not_continue_on_it ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.92s
+
+     Running tests/audit_rotation.rs (/mnt/ssd480/projects/yrl/target/debug/deps/audit_rotation-87cabca90ec59388)
+
+running 2 tests
+test r61_rotation_has_signed_boundaries_and_a_fresh_active_segment ... ok
+test r61_retention_writes_evidence_before_removing_old_archives ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.09s
+
+     Running tests/auditlog.rs (/mnt/ssd480/projects/yrl/target/debug/deps/auditlog-f2f13b77e4020787)
+
+running 20 tests
+test a15_what_comes_over_the_wire_has_no_number_no_time_no_source ... ok
+test a13_a_journal_that_cannot_be_written_is_closed_not_skipped ... ok
+test a11_no_secret_can_get_into_a_record ... ok
+test a10_a_repeated_request_is_marked_as_a_repeat ... ok
+test a16_a_tail_rewritten_with_good_hashes_but_wrong_numbers_is_found ... ok
+test a14_one_audit_process_per_directory_and_a_key_only_the_audit_holds ... ok
+test a12_checkpoints_come_every_n_events_and_a_clean_stop_seals ... ok
+test a17_the_stored_previous_hash_of_every_record_must_be_the_one_before ... ok
+test a20_the_audit_process_itself_reports_only_its_own_things ... ok
+test a1_a_record_has_one_binary_form ... ok
+test a19_a_log_cut_by_exactly_one_record_and_a_changed_sealed_record_are_both_found_by_the_head ... ok
+test a3_changing_one_old_record_is_found ... ok
+test a4_deleting_inserting_and_reordering_are_found ... ok
+test a2_the_chain_is_intact_when_nobody_touched_it ... ok
+test a18_a_forged_checkpoint_is_refused_even_without_the_head_file ... ok
+test a7_a_damaged_last_record_is_never_silently_continued ... ok
+test a5_a_cut_tail_is_found_by_the_signed_head ... ok
+test a9_ordinary_and_security_events_go_to_their_own_journals ... ok
+test a8_a_source_may_report_only_what_it_could_have_seen ... ok
+test a6_rewriting_the_whole_history_with_a_key_of_ones_own_is_found ... ok
+
+test result: ok. 20 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.20s
+
+     Running tests/broker.rs (/mnt/ssd480/projects/yrl/target/debug/deps/broker-4329842859c62573)
+
+running 7 tests
+test b4_the_broker_checks_the_account_files_itself ... ok
+test b5_the_door_of_the_broker_is_as_narrow_as_the_executors ... ok
+test b3_a_taken_over_executor_cannot_get_root_either ... ok
+test b2_the_executor_cannot_read_what_it_carries ... ok
+test b6_without_a_broker_root_is_simply_unavailable ... ok
+test b1_root_is_answered_by_the_broker_and_by_nobody_else ... ok
+test b7_three_programs_and_what_happens_when_one_of_them_dies ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.35s
+
+     Running tests/cgroup_session.rs (/mnt/ssd480/projects/yrl/target/debug/deps/cgroup_session-18f38b12fc1fdd7e)
+
+running 1 test
+test detached_descendant_dies_with_its_session_after_resume_without_touching_a_neighbor ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 5.50s
+
+     Running tests/cli.rs (/mnt/ssd480/projects/yrl/target/debug/deps/cli-3f20b306261be3e9)
+
+running 3 tests
+test root_stepup_requires_a_separate_login_pin ... ok
+test c1_a_command_that_logs_in_but_has_no_login_explains_instead_of_panicking ... ok
+test finishing_exec_releases_session_before_the_reconnect_grace ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.15s
+
+     Running tests/crypto_profiles.rs (/mnt/ssd480/projects/yrl/target/debug/deps/crypto_profiles-81dfa53d5b79cf1d)
+
+running 28 tests
+test hybrid_signature_backend_availability_matches_feature ... ok
+test fido2_backend_availability_matches_feature ... ok
+test damaged_profile_floor_refuses_open ... ok
+test opaque_backend_availability_matches_feature ... ok
+test negotiation_rejects_unknown_repeated_and_stripped_profiles ... ok
+test pq_profile_availability_matches_the_build ... ok
+test profile_store_refuses_public_lock ... ok
+test profile_store_refuses_symlink_lock ... ok
+test rev007_classical_policy_remains_classical ... ok
+test rev007_incompatible_minimum_is_refused ... ok
+test peer_high_water_mark_is_private_persistent_and_monotonic ... ok
+test rev007_invalid_client_policy_fails_immediately ... ok
+test independent_profile_writers_preserve_all_entries ... ok
+test rev007_known_signed_profile_can_be_decoded ... ok
+test rev007_recognition_does_not_change_local_capabilities ... ok
+test rev007_required_minimum_remains_mandatory ... ok
+test rev007_required_profile_cannot_be_replaced ... ok
+test rev007_unknown_profile_remains_refused ... ok
+test profile_store_preserves_lock_inode ... ok
+test selection_is_bound_to_context_and_exact_offer ... ok
+test hybrid_profile_completes_bound_mlkem768_upgrade ... ok
+test tpm_backend_availability_matches_feature ... ok
+test rev007_invalid_server_policy_fails_immediately ... ok
+test rev007_known_optional_profile_can_be_decoded ... ok
+test stale_profile_writer_cannot_downgrade_peer ... ok
+test transcript_bound_profile_handshake_uses_independent_contexts ... ok
+test saved_pq_floor_refuses_classical_offer ... ok
+test parallel_profile_writers_preserve_every_peer ... ok
+
+test result: ok. 28 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.09s
+
+     Running tests/disk_crash.rs (/mnt/ssd480/projects/yrl/target/debug/deps/disk_crash-34a5764d620830be)
+
+running 2 tests
+test disk_crash_child ... ignored, invoked by parent crash test
+test sigkill_preserves_disk_reservation_and_partial ... ok
+
+test result: ok. 1 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running tests/enroll.rs (/mnt/ssd480/projects/yrl/target/debug/deps/enroll-bf2c070456a04f02)
+
+running 12 tests
+test n11_a_window_file_with_nonsense_in_it_is_not_a_window ... ok
+test n3_a_guest_can_do_nothing_but_present_the_code ... ok
+test n4_three_wrong_codes_close_the_window_for_good ... ok
+test n6_a_lying_gatekeeper_cannot_add_a_key ... ok
+test n2_the_whole_way_a_new_device_is_added_and_can_then_log_in_with_exactly_the_granted_rights ... ok
+test n8_codes_fingerprints_and_the_files_of_the_window ... ok
+test n10_a_new_window_starts_clean ... ok
+test n12_the_gatekeepers_own_checks_hold_even_if_the_door_was_open_a_moment_too_long ... ok
+test n5_a_right_code_is_not_enough_the_owner_must_agree ... ok
+test n9_the_command_line_of_the_owner_and_of_the_new_device ... ok
+test n1_outside_a_window_an_unknown_key_still_gets_silence ... ok
+test n7_one_request_at_a_time_and_an_unanswered_one_ends_with_the_window ... ok
+
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.59s
+
+     Running tests/exec_home.rs (/mnt/ssd480/projects/yrl/target/debug/deps/exec_home-c178f32a56389511)
+
+running 1 test
+test h1_a_home_that_cannot_be_entered_does_not_stop_the_program ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/files.rs (/mnt/ssd480/projects/yrl/target/debug/deps/files-cb8f4f3173a601d5)
+
+running 15 tests
+test f12_codecs_are_exact_and_never_panic ... ok
+test f15_the_helper_defends_itself_even_if_the_server_did_not ... ok
+test f11_nothing_works_before_the_login_and_garbage_frames_are_harmless ... ok
+test f10_size_and_count_limits ... ok
+test f2_without_the_files_right_nothing_is_written_or_read ... ok
+test f3_a_wrong_hash_never_replaces_the_target ... ok
+test f6_wrong_amounts_of_data_are_errors_and_nothing_appears ... ok
+test f5_download_resumes_and_a_corrupted_partial_copy_is_caught ... ok
+test f1_files_of_every_size_go_there_and_back_identical ... ok
+test f4_an_interrupted_upload_continues_and_sends_only_the_rest ... ok
+test f7_symbolic_links_cannot_be_used_to_write_elsewhere ... ok
+test f9_odd_paths_are_data_not_commands ... ok
+test f8_modes_are_masked_and_unreadable_files_are_refused ... ok
+test f14_a_dead_link_in_the_middle_of_a_download_leaves_the_server_healthy ... ok
+test f13_throughput_on_the_loopback_is_reported_and_sane ... ok
+
+test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.65s
+
+     Running tests/fsops.rs (/mnt/ssd480/projects/yrl/target/debug/deps/fsops-8f61fde25f535ea3)
+
+running 10 tests
+test d3_stat_tells_about_one_path ... ok
+test d5_remove_takes_a_file_a_link_or_an_empty_directory_and_nothing_else ... ok
+test d1_a_listing_tells_files_directories_links_and_others_apart ... ok
+test d3b_real_path_resolves_links_and_dots ... ok
+test d8_codecs_are_exact_and_never_panic ... ok
+test d2_a_big_directory_arrives_whole ... ok
+test d9_the_helper_answers_garbage_with_an_error_not_a_crash ... ok
+test d4_mkdir_makes_one_directory_with_a_masked_mode ... ok
+test d6_rename_never_replaces_anything ... ok
+test d7_rights_and_malformed_requests ... ok
+
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.01s
+
+     Running tests/gate.rs (/mnt/ssd480/projects/yrl/target/debug/deps/gate-1d9ffe5e57add5f7)
+
+running 10 tests
+test g10_a_knock_that_arrives_on_a_dual_stack_socket_opens_the_plain_address ... ok
+test g3_only_the_address_the_knock_came_from_is_let_in ... ok
+test g6_the_client_knocks_by_itself_before_connecting_and_before_every_reconnection ... ok
+test g8_the_reasons_go_to_the_local_security_journal_and_only_there ... ok
+test g9_an_opening_that_cannot_be_recorded_does_not_happen ... ok
+test g4_a_permission_ends_but_a_session_that_is_running_does_not ... ok
+test g2_a_knock_is_not_trust_and_not_a_session ... ok
+test g1_without_a_knock_the_work_port_is_a_wall_and_with_one_it_is_a_door ... ok
+test g5_the_knock_port_never_answers_anything ... ok
+test g7_when_the_firewall_cannot_open_nothing_is_open_and_it_is_written_down_locally ... ok
+
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.26s
+
+     Running tests/hybrid_audit.rs (/mnt/ssd480/projects/yrl/target/debug/deps/hybrid_audit-7f4dc2e58251698f)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/hybrid_handshake.rs (/mnt/ssd480/projects/yrl/target/debug/deps/hybrid_handshake-b6209b3aaaf4c2b5)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/identity.rs (/mnt/ssd480/projects/yrl/target/debug/deps/identity-0337e64ddbd8883a)
+
+running 5 tests
+test i2_passwd_parsing_skips_damaged_lines ... ok
+test i1_decision_matrix ... ok
+test i5_system_user_names_and_the_users_file ... ok
+test i3_the_program_sees_only_a_small_known_environment ... ok
+test i4_an_account_that_cannot_get_a_safe_identity_is_refused_even_with_the_right_password ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.37s
+
+     Running tests/install.rs (/mnt/ssd480/projects/yrl/target/debug/deps/install-2a742d2cb6d4171e)
+
+running 16 tests
+test i1_the_table_says_what_it_should_about_secrets ... ok
+test i12_the_audit_directory_is_private_and_stays_as_the_installation_made_it ... ok
+test i2_judge_names_every_kind_of_difference ... ok
+test i4_the_commands_print_what_they_should ... ok
+test i5_the_unit_files_agree_with_the_table ... ok
+test i5b_services_have_global_budgets_and_restart_storm_protection ... ok
+test i6_door_directories_socket_groups_and_state_directories ... ok
+test i6_update_service_is_manual_offline_and_narrowly_writable ... ok
+test i7_a_server_key_in_a_shared_directory ... ok
+test i13_a_failed_login_says_why_in_the_owners_log_and_nothing_to_the_sender ... ok
+test i8_an_unlock_leaves_the_files_with_the_user_that_uses_them ... ok
+test i10_the_owners_commands_leave_the_files_with_the_part_that_reads_them ... ok
+test i3_apply_then_check_is_clean_and_every_kind_of_damage_is_found ... ok
+test i11_secret_files_read_through_a_group_are_read_and_the_loose_ones_are_not ... ok
+test i14_the_server_log_tells_a_wrong_password_from_a_lock_and_from_a_bad_file ... ok
+test i9_the_door_between_users_is_kept_by_user_id_and_the_proc_check_can_be_off ... ok
+
+test result: ok. 16 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 7.37s
+
+     Running tests/ipc.rs (/mnt/ssd480/projects/yrl/target/debug/deps/ipc-a0fe1aa757a7223e)
+
+running 33 tests
+test g12_the_wall_around_the_gatekeeper_stops_what_it_never_needs_and_nothing_else ... ok
+test g10_the_keys_of_the_local_door_are_made_once_and_kept_private ... ok
+test g1_the_kernels_word_about_the_other_process_is_judged ... ok
+test g2_the_socket_is_private_and_its_place_is_safe ... ok
+test g15_gatekeeper_impersonation_cannot_inject_an_exec_operation ... ok
+test g14_gatekeeper_impersonation_without_the_client_private_key_or_password_is_refused ... ok
+test g3_only_the_gatekeeper_with_the_key_set_up_for_it_gets_in ... ok
+test g16_the_firewall_process_has_a_thread_wide_syscall_wall ... ok
+test g5_a_request_for_more_than_the_files_allow_is_refused ... ok
+test g13_a_recorded_conversation_played_back_opens_nothing ... ok
+test g9_the_open_request_is_exact ... ok
+test g7_what_a_session_may_do_is_what_was_granted_not_what_the_gatekeeper_sends ... ok
+test g4_the_program_and_the_user_on_the_other_end_must_be_the_expected_ones ... ok
+test rev009_r1_audit_requires_every_installed_source ... ok
+test rev009_r1_audit_client_distinguishes_absence_from_corruption ... ok
+test g6_the_gatekeeper_cannot_pick_the_system_user ... ok
+test rev009_r1_legacy_state_without_installed_audit_keeps_explicit_optional_path ... ok
+test rev009_r1_audit_requires_its_own_public_half ... ok
+test rev009_r1_missing_public_half_does_not_create_a_new_identity ... ok
+test rev009_r1_private_change_with_old_public_is_rejected ... ok
+test rev009_r1_private_key_reader_refuses_fifo_without_waiting_for_writer ... ok
+test rev009_r1_public_links_are_refused ... ok
+test rev009_r1_owner_revocation_refuses_missing_installed_audit_identity ... ok
+test rev009_r1_repair_and_load_agree_on_damaged_public_keys ... ok
+test rev009_r1_repair_rejects_public_key_with_internal_whitespace ... ok
+test rev009_r1_repair_rejects_replaced_private_identity ... ok
+test rev009_r1_repair_rejects_symlinked_trusted_inventory ... ok
+test rev009_r1_each_audit_source_is_mandatory ... ok
+test rev009_r1_repair_survives_a_stale_pid_temporary_file ... ok
+test rev009_r1_repairs_all_seven_public_halves_without_rotation ... ok
+test rev009_r1_installed_services_refuse_missing_audit_identity ... ok
+test g11_the_gatekeeper_and_the_executor_as_two_separate_programs ... ok
+test g8_a_door_with_nothing_behind_it_for_bad_manners ... ok
+
+test result: ok. 33 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 15.41s
+
+     Running tests/keylife.rs (/mnt/ssd480/projects/yrl/target/debug/deps/keylife-d3f732dadfa16cbd)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out; finished in 0.00s
+
+     Running tests/link.rs (/mnt/ssd480/projects/yrl/target/debug/deps/link-3c4b8a5837668927)
+
+running 9 tests
+test s6_closing_the_session_ends_connections_and_refuses_new_frames ... ok
+test s4_a_repeated_frame_is_ignored_and_the_rest_goes_on ... ok
+test s5_a_new_connection_takes_the_session_over_and_the_old_one_ends ... ok
+test s3_a_broken_peer_is_cut_off ... ok
+test s8_interactive_frames_pass_queued_file_data_without_losing_order ... ok
+test s2_the_window_holds_producers_back_and_nothing_is_lost ... ok
+test s9_a_file_saturated_window_still_admits_interactive_input_within_the_same_memory_limit ... ok
+test s1_exactly_once_in_order_through_many_broken_connections ... ok
+test s7_silence_means_a_dead_link_and_a_probe_keeps_an_idle_link_alive ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.12s
+
+     Running tests/lockstore.rs (/mnt/ssd480/projects/yrl/target/debug/deps/lockstore-3b3c3d80a711c2fd)
+
+running 12 tests
+test k10_not_being_able_to_remember_is_not_the_same_as_all_is_well ... ok
+test k1_a_new_store_is_created_private_and_empty ... ok
+test k12_a_store_with_a_bad_key_file_is_repaired_by_the_owner_too ... ok
+test k2_what_was_counted_survives_a_restart ... ok
+test k7_files_that_others_can_write_or_read_are_not_trusted ... ok
+test k6_a_deleted_store_is_not_a_clean_start ... ok
+test k3_the_kill_switch_survives_too ... ok
+test k8_owner_repair_preserves_fault_until_restart ... ok
+test k5_any_change_to_the_file_by_somebody_else_is_noticed ... ok
+test k11_the_store_stays_small_and_tidy ... ok
+test k9_through_the_whole_system_a_restarted_broker_keeps_its_locks_and_unlock_clears_them ... ok
+test k4_a_sudo_lock_ends_by_the_servers_clock_and_that_is_remembered_as_a_time ... ok
+
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.37s
+
+     Running tests/login.rs (/mnt/ssd480/projects/yrl/target/debug/deps/login-a87daec17be8e8cb)
+
+running 23 tests
+test l14_account_file_rules ... ok
+test l12_a_second_login_inside_a_session_ends_it ... ok
+test l10_a_recorded_login_is_useless_on_another_connection_and_in_the_same_one ... ok
+test l17_the_wrong_key_with_the_right_password_gets_silence ... ok
+test l19_login_frame_codec_never_panics_and_roundtrips ... ok
+test l13_account_changes_act_at_once_and_a_readable_users_file_means_no_accounts ... ok
+test l15_passwords_and_typed_logins_never_reach_the_log ... ok
+test l20_only_the_login_kind_counts_as_a_login ... ok
+test l11_a_connection_that_never_logs_in_is_cut ... ok
+test l23_login_codec_edges ... ok
+test l22_expired_locks_make_room_in_a_full_table ... ok
+test l21_the_lock_follows_the_key_and_the_address_separately ... ok
+test l1_nothing_works_before_the_login_and_nothing_runs ... ok
+test l3_three_attempts_per_connection_then_the_door_closes_even_for_the_right_password ... ok
+test l2_every_kind_of_wrong_attempt_looks_the_same ... ok
+test l16_too_many_connections_are_dropped_and_the_slots_come_back ... ok
+test l5_the_lock_doubles_and_is_capped ... ok
+test l8_rights_come_from_the_server_and_are_cut_by_the_key ... ok
+test l18_fuzz_random_frames_after_the_login_never_hurt_the_server ... ok
+test l9_a_client_cannot_add_rights_to_the_login_message ... ok
+test l6_the_throttle_table_stays_bounded ... ok
+test l7_unknown_and_known_logins_cost_the_same_time ... ok
+test l4_brute_force_is_locked_out_and_the_lock_ends_by_itself ... ok
+
+test result: ok. 23 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.14s
+
+     Running tests/nft_real.rs (/mnt/ssd480/projects/yrl/target/debug/deps/nft_real-7d32e7d78e92216a)
+
+running 2 tests
+test n1_inner ... ignored, runs only inside the private network made by n0_outer
+test n0_outer_runs_the_real_checks_in_a_private_network ... ok
+
+test result: ok. 1 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 7.55s
+
+     Running tests/nft_stack.rs (/mnt/ssd480/projects/yrl/target/debug/deps/nft_stack-352febf12e73f2f8)
+
+running 2 tests
+test k1_inner ... ignored, runs only inside the private network made by k0_outer
+test k0_outer_runs_the_whole_stack_in_a_private_network ... ok
+
+test result: ok. 1 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 8.08s
+
+     Running tests/opjournal_crash.rs (/mnt/ssd480/projects/yrl/target/debug/deps/opjournal_crash-59d9f9cdf2fc33fd)
+
+running 2 tests
+test journal_crash_child ... ignored, invoked by parent crash test
+test sigkill_releases_ownership_and_preserves_replay_protection ... ok
+
+test result: ok. 1 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running tests/relay.rs (/mnt/ssd480/projects/yrl/target/debug/deps/relay-64c251bb28a613bb)
+
+running 10 tests
+test rl1_everything_works_through_the_relay_with_no_open_port_on_the_server ... ok
+test rl2_the_relay_sees_only_ciphertext ... ok
+test rl6b_active_pair_budget_uses_observed_ips_and_releases_on_disconnect ... ok
+test rl7_a_server_that_vanished_is_not_matched_with_a_client ... ok
+test rl8_several_clients_are_served_one_after_another_and_at_once ... ok
+test rl3_a_relay_that_alters_bytes_cannot_get_anything_altered_through ... ok
+test rl5_the_relay_is_silent_to_garbage_unknown_ids_and_wrong_roles ... ok
+test rl6_limits_hold ... ok
+test rl4_a_fake_server_at_the_relay_learns_nothing_and_gets_no_password ... ok
+test rl9_a_relay_that_goes_away_for_a_while_loses_nobody ... ok
+
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.52s
+
+     Running tests/release.rs (/mnt/ssd480/projects/yrl/target/debug/deps/release-9aa9f1598f18b536)
+
+running 3 tests
+test rev009_release_keygen_accepts_names_in_the_current_directory ... ok
+test r65_expired_or_revoked_delegation_is_rejected ... ok
+test r65_signed_release_binds_the_complete_component_set_and_delegation ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+     Running tests/resources.rs (/mnt/ssd480/projects/yrl/target/debug/deps/resources-ac7064b94dd2fd93)
+
+running 5 tests
+test authenticated_network_admission_is_hierarchical_and_raii ... ok
+test session_admission_is_hierarchical_and_drop_releases_every_quota ... ok
+test resource_limits_reject_a_link_pool_that_cannot_hold_one_legal_frame ... ok
+test operation_admission_is_global_per_session_per_key_per_account_and_per_kind ... ok
+test bulk_memory_cannot_consume_the_interactive_reserve ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/resume.rs (/mnt/ssd480/projects/yrl/target/debug/deps/resume-2be9fdde42941bd3)
+
+running 19 tests
+test r15_a_client_cannot_claim_to_have_received_what_was_never_sent ... ok
+test r12_two_sessions_do_not_disturb_each_other ... ok
+test r10_a_polite_goodbye_ends_the_session_at_once_but_a_cut_does_not ... ok
+test r17_the_total_number_of_sessions_is_limited_too ... ok
+test r11_the_number_of_sessions_is_limited ... ok
+test r1_the_same_shell_goes_on_after_the_connection_is_cut ... ok
+test r14_a_slow_network_is_just_slow ... ok
+test r19_retries_start_fast_and_slow_down ... ok
+test r16_a_session_that_was_taken_back_in_time_is_not_ended_by_the_old_timer ... ok
+test r18_a_client_gives_up_after_its_own_deadline_even_if_the_server_would_wait ... ok
+test r2_a_big_upload_through_a_constantly_cutting_network_arrives_intact ... ok
+test r3_a_big_download_through_cuts_arrives_intact ... ok
+test r8_only_the_same_key_can_take_a_session_over ... ok
+test r9_guessing_session_ids_is_throttled ... ok
+test r6_a_link_that_dies_silently_is_noticed_and_replaced ... ok
+test r5_a_tunnel_carries_bytes_across_cuts ... ok
+test r7_a_session_is_ended_when_nobody_comes_back_and_the_client_learns_it ... ok
+test r13_a_flood_while_the_link_is_down_is_held_back_not_lost ... ok
+test r4_terminal_output_has_no_gaps_and_no_repeats_across_cuts ... ok
+
+test result: ok. 19 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 10.32s
+
+     Running tests/revocation.rs (/mnt/ssd480/projects/yrl/target/debug/deps/revocation-754d9eed10b9b026)
+
+running 2 tests
+test account_removal_and_permission_change_end_existing_sessions ... ok
+test device_revocation_ends_a_live_terminal_and_running_command ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 5.56s
+
+     Running tests/routes.rs (/mnt/ssd480/projects/yrl/target/debug/deps/routes-425250e078763597)
+
+running 2 tests
+test direct_tcp_to_relay_during_file_transfer_preserves_session_and_streams ... ok
+test udp_to_tcp_resumes_the_same_session_without_reexecuting_a_command ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.53s
+
+     Running tests/serve_identity.rs (/mnt/ssd480/projects/yrl/target/debug/deps/serve_identity-bb6bc2c70a0695e4)
+
+running 2 tests
+test serve_refuses_missing_or_damaged_persistent_role_keys ... ok
+test published_executor_identity_survives_serve_restart ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.36s
+
+     Running tests/spa.rs (/mnt/ssd480/projects/yrl/target/debug/deps/spa-71819216368545c8)
+
+running 16 tests
+test s12_the_real_backend_builds_its_commands_from_typed_values_only ... ok
+test s10_when_the_firewall_cannot_be_sure_nothing_is_opened ... ok
+test s15_a_packet_is_exactly_its_length_and_the_two_kinds_of_id_are_not_interchangeable ... ok
+test s16_one_address_may_hold_only_so_many_permissions ... ok
+test s2_what_costs_nothing_is_checked_before_what_costs_something ... ok
+test s3_the_time_window_is_exact_in_both_directions ... ok
+test s1_a_good_packet_is_accepted_and_every_part_of_it_matters ... ok
+test s5_flooding_is_cut_off_early_and_cannot_be_used_to_lock_a_real_device_out ... ok
+test s6_a_service_that_is_off_and_a_device_that_was_removed_are_refused ... ok
+test s8_the_firewall_does_only_what_its_language_allows_and_its_policy_permits ... ok
+test s9_permissions_end_by_themselves_and_a_restart_forgets_them ... ok
+test s11_the_language_is_exact_and_has_no_word_for_a_rule ... ok
+test s4_a_replay_never_works_and_the_memory_of_nonces_is_bounded ... ok
+test s7_garbage_never_panics ... ok
+test s14_the_door_is_as_narrow_as_the_others ... ok
+test s13_through_the_door_only_the_four_things_can_be_asked_and_the_policy_is_not_the_callers ... ok
+
+test result: ok. 16 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.10s
+
+     Running tests/stepup.rs (/mnt/ssd480/projects/yrl/target/debug/deps/stepup-93cbad1731d3284a)
+
+running 17 tests
+test u12_a_cap_is_for_one_thing_one_session_one_use_and_a_short_time ... ok
+test u10_a_taken_over_gatekeeper_cannot_get_an_approval_of_its_own ... ok
+test u15_a_challenge_does_not_wait_for_ever ... ok
+test u1_operations_and_frames_are_exact ... ok
+test u11_pending_challenges_are_few ... ok
+test u16_a_request_whose_level_does_not_fit_its_operation_is_turned_away_before_any_challenge ... ok
+test u17_challenges_that_ran_out_do_not_use_up_the_places ... ok
+test u13_the_verifiers_are_kept_properly ... ok
+test u14_phrases_never_reach_the_log ... ok
+test u3_without_the_right_for_the_level_nothing_starts ... ok
+test u2_a_step_up_with_the_right_phrase_does_exactly_the_one_thing_asked ... ok
+test u4_sudo_is_not_root_and_root_is_not_sudo ... ok
+test u6_a_good_answer_forgives_the_earlier_mistakes ... ok
+test u5_three_wrong_phrases_lock_that_key_out_of_root_and_only_that ... ok
+test u8_what_the_gatekeeper_sees_is_not_the_phrase_and_a_fake_executor_gets_nothing ... ok
+test u9_a_recorded_answer_is_useless ... ok
+test u7_failures_by_three_different_keys_switch_remote_root_off_for_everybody ... ok
+
+test result: ok. 17 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.08s
+
+     Running tests/terminal.rs (/mnt/ssd480/projects/yrl/target/debug/deps/terminal-2124f6f5c2e346ef)
+
+running 13 tests
+test p13_codecs_and_shell_rules ... ok
+test p11_nothing_of_the_terminal_works_before_the_login ... ok
+test p12_the_shell_belongs_to_the_account_and_has_a_clean_environment ... ok
+test p2_it_is_a_real_terminal_with_the_requested_type_and_size ... ok
+test p1_typing_and_output_and_the_exit_code ... ok
+test p10_malformed_terminal_frames_are_handled ... ok
+test p5_a_dropped_link_kills_the_shell_and_what_it_started ... ok
+test p3_ctrl_c_interrupts_the_program_not_the_session ... ok
+test p8_the_number_of_terminals_is_limited ... ok
+test p6_explicit_close_ends_the_shell ... ok
+test p4_without_the_shell_right_nothing_starts ... ok
+test p7_a_hostile_terminal_type_never_reaches_the_environment ... ok
+test p9_a_lot_of_output_flows_through_without_stalling ... ok
+
+test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 5.39s
+
+     Running tests/threats.rs (/mnt/ssd480/projects/yrl/target/debug/deps/threats-f95e3daaa6834357)
+
+running 15 tests
+test t11_key_files_must_be_private ... ok
+test a_paired_client_can_ping_and_run_a_program_without_a_shell ... ok
+test t2_unauthorized_client_gets_silence ... ok
+test keys_rotate_every_n_messages_in_step_on_both_sides ... ok
+test t4_tampered_replayed_and_reordered_frames_close_the_session ... ok
+test t5_wrong_version_is_dropped_silently ... ok
+test t6_oversized_inputs_are_bounded ... ok
+test t10_logs_contain_no_keys_and_no_commands ... ok
+test t7_a_silent_connection_is_cut_by_the_handshake_timeout ... ok
+test t8_exec_without_the_right_is_denied_and_nothing_runs ... ok
+test t9_exec_timeout_kills_the_program ... ok
+test t1_garbage_gets_silence ... ok
+test build001_wrong_executor_pin_refuses_login ... ok
+test t12_a_revoked_key_is_refused_at_once ... ok
+test t3_wrong_server_key_is_refused_by_the_client ... ok
+
+test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 10.40s
+
+     Running tests/tunnels.rs (/mnt/ssd480/projects/yrl/target/debug/deps/tunnels-2efa5623eeff5f38)
+
+running 18 tests
+test t13_socks5_proxy_connects_by_address_and_by_name_and_reports_failures ... ok
+test t16_open_codec ... ok
+test t11_a_dropped_link_closes_the_destination_connection ... ok
+test t12_a_local_port_leads_to_the_destination_for_many_connections_at_once ... ok
+test t10_raw_frames_before_the_login_and_garbage_are_harmless ... ok
+test t18_a_finished_forwarded_connection_leaves_nothing_behind ... ok
+test t3_rule_matching ... ok
+test t15_logs_do_not_name_the_destinations ... ok
+test t4_rules_are_per_login_fresh_and_ignored_when_open_to_others ... ok
+test t1_bytes_go_through_both_ways_intact ... ok
+test t6_a_scan_cannot_tell_open_ports_from_closed_ones ... ok
+test t2_nothing_is_allowed_by_default_and_the_destination_is_never_touched ... ok
+test t7_allowed_but_unreachable_destinations_report_an_error_quickly ... ok
+test t8_half_close_works_in_both_directions ... ok
+test t5_without_the_tunnel_right_nothing_is_contacted ... ok
+test t9_the_number_of_tunnels_is_limited_and_closing_frees_a_place ... ok
+test t17_our_end_of_data_reaches_the_destination_and_a_close_really_closes ... ok
+test t14_socks5_garbage_and_unsupported_requests_are_handled ... ok
+
+test result: ok. 18 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.16s
+
+     Running tests/udp.rs (/mnt/ssd480/projects/yrl/target/debug/deps/udp-bde4c8f83771b230)
+
+running 8 tests
+test thirty_percent_loss_is_slow_but_correct ... ok
+test x1_a_confirmation_of_packets_never_sent_changes_nothing ... ok
+test ten_percent_loss_with_reordering_and_duplicates_still_delivers_everything_in_order ... ok
+test x2_replays_of_old_packets_with_other_contents_are_ignored ... ok
+test x4_a_window_of_zero_or_a_lying_selective_map_does_not_stall_the_sender_for_good ... ok
+test x3_forged_closes_cannot_cut_the_stream ... ok
+test a_server_side_that_was_never_written_to_stays_silent ... ok
+test a_clean_path_carries_megabytes_intact ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.94s
+
+     Running tests/udp_session.rs (/mnt/ssd480/projects/yrl/target/debug/deps/udp_session-264baf72391f81f1)
+
+running 5 tests
+test u5_forged_headers_do_not_break_a_live_connection ... ok
+test u1_login_command_and_a_big_file_go_over_udp_and_arrive_intact ... ok
+test u3_a_stranger_gets_no_answer_whatever_it_sends ... ok
+test u4_many_ids_from_one_address_hold_only_a_few_slots_and_they_are_given_back ... ok
+test u2_five_percent_loss_in_both_directions_still_gives_a_working_session ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 5.84s
+
+     Running tests/visual.rs (/mnt/ssd480/projects/yrl/target/debug/deps/visual-8d2772724d66c8a1)
+
+running 20 tests
+test v11_the_editor_of_a_prompt_is_safe ... ok
+test v10_creating_renaming_uploading_going_somewhere ... ok
+test v14_hostile_names_and_messages_are_shown_as_harmless_text ... ok
+test v18_a_listing_arriving_meanwhile_does_not_cancel_a_prompt_or_a_confirmation ... ok
+test v19_after_a_rename_the_selection_follows_the_new_name ... ok
+test v1_keys_arrive_from_the_bytes_the_terminal_sends ... ok
+test v20_edges_of_the_screen_and_of_the_input ... ok
+test v17_formatting_helpers ... ok
+test v12_delete_asks_first_and_only_y_means_yes ... ok
+test v15_hostile_names_cannot_aim_a_download_or_a_rename_outside_the_folder ... ok
+test v13_refresh_and_quit_keys ... ok
+test v2_sequences_split_across_reads_and_a_lone_escape ... ok
+test v3_mouse_reports ... ok
+test v16_drawing_fits_every_screen_size ... ok
+test v5_the_listing_is_ordered_and_moving_stays_inside ... ok
+test v8_a_click_selects_a_double_click_opens_and_the_wheel_scrolls ... ok
+test v7_opening_going_up_and_returning_to_where_you_were ... ok
+test v6_a_long_list_scrolls_and_keeps_the_selection_in_view ... ok
+test v9_the_buttons_at_the_bottom_can_be_clicked ... ok
+test v4_garbage_never_panics_and_never_sticks ... ok
+
+test result: ok. 20 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
+     Running tests/visual_e2e.rs (/mnt/ssd480/projects/yrl/target/debug/deps/visual_e2e-be6c9fee2446f386)
+
+running 3 tests
+test e3_the_mouse_works_on_rows_and_on_the_buttons ... ok
+test e2_names_that_are_terminal_commands_stay_text ... ok
+test e1_browse_download_create_rename_delete_and_quit_cleanly ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.35s
+
+     Running unittests src/lib.rs (/mnt/ssd480/projects/yrl/target/debug/deps/yrl_link-c7f1e5264b6d8441)
+
+running 37 tests
+test core::identity::key_root_tests::the_conversion_to_and_from_the_stored_form_keeps_every_key ... ok
+test netlayer::encryption::tests::replayed_ciphertext_is_rejected_but_fresh_messages_still_work ... ok
+test netlayer::encryption::tests::test_encryption_decryption ... ok
+test netlayer::encryption::tests::test_local_x25519_generation ... ok
+test netlayer::nat::tests::test_is_public_ip ... ok
+test netlayer::nat::tests::test_nat_status_can_accept_direct ... ok
+test netlayer::encryption::tests::test_restore_session_round_trip ... ok
+test netlayer::encryption::tests::test_session_establishment ... ok
+test netlayer::nat::tests::test_nat_status_needs_relay ... ok
+test netlayer::packet::hardening_step6_tests::anchor_store_override_setter ... ok
+test netlayer::encryption::tests::a_restarted_peer_is_accepted_at_once_and_repeats_keep_the_session ... ok
+test netlayer::packet::hardening_step6_tests::exit_jurisdiction_setter ... ok
+test netlayer::pairing::tests::paired_anchor_store_preference_order ... ok
+test netlayer::packet::hello_jurisdiction_tests::jurisdiction_roundtrip ... ok
+test netlayer::packet::hello_jurisdiction_tests::jurisdiction_optional_default_none ... ok
+test netlayer::packet::hello_jurisdiction_tests::jurisdiction_truncated_to_8_bytes ... ok
+test netlayer::pairing::tests::paired_client_store_gc_expired ... ok
+test netlayer::pairing::tests::resume_ack_roundtrip_no_secret ... ok
+test netlayer::pairing::tests::pairing_payload_qr_roundtrip ... ok
+test netlayer::pairing::tests::paired_client_store_issue_lookup_revoke_persist ... ok
+test netlayer::pairing::tests::resume_ack_roundtrip_with_new_secret ... ok
+test netlayer::pairing::tests::paired_anchor_store_set_session_persist ... ok
+test netlayer::pairing::tests::resume_mac_verify_roundtrip ... ok
+test netlayer::pairing::tests::resume_packet_roundtrip ... ok
+test netlayer::pairing::tests::session_token_expires ... ok
+test netlayer::pairing::tests::session_token_new_unique_and_not_expired ... ok
+test netlayer::pairing::tests::session_issue_roundtrip ... ok
+test netlayer::pairing::tests::session_token_new_with_session_key_stores_and_recovers ... ok
+test netlayer::tls_cert::tests::pinned_client_config_builds ... ok
+test netlayer::tls_cert::tests::generate_then_load_roundtrip ... ok
+test netlayer::tls_cert::tests::server_config_builds ... ok
+test netlayer::port_manager::tests::test_port_pair_different ... ok
+test netlayer::port_manager::tests::test_random_port_in_range ... ok
+test netlayer::ws_transport::tests::ws_pin_mismatch_rejects ... ok
+test core::identity::key_root_tests::a_first_run_creates_the_identity_and_every_later_start_loads_the_same_one ... ok
+test core::identity::key_root_tests::an_existing_identity_that_cannot_be_opened_stops_the_node_and_changes_nothing ... ok
+test netlayer::ws_transport::tests::ws_server_client_roundtrip ... ok
+
+test result: ok. 37 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.22s
+
+     Running tests/link_loopback.rs (/mnt/ssd480/projects/yrl/target/debug/deps/link_loopback-09bc80371999e40f)
+
+running 4 tests
+test known_limitation_the_copied_session_key_is_static_per_process_no_forward_secrecy ... ok
+test a_server_with_another_certificate_is_refused_by_the_pin ... ok
+test a_tampered_or_replayed_message_is_rejected ... ok
+test a_secure_link_is_established_and_carries_encrypted_messages_both_ways ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running unittests src/lib.rs (/mnt/ssd480/projects/yrl/target/debug/deps/yrl_mobile-658b597841426d76)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (/mnt/ssd480/projects/yrl/target/debug/deps/yrl_windows-d16a241f6976cd67)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests key_root
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests yrl
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests yrl_link
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests yrl_mobile
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+exit_code=0

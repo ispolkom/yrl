@@ -1,0 +1,4 @@
+(Reading database ... 33302 files and directories currently installed.)
+Removing yrl-server (0.0.1+git22fe37e04abe.build001r2-1) ...
+removed; data and keys remain in /var/lib/yrl
+remove_exit=0

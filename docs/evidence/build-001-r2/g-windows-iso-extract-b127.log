@@ -1,0 +1,21 @@
+xorriso 1.5.4 : RockRidge filesystem manipulator, libburnia project.
+
+Copying of file objects from ISO image to disk filesystem is: Enabled
+xorriso : NOTE : Loading ISO image tree from LBA 0
+xorriso : UPDATE :      11 nodes read in 1 seconds
+Drive current: -indev '/mnt/ssd480/projects/yrl-build001-r2-b127-windows-preview/b127-preview.iso'
+Media current: stdio file, overwriteable
+Media status : is written , is appendable
+Media summary: 1 session, 1159 data blocks, 2318k data, 49.6g free
+Volume id    : 'YRL_BUILD001_R2'
+xorriso : UPDATE :      11 files restored (1945.0k) in 1 seconds = 1.4xD
+Extracted from ISO image: file '/'='/mnt/ssd480/projects/yrl-build001-r2-b127-windows-preview/verify-extract'
+build-capabilities.json: OK
+README.md: OK
+yrl_windows.dll: OK
+Yrl.Client.deps.json: OK
+Yrl.Client.dll: OK
+Yrl.Client.exe: OK
+Yrl.Client.pdb: OK
+Yrl.Client.runtimeconfig.json: OK
+exit_code=0

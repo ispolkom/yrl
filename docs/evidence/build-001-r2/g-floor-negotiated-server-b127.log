@@ -1,0 +1,92 @@
+2026-12-15T19:20:13+0000 yrl-test-02 systemd[1]: Starting yrl-executor.service - YRL executor (acts for the logged-in person, as that person's system user)...
+2026-12-15T19:20:13+0000 yrl-test-02 yrld[3311]: [yrld] executor ready on /run/yrl/exec/ipc.sock
+2026-12-15T19:20:13+0000 yrl-test-02 systemd[1]: Started yrl-executor.service - YRL executor (acts for the logged-in person, as that person's system user).
+2026-12-15T19:20:13+0000 yrl-test-02 systemd[1]: Starting yrl-gatekeeper.service - YRL gatekeeper (the only part that talks to the network)...
+2026-12-15T19:20:13+0000 yrl-test-02 yrld[3320]: [yrld] listening for knocks on 0.0.0.0:2223 (udp, never answers)
+2026-12-15T19:20:13+0000 yrl-test-02 yrld[3320]: [yrld] gatekeeper listening on 0.0.0.0:2222
+2026-12-15T19:20:13+0000 yrl-test-02 systemd[1]: Started yrl-gatekeeper.service - YRL gatekeeper (the only part that talks to the network).
+2026-12-15T19:20:24+0000 yrl-test-02 yrld[3320]: [yrld] spa: accepted
+2026-12-15T19:20:24+0000 yrl-test-02 yrld[3311]: [yrld] key accepted: 'bsi-r2'
+2026-12-15T19:20:24+0000 yrl-test-02 yrld[3311]: [yrld] login ok via 'bsi-r2'
+2026-12-15T19:20:24+0000 yrl-test-02 yrld[3311]: [yrld] session closed via 'end-to-end client'
+2026-12-15T19:20:24+0000 yrl-test-02 yrld[3320]: [yrld] spa: accepted
+2026-12-15T19:20:24+0000 yrl-test-02 yrld[3311]: [yrld] key accepted: 'bsi-r2'
+2026-12-15T19:20:24+0000 yrl-test-02 yrld[3311]: [yrld] resume refused via 'bsi-r2'
+2026-12-15T19:20:33+0000 yrl-test-02 yrld[3320]: [yrld] spa: accepted
+2026-12-15T19:20:33+0000 yrl-test-02 yrld[3320]: [yrld] connection dropped (gate handshake failed)
+2026-12-15T19:20:34+0000 yrl-test-02 yrld[3320]: [yrld] spa: accepted
+2026-12-15T19:20:34+0000 yrl-test-02 yrld[3320]: [yrld] connection dropped (gate handshake failed)
+2026-12-15T19:20:34+0000 yrl-test-02 yrld[3320]: [yrld] spa: accepted
+2026-12-15T19:20:34+0000 yrl-test-02 yrld[3320]: [yrld] connection dropped (gate handshake failed)
+2026-12-15T19:20:34+0000 yrl-test-02 yrld[3320]: [yrld] spa: accepted
+2026-12-15T19:20:35+0000 yrl-test-02 yrld[3320]: [yrld] connection dropped (gate handshake failed)
+2026-12-15T19:20:35+0000 yrl-test-02 yrld[3320]: [yrld] spa: accepted
+2026-12-15T19:20:35+0000 yrl-test-02 yrld[3320]: [yrld] connection dropped (gate handshake failed)
+2026-12-15T19:20:35+0000 yrl-test-02 yrld[3320]: [yrld] spa: accepted
+2026-12-15T19:20:36+0000 yrl-test-02 yrld[3320]: [yrld] connection dropped (gate handshake failed)
+2026-12-15T19:20:36+0000 yrl-test-02 yrld[3320]: [yrld] spa: accepted
+2026-12-15T19:20:36+0000 yrl-test-02 yrld[3320]: [yrld] connection dropped (gate handshake failed)
+2026-12-15T19:20:36+0000 yrl-test-02 yrld[3320]: [yrld] spa: accepted
+2026-12-15T19:20:36+0000 yrl-test-02 yrld[3320]: [yrld] connection dropped (gate handshake failed)
+2026-12-15T19:20:36+0000 yrl-test-02 yrld[3320]: [yrld] spa: accepted
+2026-12-15T19:20:37+0000 yrl-test-02 yrld[3320]: [yrld] connection dropped (gate handshake failed)
+2026-12-15T19:20:37+0000 yrl-test-02 yrld[3320]: [yrld] spa: accepted
+2026-12-15T19:20:37+0000 yrl-test-02 yrld[3320]: [yrld] connection dropped (gate handshake failed)
+2026-12-15T19:20:37+0000 yrl-test-02 yrld[3320]: [yrld] spa: accepted
+2026-12-15T19:20:38+0000 yrl-test-02 yrld[3320]: [yrld] connection dropped (gate handshake failed)
+2026-12-15T19:20:38+0000 yrl-test-02 yrld[3320]: [yrld] spa: accepted
+2026-12-15T19:20:38+0000 yrl-test-02 yrld[3320]: [yrld] connection dropped (gate handshake failed)
+2026-12-15T19:20:38+0000 yrl-test-02 yrld[3320]: [yrld] spa: accepted
+2026-12-15T19:20:38+0000 yrl-test-02 yrld[3320]: [yrld] connection dropped (gate handshake failed)
+2026-12-15T19:20:38+0000 yrl-test-02 yrld[3320]: [yrld] spa: accepted
+2026-12-15T19:20:39+0000 yrl-test-02 yrld[3320]: [yrld] connection dropped (gate handshake failed)
+2026-12-15T19:20:39+0000 yrl-test-02 yrld[3320]: [yrld] spa: accepted
+2026-12-15T19:20:39+0000 yrl-test-02 yrld[3320]: [yrld] connection dropped (gate handshake failed)
+2026-12-15T19:20:39+0000 yrl-test-02 yrld[3320]: [yrld] spa: accepted
+2026-12-15T19:20:40+0000 yrl-test-02 yrld[3320]: [yrld] connection dropped (gate handshake failed)
+2026-12-15T19:20:40+0000 yrl-test-02 yrld[3320]: [yrld] spa: accepted
+2026-12-15T19:20:40+0000 yrl-test-02 yrld[3320]: [yrld] connection dropped (gate handshake failed)
+2026-12-15T19:20:40+0000 yrl-test-02 yrld[3320]: [yrld] spa: accepted
+2026-12-15T19:20:40+0000 yrl-test-02 yrld[3320]: [yrld] connection dropped (gate handshake failed)
+2026-12-15T19:20:40+0000 yrl-test-02 yrld[3320]: [yrld] spa: accepted
+2026-12-15T19:20:41+0000 yrl-test-02 yrld[3320]: [yrld] connection dropped (gate handshake failed)
+2026-12-15T19:20:41+0000 yrl-test-02 yrld[3320]: [yrld] spa: accepted
+2026-12-15T19:20:41+0000 yrl-test-02 yrld[3320]: [yrld] connection dropped (gate handshake failed)
+2026-12-15T19:20:41+0000 yrl-test-02 yrld[3320]: [yrld] spa: accepted
+2026-12-15T19:20:42+0000 yrl-test-02 yrld[3320]: [yrld] connection dropped (gate handshake failed)
+2026-12-15T19:20:42+0000 yrl-test-02 yrld[3320]: [yrld] spa: accepted
+2026-12-15T19:20:42+0000 yrl-test-02 yrld[3320]: [yrld] connection dropped (gate handshake failed)
+2026-12-15T19:20:42+0000 yrl-test-02 yrld[3320]: [yrld] spa: accepted
+2026-12-15T19:20:42+0000 yrl-test-02 yrld[3320]: [yrld] connection dropped (gate handshake failed)
+2026-12-15T19:20:43+0000 yrl-test-02 yrld[3320]: [yrld] spa: accepted
+2026-12-15T19:20:43+0000 yrl-test-02 yrld[3320]: [yrld] connection dropped (gate handshake failed)
+2026-12-15T19:20:43+0000 yrl-test-02 yrld[3320]: [yrld] spa: accepted
+2026-12-15T19:20:43+0000 yrl-test-02 yrld[3320]: [yrld] connection dropped (gate handshake failed)
+2026-12-15T19:20:43+0000 yrl-test-02 yrld[3320]: [yrld] spa: accepted
+2026-12-15T19:20:44+0000 yrl-test-02 yrld[3320]: [yrld] connection dropped (gate handshake failed)
+2026-12-15T19:20:44+0000 yrl-test-02 yrld[3320]: [yrld] spa: accepted
+2026-12-15T19:20:44+0000 yrl-test-02 yrld[3320]: [yrld] connection dropped (gate handshake failed)
+2026-12-15T19:20:44+0000 yrl-test-02 yrld[3320]: [yrld] spa: accepted
+2026-12-15T19:20:44+0000 yrl-test-02 yrld[3320]: [yrld] connection dropped (gate handshake failed)
+2026-12-15T19:20:45+0000 yrl-test-02 yrld[3320]: [yrld] spa: accepted
+2026-12-15T19:20:45+0000 yrl-test-02 yrld[3320]: [yrld] connection dropped (gate handshake failed)
+2026-12-15T19:20:45+0000 yrl-test-02 yrld[3320]: [yrld] spa: accepted
+2026-12-15T19:20:45+0000 yrl-test-02 yrld[3320]: [yrld] connection dropped (gate handshake failed)
+2026-12-15T19:20:45+0000 yrl-test-02 yrld[3320]: [yrld] spa: accepted
+2026-12-15T19:20:46+0000 yrl-test-02 yrld[3320]: [yrld] connection dropped (gate handshake failed)
+2026-12-15T19:20:46+0000 yrl-test-02 yrld[3320]: [yrld] spa: accepted
+2026-12-15T19:20:46+0000 yrl-test-02 yrld[3320]: [yrld] connection dropped (gate handshake failed)
+2026-12-15T19:20:46+0000 yrl-test-02 yrld[3320]: [yrld] spa: accepted
+2026-12-15T19:20:46+0000 yrl-test-02 yrld[3320]: [yrld] connection dropped (gate handshake failed)
+2026-12-15T19:20:47+0000 yrl-test-02 yrld[3320]: [yrld] spa: accepted
+2026-12-15T19:20:47+0000 yrl-test-02 yrld[3320]: [yrld] connection dropped (gate handshake failed)
+2026-12-15T19:20:47+0000 yrl-test-02 yrld[3320]: [yrld] spa: accepted
+2026-12-15T19:20:47+0000 yrl-test-02 yrld[3320]: [yrld] connection dropped (gate handshake failed)
+2026-12-15T19:20:47+0000 yrl-test-02 yrld[3320]: [yrld] spa: accepted
+2026-12-15T19:20:48+0000 yrl-test-02 yrld[3320]: [yrld] connection dropped (gate handshake failed)
+2026-12-15T19:20:48+0000 yrl-test-02 yrld[3320]: [yrld] spa: accepted
+2026-12-15T19:20:48+0000 yrl-test-02 yrld[3320]: [yrld] connection dropped (gate handshake failed)
+2026-12-15T19:20:48+0000 yrl-test-02 yrld[3320]: [yrld] spa: accepted
+ordinary: 32 records, 7 checkpoints, 4 not yet sealed, sealed up to #26 (2999075bc484a973)
+security: 419 records, 9 checkpoints, 81 not yet sealed, sealed up to #336 (80f02918eff3dd99)
+all journals verify (2 archived, 0 deletion witnesses, 451 active records)

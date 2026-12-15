@@ -1,0 +1,40 @@
+172a2baf227e9675e48e8071ea5ded858d5e2fd6ade82b4509c5db2f26f9a9da  /mnt/ssd480/projects/yrl-build001-r2-b127-windows-preview/artifact.zip
+15b50fb9928344360bb46373e69ce57f7400bebdc45cd259863943e15d53c844  /mnt/ssd480/projects/yrl-build001-r2-b127-windows-preview/files/yrl_windows.dll
+fc3156667f2dcde12e095d39cc5769b3d062d5c627afd638a151aa4dc9ed51e3  /mnt/ssd480/projects/yrl-build001-r2-b127-windows-preview/files/Yrl.Client.exe
+07126033b7339080fcd2679540d38cebf6f1ee1f75b5924f438c02c97245a63d  /mnt/ssd480/projects/yrl-build001-r2-b127-windows-preview/b127-preview.iso
+/mnt/ssd480/projects/yrl-build001-r2-b127-windows-preview/files/yrl_windows.dll: PE32+ executable (DLL) (GUI) x86-64, for MS Windows, 5 sections
+/mnt/ssd480/projects/yrl-build001-r2-b127-windows-preview/files/Yrl.Client.exe:  PE32+ executable (GUI) x86-64, for MS Windows, 6 sections
+	DLL Name: ws2_32.dll
+	DLL Name: kernel32.dll
+	DLL Name: crypt32.dll
+	DLL Name: bcrypt.dll
+	DLL Name: ntdll.dll
+	DLL Name: api-ms-win-core-synch-l1-2-0.dll
+	DLL Name: bcryptprimitives.dll
+	DLL Name: ADVAPI32.dll
+	DLL Name: KERNEL32.dll
+	DLL Name: WS2_32.dll
+	DLL Name: VCRUNTIME140.dll
+	DLL Name: api-ms-win-crt-string-l1-1-0.dll
+	DLL Name: api-ms-win-crt-math-l1-1-0.dll
+	DLL Name: api-ms-win-crt-runtime-l1-1-0.dll
+	DLL Name: api-ms-win-crt-heap-l1-1-0.dll
+{
+  "runtimeOptions": {
+    "tfm": "net8.0",
+    "frameworks": [
+      {
+        "name": "Microsoft.NETCore.App",
+        "version": "8.0.0"
+      },
+      {
+        "name": "Microsoft.WindowsDesktop.App",
+        "version": "8.0.0"
+      }
+    ],
+    "configProperties": {
+      "System.Reflection.Metadata.MetadataUpdater.IsSupported": false,
+      "CSWINRT_USE_WINDOWS_UI_XAML_PROJECTIONS": false
+    }
+  }
+}

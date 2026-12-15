@@ -1,0 +1,4 @@
+10.0.2.2 dev eth0  src 10.0.2.15 uid 10005 
+    cache 
+default via 10.0.2.2 dev eth0 
+10.0.2.0/24 dev eth0  scope link 

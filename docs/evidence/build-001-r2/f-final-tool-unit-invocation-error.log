@@ -1,0 +1,33 @@
+EE
+======================================================================
+ERROR: test_build_001_matrix (unittest.loader._FailedTest.test_build_001_matrix)
+----------------------------------------------------------------------
+ImportError: Failed to import test module: test_build_001_matrix
+Traceback (most recent call last):
+  File "/usr/lib/python3.11/unittest/loader.py", line 154, in loadTestsFromName
+    module = __import__(module_name)
+             ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/mnt/ssd480/projects/yrl-build001-r2-clean/tools/test_build_001_matrix.py", line 4, in <module>
+    from build_001_matrix import CLASSICAL, PQ_HYBRID, assess
+ModuleNotFoundError: No module named 'build_001_matrix'
+
+
+======================================================================
+ERROR: test_build_manifest (unittest.loader._FailedTest.test_build_manifest)
+----------------------------------------------------------------------
+ImportError: Failed to import test module: test_build_manifest
+Traceback (most recent call last):
+  File "/usr/lib/python3.11/unittest/loader.py", line 154, in loadTestsFromName
+    module = __import__(module_name)
+             ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/mnt/ssd480/projects/yrl-build001-r2-clean/tools/test_build_manifest.py", line 4, in <module>
+    from build_manifest import expected
+ModuleNotFoundError: No module named 'build_manifest'
+
+
+----------------------------------------------------------------------
+Ran 2 tests in 0.001s
+
+FAILED (errors=2)
+source_commit=22fe37e04abe37db41b31c42727f0bd84abd7531
+exit_code=1

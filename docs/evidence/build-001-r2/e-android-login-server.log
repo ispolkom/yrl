@@ -1,0 +1,21 @@
+Stopping yrl-gatekeeper.service - YRL gatekeeper (the only part that talks to the network)...
+yrl-gatekeeper.service: Deactivated successfully.
+Stopped yrl-gatekeeper.service - YRL gatekeeper (the only part that talks to the network).
+yrl-gatekeeper.service: Consumed 1.986s CPU time, no IO.
+Stopping yrl-executor.service - YRL executor (acts for the logged-in person, as that person's system user)...
+yrl-executor.service: Deactivated successfully.
+Stopped yrl-executor.service - YRL executor (acts for the logged-in person, as that person's system user).
+yrl-executor.service: Consumed 1.827s CPU time, read 0B from disk, written 4.0K to disk.
+Starting yrl-executor.service - YRL executor (acts for the logged-in person, as that person's system user)...
+[yrld] executor ready on /run/yrl/exec/ipc.sock
+Started yrl-executor.service - YRL executor (acts for the logged-in person, as that person's system user).
+Starting yrl-gatekeeper.service - YRL gatekeeper (the only part that talks to the network)...
+[yrld] listening for knocks on 0.0.0.0:2223 (udp, never answers)
+[yrld] gatekeeper listening on 0.0.0.0:2222
+Started yrl-gatekeeper.service - YRL gatekeeper (the only part that talks to the network).
+[yrld] spa: accepted
+[yrld] key accepted: 'android-r2-fresh'
+[yrld] login ok via 'android-r2-fresh'
+ordinary: 34 records, 5 checkpoints, 2 not yet sealed, sealed up to #30 (c4e46d270312c132)
+security: 294 records, 12 checkpoints, 3 not yet sealed, sealed up to #289 (12daed90d57b1c0b)
+all journals verify (0 archived, 0 deletion witnesses, 328 active records)

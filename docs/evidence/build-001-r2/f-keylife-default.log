@@ -1,0 +1,12 @@
+
+running 1 test
+test encrypted_recovery_rotation_revocation_and_legacy_migration has been running for over 60 seconds
+test encrypted_recovery_rotation_revocation_and_legacy_migration ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 60.13s
+
+test_exit=0
+b4be48685db16df8a88fbe463ff1d4a83f810e3544e01bf696c702bf9eacfa57  target/debug/deps/keylife-8ee1db245f6a0877
+22fe37e04abe37db41b31c42727f0bd84abd7531
+guest=yrl-build001-r2-client Debian 12; five YRL services inactive
+exit_code=0

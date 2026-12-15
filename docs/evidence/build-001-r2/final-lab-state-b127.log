@@ -1,0 +1,43 @@
+Tue Dec 15 19:40:52 UTC 2026
+b127dee01d941ab8206e3dcc586d533813e291d6
+ Id   Name                     State
+-----------------------------------------
+ -    yrl-build001-r2-client   shut off
+ -    yrl-build001-r2-server   shut off
+ -    yrl-relay-01             shut off
+ -    yrl-rev009-r2-repro      shut off
+ -    yrl-test-01              shut off
+ -    yrl-test-02              shut off
+ -    yrl-win-server-01        shut off
+ -    yrl-win001-server-01     shut off
+ -    yrl-win11-client-01      shut off
+ -    yrl-win11-client-02      shut off
+
+ Target   Source
+-------------------------------------------------------------------------
+ vda      /mnt/ssd480/virtual-machines/build001-r2/yrl-deb-server.qcow2
+
+ Target   Source
+---------------------------------------------------------------------
+ vda      /mnt/ssd480/virtual-machines/build001-r2/yrl-client.qcow2
+
+image: /mnt/ssd480/virtual-machines/build001-r2/yrl-deb-server.qcow2
+file format: qcow2
+virtual size: 60 GiB (64424509440 bytes)
+disk size: 339 MiB
+cluster_size: 65536
+backing file: /mnt/ssd480/virtual-machines/images/yrl-test-02.qcow2
+backing file format: qcow2
+Format specific information:
+image: /mnt/ssd480/virtual-machines/build001-r2/yrl-client.qcow2
+file format: qcow2
+virtual size: 60 GiB (64424509440 bytes)
+disk size: 1.01 GiB
+cluster_size: 65536
+backing file: /mnt/ssd480/virtual-machines/images/yrl-test-01.qcow2
+backing file format: qcow2
+Format specific information:
+4: yrlbr0: <NO-CARRIER,BROADCAST,MULTICAST,UP> mtu 1500 qdisc noqueue state DOWN group default qlen 1000
+    link/ether 8e:d3:b9:e4:4f:f4 brd ff:ff:ff:ff:ff:ff
+Filesystem      Size  Used Avail Use% Mounted on
+/dev/sdb1       440G  366G   52G  88% /mnt/ssd480

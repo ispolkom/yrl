@@ -1,0 +1,13 @@
+yrl-test-02
+12.15
+Linux yrl-test-02 6.1.0-58-cloud-amd64 #1 SMP PREEMPT_DYNAMIC Debian 6.1.194-1 (2026-12-07) x86_64 GNU/Linux
+lo               UNKNOWN        127.0.0.1/8 ::1/128 
+enp1s0           UP             10.0.2.15/24 fec0::5054:ff:fe5e:8509/64 fe80::5054:ff:fe5e:8509/64 
+enp6s0           UP             192.168.77.12/24 fe80::5054:ff:fe77:12/64 
+Filesystem      Size  Used Avail Use% Mounted on
+/dev/vda1        59G  7.3G   50G  13% /
+sudo-ok
+inactive
+inactive
+inactive
+inactive

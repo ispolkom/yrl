@@ -1,0 +1,39 @@
+{
+  "schema": 1,
+  "source_commit": "22fe37e04abe37db41b31c42727f0bd84abd7531",
+  "source_checkout_clean": true,
+  "rustc": "rustc 1.96.0 (ac68faa20 2026-05-25)",
+  "cargo_lock_sha256": "a4c00ee48fbac9cba47a2f3ce92333365c99e299495a36cd9f7a359184eac21c",
+  "linux_feature_set": [],
+  "linux_target": "x86_64-unknown-linux-gnu",
+  "artifacts": {
+    "linux_deb": {
+      "path": "/mnt/ssd480/projects/yrl-build001-r2-deb/yrl-server_0.0.1+git22fe37e04abe.build001r2-1_amd64.deb",
+      "sha256": "b7d3ab34f1ece871710d6bac7f89fad828be5107cb1b9b8559d7b6ba4c51546c"
+    },
+    "linux_cli": {
+      "path": "/mnt/ssd480/projects/yrl-build001-r2-linux-release/artifacts/yrl",
+      "sha256": "832f1379acd6513f0d1ce94473a155d3c19ad4b31399bc8ceb4d7df548b1ab50"
+    },
+    "linux_daemon": {
+      "path": "/mnt/ssd480/projects/yrl-build001-r2-linux-release/artifacts/yrld",
+      "sha256": "ffc00a3d5e50d844a40a9bc50bccd159ca9a00a69f904433c35cf82ca9c714d8"
+    },
+    "android_apk": {
+      "path": "/mnt/ssd480/projects/yrl-build001-r2-android-apk/yrl-preview-debug.apk",
+      "sha256": "2b0b42a66388bb2b7b99ea96759a66c715d017ce3e448a273c12a9b40e0155c1"
+    },
+    "windows_actions_zip": {
+      "path": "/mnt/ssd480/projects/yrl-build001-r2-windows-preview/artifact.zip",
+      "sha256": "d7939e6572236f719bc80e504075b6ec79264408445db2ca89691937b3469344"
+    },
+    "windows_dll": {
+      "path": "/mnt/ssd480/projects/yrl-build001-r2-windows-preview/files/yrl_windows.dll",
+      "sha256": "a677b769984dbb6f72dc55e0ffd6cdab55e7c6f2edbe598d99e5b4b45172b493"
+    },
+    "windows_lab_iso": {
+      "path": "/mnt/ssd480/projects/yrl-build001-r2-windows-preview/r2-preview.iso",
+      "sha256": "28f3622a8404a33d6e5619bd7c18b3d6d37c93e3c62a5bd4fca6f4771b079543"
+    }
+  }
+}

@@ -1,0 +1,33 @@
+2026-12-14T03:00:51+0000 yrl-test-02 yrld[941]: [yrld] spa: accepted
+2026-12-14T03:00:54+0000 yrl-test-02 yrld[941]: [yrld] spa: accepted
+2026-12-14T03:00:57+0000 yrl-test-02 yrld[941]: [yrld] spa: accepted
+2026-12-14T03:01:01+0000 yrl-test-02 yrld[941]: [yrld] spa: accepted
+2026-12-14T03:01:04+0000 yrl-test-02 yrld[941]: [yrld] spa: accepted
+2026-12-14T03:01:39+0000 yrl-test-02 yrld[941]: [yrld] spa: accepted
+2026-12-14T03:01:42+0000 yrl-test-02 yrld[941]: [yrld] spa: accepted
+2026-12-14T03:01:45+0000 yrl-test-02 yrld[941]: [yrld] spa: accepted
+2026-12-14T03:01:48+0000 yrl-test-02 yrld[941]: [yrld] spa: accepted
+2026-12-14T03:01:51+0000 yrl-test-02 yrld[941]: [yrld] spa: accepted
+2026-12-14T03:02:56+0000 yrl-test-02 yrld[941]: [yrld] spa: accepted
+2026-12-14T03:02:56+0000 yrl-test-02 yrld[932]: [yrld] key accepted: 'bsi-r2'
+2026-12-14T03:02:56+0000 yrl-test-02 yrld[932]: [yrld] login ok via 'bsi-r2'
+2026-12-14T03:02:56+0000 yrl-test-02 yrld[932]: [yrld] session closed via 'end-to-end client'
+2026-12-14T03:02:56+0000 yrl-test-02 yrld[941]: [yrld] spa: accepted
+2026-12-14T03:02:57+0000 yrl-test-02 yrld[932]: [yrld] key accepted: 'bsi-r2'
+2026-12-14T03:02:57+0000 yrl-test-02 yrld[932]: [yrld] resume refused via 'bsi-r2'
+2026-12-14T03:03:05+0000 yrl-test-02 yrld[941]: [yrld] spa: accepted
+2026-12-14T03:03:05+0000 yrl-test-02 yrld[932]: [yrld] key accepted: 'bsi-r2'
+2026-12-14T03:03:05+0000 yrl-test-02 yrld[932]: [yrld] login failed via 'bsi-r2': wrong password, or no such account
+2026-12-14T03:03:27+0000 yrl-test-02 yrld[941]: [yrld] spa: accepted
+2026-12-14T03:03:27+0000 yrl-test-02 yrld[932]: [yrld] key accepted: 'bsi-r2'
+2026-12-14T03:03:27+0000 yrl-test-02 yrld[932]: [yrld] login ok via 'bsi-r2'
+2026-12-14T03:03:27+0000 yrl-test-02 yrld[932]: [yrld] session closed via 'end-to-end client'
+2026-12-14T03:03:27+0000 yrl-test-02 yrld[941]: [yrld] spa: accepted
+2026-12-14T03:03:27+0000 yrl-test-02 yrld[932]: [yrld] key accepted: 'bsi-r2'
+2026-12-14T03:03:27+0000 yrl-test-02 yrld[932]: [yrld] resume refused via 'bsi-r2'
+2026-12-14T03:03:37+0000 yrl-test-02 yrld[941]: [yrld] spa: accepted
+2026-12-14T03:03:37+0000 yrl-test-02 yrld[932]: [yrld] key accepted: 'bsi-r2'
+2026-12-14T03:03:37+0000 yrl-test-02 yrld[932]: [yrld] login failed via 'bsi-r2': wrong password, or no such account
+ordinary: 11 records, 1 checkpoints, 5 not yet sealed, sealed up to #4 (a8029585ca08225b)
+security: 36 records, 3 checkpoints, 6 not yet sealed, sealed up to #28 (4d5a6b1efe9ebae2)
+all journals verify (0 archived, 0 deletion witnesses, 47 active records)

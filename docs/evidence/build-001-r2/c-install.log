@@ -1,0 +1,15 @@
+b7d3ab34f1ece871710d6bac7f89fad828be5107cb1b9b8559d7b6ba4c51546c  /tmp/yrl-server_0.0.1+git22fe37e04abe.build001r2-1_amd64.deb
+Selecting previously unselected package yrl-server.
+(Reading database ... 33270 files and directories currently installed.)
+Preparing to unpack .../yrl-server_0.0.1+git22fe37e04abe.build001r2-1_amd64.deb ...
+Existing YRL generation present; refusing automatic replacement.
+dpkg: error processing archive /tmp/yrl-server_0.0.1+git22fe37e04abe.build001r2-1_amd64.deb (--install):
+ new yrl-server package pre-installation script subprocess returned error exit status 1
+Errors were encountered while processing:
+ /tmp/yrl-server_0.0.1+git22fe37e04abe.build001r2-1_amd64.deb
+exit=1
+Package: yrl-server
+Status: install ok not-installed
+Priority: optional
+Section: net
+Architecture: amd64

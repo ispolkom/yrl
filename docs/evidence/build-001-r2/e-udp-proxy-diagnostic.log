@@ -1,0 +1,9 @@
+tcpdump: data link type LINUX_SLL2
+tcpdump: verbose output suppressed, use -v[v]... for full protocol decode
+listening on any, link-type LINUX_SLL2 (Linux cooked v2), snapshot length 262144 bytes
+03:18:15.936780 enp1s0 In  IP 10.0.2.2.35491 > 10.0.2.15.33334: UDP, length 6
+03:18:15.936925 enp6s0 Out IP 192.168.77.11.33334 > 192.168.77.12.2223: UDP, length 6
+
+2 packets captured
+4 packets received by filter
+0 packets dropped by kernel

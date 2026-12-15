@@ -1,0 +1,138 @@
+   Compiling libc v0.2.186
+   Compiling cfg-if v1.0.4
+   Compiling proc-macro2 v1.0.106
+   Compiling quote v1.0.45
+   Compiling version_check v0.9.5
+   Compiling unicode-ident v1.0.24
+   Compiling typenum v1.20.0
+   Compiling subtle v2.6.1
+   Compiling cpufeatures v0.2.17
+   Compiling semver v1.0.28
+   Compiling opaque-debug v0.3.1
+   Compiling generic-array v0.14.7
+   Compiling syn v1.0.109
+   Compiling rustc_version v0.4.1
+   Compiling const-oid v0.10.3
+   Compiling curve25519-dalek v4.1.3
+   Compiling syn v2.0.117
+   Compiling parking_lot_core v0.9.12
+   Compiling hybrid-array v0.4.15
+   Compiling find-msvc-tools v0.1.9
+   Compiling shlex v1.3.0
+   Compiling getrandom v0.2.17
+   Compiling cc v1.2.62
+   Compiling rand_core v0.6.4
+   Compiling block-buffer v0.10.4
+   Compiling crypto-common v0.1.7
+   Compiling inout v0.1.4
+   Compiling block-buffer v0.12.1
+   Compiling digest v0.10.7
+   Compiling universal-hash v0.5.1
+   Compiling aead v0.5.2
+   Compiling crypto-common v0.2.2
+   Compiling blake2 v0.10.6
+   Compiling polyval v0.6.2
+   Compiling poly1305 v0.8.0
+   Compiling serde_core v1.0.228
+   Compiling digest v0.11.3
+   Compiling smallvec v1.15.1
+   Compiling getrandom v0.3.4
+   Compiling scopeguard v1.2.0
+   Compiling keccak v0.1.6
+   Compiling zmij v1.0.21
+   Compiling cpufeatures v0.3.0
+   Compiling sha2 v0.11.2
+   Compiling sha3 v0.10.9
+   Compiling lock_api v0.4.14
+   Compiling blake3 v1.8.5
+   Compiling ghash v0.5.1
+   Compiling sha2 v0.10.9
+   Compiling errno v0.3.14
+   Compiling syn v3.0.6
+   Compiling thiserror-impl-no-std v2.0.2
+   Compiling hybrid-array v0.2.3
+   Compiling snow v0.9.6
+   Compiling base64ct v1.8.3
+   Compiling anyhow v1.0.105
+   Compiling signature v2.2.0
+   Compiling serde_json v1.0.149
+   Compiling ed25519 v2.2.3
+   Compiling thiserror-no-std v2.0.2
+   Compiling password-hash v0.5.0
+   Compiling signal-hook-registry v1.4.8
+   Compiling parking_lot v0.12.5
+   Compiling yrl v0.0.1 (/mnt/ssd480/projects/yrl-build001-r2-clean/crates/yrl)
+   Compiling zeroize_derive v1.4.3
+   Compiling curve25519-dalek-derive v0.1.1
+   Compiling tokio-macros v2.7.0
+   Compiling displaydoc v0.2.7
+   Compiling socket2 v0.6.3
+   Compiling zeroize v1.8.2
+   Compiling mio v1.2.0
+   Compiling cipher v0.4.4
+   Compiling chacha20 v0.9.1
+   Compiling ctr v0.9.2
+   Compiling chacha20poly1305 v0.10.1
+   Compiling aes v0.8.4
+   Compiling arrayvec v0.7.6
+   Compiling kem v0.3.0-pre.0
+   Compiling itoa v1.0.18
+   Compiling ml-kem v0.2.3
+   Compiling pin-project-lite v0.2.17
+   Compiling aes-gcm v0.10.3
+   Compiling arrayref v0.3.9
+   Compiling bytes v1.11.1
+   Compiling constant_time_eq v0.4.2
+   Compiling memchr v2.8.0
+   Compiling tokio v1.54.1
+   Compiling clatter v2.3.0
+   Compiling x25519-dalek v2.0.1
+   Compiling ed25519-dalek v2.2.0
+   Compiling argon2 v0.5.3
+   Compiling hex v0.4.3
+warning: variable does not need to be mutable
+    --> crates/yrl/src/client.rs:1556:17
+     |
+1556 |             let mut payload = zeroize::Zeroizing::new(phrase.to_vec());
+     |                 ----^^^^^^^
+     |                 |
+     |                 help: remove this `mut`
+     |
+     = note: `#[warn(unused_mut)]` (part of `#[warn(unused)]`) on by default
+
+warning: variable does not need to be mutable
+   --> crates/yrl/src/release.rs:271:9
+    |
+271 |     let mut minimum_root = 0;
+    |         ----^^^^^^^^^^^^
+    |         |
+    |         help: remove this `mut`
+
+warning: type `Header` is more private than the item `parse`
+  --> crates/yrl/src/udp.rs:97:1
+   |
+97 | pub fn parse(p: &[u8]) -> Option<(u64, Header, &[u8])> {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ function `parse` is reachable at visibility `pub`
+   |
+note: but type `Header` is only usable at visibility `pub(self)`
+  --> crates/yrl/src/udp.rs:76:1
+   |
+76 | struct Header {
+   | ^^^^^^^^^^^^^
+   = note: `#[warn(private_interfaces)]` on by default
+
+warning: `yrl` (lib) generated 3 warnings (run `cargo fix --lib -p yrl` to apply 2 suggestions)
+    Finished `release` profile [optimized] target(s) in 47.75s
+5e47da47d9e2c6e33a7d2d09fc96c533867c03b30ab4f2a48d554815eb6f959e  yrl
+PASS yrl 5e47da47d9e2c6e33a7d2d09fc96c533867c03b30ab4f2a48d554815eb6f959e
+b75b612f1b79238c3b3687409494ab0a0326e36c52435f2a9a18238de0b5ba17  yrld
+PASS yrld b75b612f1b79238c3b3687409494ab0a0326e36c52435f2a9a18238de0b5ba17
+6a01bb76301c479ec76cc1ac39c0283a64b1e8740aebb49cb067de5ab5c2867a  yrl-relay
+PASS yrl-relay 6a01bb76301c479ec76cc1ac39c0283a64b1e8740aebb49cb067de5ab5c2867a
+53fd78f87a5ce6b61d46dffd7821bd12c94c0584323acae7220e0e05acda23cf  yrl-audit
+PASS yrl-audit 53fd78f87a5ce6b61d46dffd7821bd12c94c0584323acae7220e0e05acda23cf
+141171cd29a7e21ca1a3084f7c52f54218a77a956256925a4d4602ad9798226f  yrl-release
+PASS yrl-release 141171cd29a7e21ca1a3084f7c52f54218a77a956256925a4d4602ad9798226f
+7957b04a39d396d01b704f3935e4f4d74940a986a24bba8d36946c03d1d678dd  yrl-update
+PASS yrl-update 7957b04a39d396d01b704f3935e4f4d74940a986a24bba8d36946c03d1d678dd
+Preview artifacts and capability manifests: /mnt/ssd480/projects/yrl-build001-r2-linux-pq. Signing remains a separate release operation.

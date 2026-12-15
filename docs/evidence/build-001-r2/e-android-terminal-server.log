@@ -1,0 +1,13 @@
+Stopping yrl-executor.service - YRL executor (acts for the logged-in person, as that person's system user)...
+yrl-executor.service: Deactivated successfully.
+Stopped yrl-executor.service - YRL executor (acts for the logged-in person, as that person's system user).
+yrl-executor.service: Consumed 1.827s CPU time, read 0B from disk, written 4.0K to disk.
+Starting yrl-executor.service - YRL executor (acts for the logged-in person, as that person's system user)...
+[yrld] executor ready on /run/yrl/exec/ipc.sock
+Started yrl-executor.service - YRL executor (acts for the logged-in person, as that person's system user).
+[yrld] key accepted: 'android-r2-fresh'
+[yrld] login ok via 'android-r2-fresh'
+[yrld] terminal started via 'end-to-end client'
+ordinary: 36 records, 6 checkpoints, 1 not yet sealed, sealed up to #33 (a6b4b11363cf5955)
+security: 295 records, 13 checkpoints, 0 not yet sealed, sealed up to #293 (8462687fe75857ee)
+all journals verify (0 archived, 0 deletion witnesses, 331 active records)

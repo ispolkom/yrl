@@ -1,0 +1,30 @@
+(Reading database ... 33270 files and directories currently installed.)
+Preparing to unpack .../yrl-server_0.0.1+git22fe37e04abe.build001r2-1_amd64.deb ...
+Unpacking yrl-server (0.0.1+git22fe37e04abe.build001r2-1) ...
+Setting up yrl-server (0.0.1+git22fe37e04abe.build001r2-1) ...
+The following changes will be made (nothing will be started):
+  1. install the bootstrap yrld as release 0 under /opt/yrl
+  2. create login-disabled system users yrl-gate, yrl-fw, yrl-audit, yrl-broker, and yrl-* groups
+  3. create /var/lib/yrl with service keys (yrld init)
+  4. apply owners and permissions from the layout table (yrld install layout)
+  5. install systemd units in /etc/systemd/system and configuration in /etc/yrl, without enabling or starting them
+Firewall rules and ports remain untouched until you start the services yourself.
+server public key (give it to the client): e53fe3803aa162a529204076c026e3fe7d852a7be6a13a6f3a22bd5527d08d18
+executor public key (pin it on every client for the end-to-end channel): 3497ac3bb7397e5b440b6deb60071764d23308bc78e713ed670f49207d7d8c26
+broker public key (give it to the client for ROOT step-up): d88c52e092c03aed901ee0ad7a9f9bd3134291f7d0b61937d3affb511070f91f
+(public keys were saved to /root/yrl-init.txt)
+still to do: missing: authorized_keys
+still to do: missing: users
+owners and modes set (except what is listed above)
+
+PROBLEM: missing: authorized_keys
+PROBLEM: missing: users
+
+Next steps:
+  sudo /opt/yrl/current/yrld authorize /var/lib/yrl <device-public-key-hex> <name> exec,shell
+  sudo /opt/yrl/current/yrld passwd /var/lib/yrl <login> exec,shell <system-user>
+  sudo /usr/share/yrl/install.sh fix          # restore owners and permissions after these commands
+  sudo /usr/share/yrl/install.sh start
+YRL preview prepared but not started. Authorize a lab device and account, fix layout, then explicitly start.
+ 
+INSTALLED_BINARIES_MATCH_PACKAGE

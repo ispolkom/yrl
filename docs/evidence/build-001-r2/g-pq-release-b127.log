@@ -1,0 +1,48 @@
+   Compiling yrl v0.0.1 (/mnt/ssd480/projects/yrl-build001-r2-clean/crates/yrl)
+warning: variable does not need to be mutable
+    --> crates/yrl/src/client.rs:1556:17
+     |
+1556 |             let mut payload = zeroize::Zeroizing::new(phrase.to_vec());
+     |                 ----^^^^^^^
+     |                 |
+     |                 help: remove this `mut`
+     |
+     = note: `#[warn(unused_mut)]` (part of `#[warn(unused)]`) on by default
+
+warning: variable does not need to be mutable
+   --> crates/yrl/src/release.rs:271:9
+    |
+271 |     let mut minimum_root = 0;
+    |         ----^^^^^^^^^^^^
+    |         |
+    |         help: remove this `mut`
+
+warning: type `Header` is more private than the item `parse`
+  --> crates/yrl/src/udp.rs:97:1
+   |
+97 | pub fn parse(p: &[u8]) -> Option<(u64, Header, &[u8])> {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ function `parse` is reachable at visibility `pub`
+   |
+note: but type `Header` is only usable at visibility `pub(self)`
+  --> crates/yrl/src/udp.rs:76:1
+   |
+76 | struct Header {
+   | ^^^^^^^^^^^^^
+   = note: `#[warn(private_interfaces)]` on by default
+
+warning: `yrl` (lib) generated 3 warnings (run `cargo fix --lib -p yrl` to apply 2 suggestions)
+    Finished `release` profile [optimized] target(s) in 36.89s
+d6915c2668115b750076e56087b22efa3b4bd4fbaab9ecd83438b8fe7e7b325f  yrl
+PASS yrl d6915c2668115b750076e56087b22efa3b4bd4fbaab9ecd83438b8fe7e7b325f
+f84b47068fae8e9a367cae2459b4481d444cc1250b451de9ca83fdec432fdb13  yrld
+PASS yrld f84b47068fae8e9a367cae2459b4481d444cc1250b451de9ca83fdec432fdb13
+a3f2da43df9ff0caf1d5846e66c721bc739776d26f5dbf80acf4928ede4d4662  yrl-relay
+PASS yrl-relay a3f2da43df9ff0caf1d5846e66c721bc739776d26f5dbf80acf4928ede4d4662
+1d430ee433e90e59b1318dedf3a5cd6313857f8bce91e82b3cc66432380d91ab  yrl-audit
+PASS yrl-audit 1d430ee433e90e59b1318dedf3a5cd6313857f8bce91e82b3cc66432380d91ab
+c8ed161fe3aecb2dde9a4b724ae21e264c9de264fb465d92280a015341752330  yrl-release
+PASS yrl-release c8ed161fe3aecb2dde9a4b724ae21e264c9de264fb465d92280a015341752330
+921ddd79247055103152b26940acd19d42276afd574bb671dbbf7e6e2f7c2152  yrl-update
+PASS yrl-update 921ddd79247055103152b26940acd19d42276afd574bb671dbbf7e6e2f7c2152
+Preview artifacts and capability manifests: /mnt/ssd480/projects/yrl-build001-r2-b127-pq. Signing remains a separate release operation.
+exit_code=0

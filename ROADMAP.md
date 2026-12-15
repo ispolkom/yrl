@@ -1,5 +1,9 @@
 # YRL roadmap
 
+## BUILD-001-R2 (2026-12-15)
+
+The [R2 acceptance report](docs/BUILD001_R2_ACCEPTANCE.md) records the fixed handshake assessor, exact preview DEB packaging, installed Linux CLI/Android x86_64 operations, negotiated classical/PQ login, both wire refusals and a persisted PQ floor. A systemd policy distribution defect found by the installed PQ test was fixed at `b127dee`; its initial FAIL remains in the evidence. Windows guest runtime, physical Android ABIs, installed OPAQUE/FIDO, explicit corrupt-floor error reporting and release signing remain open. The packages are preview only. REV-009 remains **FAIL**, and REV-009-R2 remains uncorrected.
+
 ## BUILD-001-R1 (2026-12-13)
 
 The [R1 evidence review](docs/BUILD001_R1_ACCEPTANCE.md) tightened exact probe/DLL binding and safe-refusal evaluation, ran the excluded keylife test in the existing Debian VM for six feature configurations, and repeated cross-VM handshakes. A new APK contains three checked ABI libraries; x86_64 JNI runtime evidence is tracked separately. Installed new-build DEB, Windows GUI and Android interoperability remains an acceptance gate. REV-009 is **FAIL** and R2 remains uncorrected.

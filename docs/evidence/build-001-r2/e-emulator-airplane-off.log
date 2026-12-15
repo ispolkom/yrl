@@ -1,0 +1,7 @@
+Broadcasting: Intent { act=android.intent.action.AIRPLANE_MODE flg=0x400000 (has extras) }
+Broadcast completed: result=0
+wlan0            DOWN           
+eth0             UP             10.0.2.15/24 fec0::5054:ff:fe12:3456/64 fe80::5054:ff:fe12:3456/64 
+default via 10.0.2.2 dev eth0 
+10.0.2.0/24 dev eth0  proto kernel  scope link  src 10.0.2.15 
+1

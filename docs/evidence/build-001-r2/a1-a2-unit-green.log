@@ -1,0 +1,9 @@
+test_exact_profiles_required_on_both_sides (test_build_001_matrix.AssessTests.test_exact_profiles_required_on_both_sides) ... ok
+test_malformed_and_unsupported_success_claims_fail (test_build_001_matrix.AssessTests.test_malformed_and_unsupported_success_claims_fail) ... ok
+test_refusal_cannot_contain_success_evidence (test_build_001_matrix.AssessTests.test_refusal_cannot_contain_success_evidence) ... ok
+test_timeouts_crashes_and_unilateral_success_fail (test_build_001_matrix.AssessTests.test_timeouts_crashes_and_unilateral_success_fail) ... ok
+
+----------------------------------------------------------------------
+Ran 4 tests in 0.000s
+
+OK

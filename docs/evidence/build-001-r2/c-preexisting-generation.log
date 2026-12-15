@@ -1,0 +1,30 @@
+lrwxrwxrwx 1 root root   39 Nov 30 03:51 /opt/yrl/current -> releases/00000000000000000000/artifacts
+
+/opt/yrl:
+total 12
+drwxr-xr-x 3 root root 4096 Nov 30 03:51 .
+drwxr-xr-x 3 root root 4096 Nov 30 03:51 ..
+lrwxrwxrwx 1 root root   39 Nov 30 03:51 current -> releases/00000000000000000000/artifacts
+drwxr-xr-x 3 root root 4096 Nov 30 03:51 releases
+
+/var/lib/yrl:
+total 44
+drwxr-xr-x  7 root       root       4096 Nov 30 03:57 .
+drwxr-xr-x 25 root       root       4096 Nov 30 03:51 ..
+drwx------  3 yrl-audit  yrl-audit  4096 Nov 30 03:54 audit
+-rw-r-----  1 root       yrl-conf     96 Nov 30 03:52 authorized_keys
+drwx------  2 yrl-broker yrl-broker 4096 Nov 30 03:52 broker
+-rw-r-----  1 root       yrl-broker  104 Nov 30 03:52 broker-accounts
+drwxrwx---  2 root       yrl-gate   4096 Nov 30 03:51 enroll
+drwx------  2 root       root       4096 Nov 30 03:52 exec
+drwxr-xr-x  9 root       root       4096 Nov 30 03:51 ipc
+-rw-------  1 yrl-gate   yrl-gate    130 Nov 30 03:51 static.key
+-rw-------  1 root       root        134 Nov 30 03:52 users
+/opt/yrl/releases/00000000000000000000/artifacts
+UNIT FILE STATE PRESET
+
+0 unit files listed.
+/opt/yrl
+/opt/yrl/releases
+/opt/yrl/releases/00000000000000000000
+/opt/yrl/releases/00000000000000000000/artifacts

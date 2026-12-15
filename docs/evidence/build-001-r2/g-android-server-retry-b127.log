@@ -1,0 +1,6 @@
+2026-12-15T19:18:17+0000 yrl-test-02 yrld[2208]: [yrld] spa: accepted
+2026-12-15T19:18:17+0000 yrl-test-02 yrld[2201]: [yrld] key accepted: 'android-r2-fresh'
+2026-12-15T19:18:17+0000 yrl-test-02 yrld[2201]: [yrld] login ok via 'android-r2-fresh'
+ordinary: 24 records, 5 checkpoints, 2 not yet sealed, sealed up to #20 (97d25fe200553385)
+security: 334 records, 7 checkpoints, 2 not yet sealed, sealed up to #330 (42cb5bf0bb380cce)
+all journals verify (2 archived, 0 deletion witnesses, 358 active records)

@@ -1,0 +1,23 @@
+Selecting previously unselected package yrl-server.
+(Reading database ... 33270 files and directories currently installed.)
+Preparing to unpack /tmp/yrl-r2-negotiated.deb ...
+Unpacking yrl-server (0.0.1+git22fe37e04abe.build001r2-1) ...
+Setting up yrl-server (0.0.1+git22fe37e04abe.build001r2-1) ...
+The following changes will be made (nothing will be started):
+  1. install the bootstrap yrld as release 0 under /opt/yrl
+  2. create login-disabled system users yrl-gate, yrl-fw, yrl-audit, yrl-broker, and yrl-* groups
+  3. create /var/lib/yrl with service keys (yrld init)
+  4. apply owners and permissions from the layout table (yrld install layout)
+  5. install systemd units in /etc/systemd/system and configuration in /etc/yrl, without enabling or starting them
+Firewall rules and ports remain untouched until you start the services yourself.
+owners and modes set
+
+the installation matches the table
+
+Next steps:
+  sudo /opt/yrl/current/yrld authorize /var/lib/yrl <device-public-key-hex> <name> exec,shell
+  sudo /opt/yrl/current/yrld passwd /var/lib/yrl <login> exec,shell <system-user>
+  sudo /usr/share/yrl/install.sh fix          # restore owners and permissions after these commands
+  sudo /usr/share/yrl/install.sh start
+YRL preview prepared but not started. Authorize a lab device and account, fix layout, then explicitly start.
+install_exit=0
