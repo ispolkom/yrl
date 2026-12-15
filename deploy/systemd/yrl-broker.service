@@ -15,6 +15,7 @@ SupplementaryGroups=yrl-conf yrl-to-audit yrl-to-broker
 Environment=YRL_RUN=/run/yrl
 Environment=YRL_BROKER_POLICY=required
 Environment=YRL_SOCKET_GROUP=yrl-to-broker
+EnvironmentFile=-/etc/yrl/yrl.env
 ExecStart=/opt/yrl/current/yrld broker /var/lib/yrl --exec-uid root --exec-exe -
 Restart=on-failure
 RestartSec=2

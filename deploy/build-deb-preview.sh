@@ -40,6 +40,12 @@ PY
 )
 [[ $(git -C "$root" rev-parse HEAD) == "$commit" ]] || { echo "package checkout differs from binary commit" >&2; exit 1; }
 [[ -z $(git -C "$root" status --porcelain) ]] || { echo "package checkout must be clean" >&2; exit 1; }
+for unit in audit broker executor firewall gatekeeper; do
+  grep -Eq '^EnvironmentFile=-?/etc/yrl/yrl.env$' "$root/deploy/systemd/yrl-$unit.service" || {
+    echo "yrl-$unit.service does not load the shared crypto policy" >&2
+    exit 1
+  }
+done
 package_version="${version}+git${commit:0:12}.build001r2-1"
 mkdir -m 0700 "$out"
 out=$(cd "$out" && pwd)
