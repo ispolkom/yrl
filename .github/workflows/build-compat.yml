@@ -57,10 +57,12 @@ jobs:
           dpkg-deb -e "$package" "$RUNNER_TEMP/yrl-control"
           test -x "$RUNNER_TEMP/yrl-extracted/usr/share/yrl/verify-managed.sh"
           test -s "$RUNNER_TEMP/yrl-extracted/usr/share/yrl/deb-identity"
+          test -s "$RUNNER_TEMP/yrl-extracted/usr/share/yrl/release-SHA256SUMS"
           for unit in audit broker executor firewall gatekeeper; do
             test -f "$RUNNER_TEMP/yrl-extracted/usr/share/yrl/systemd/yrl-$unit.service"
           done
           (cd "$RUNNER_TEMP/yrl-extracted" && sha256sum -c usr/share/yrl/SHA256SUMS)
+          (cd "$RUNNER_TEMP/yrl-extracted/usr/lib/yrl/bootstrap" && sha256sum -c ../../../share/yrl/release-SHA256SUMS)
           sha256sum "$package" > "$RUNNER_TEMP/deb-preview-SHA256SUMS"
       - name: Upload preview package and checksums
         if: success()

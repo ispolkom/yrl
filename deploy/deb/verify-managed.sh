@@ -8,10 +8,12 @@ current=/opt/yrl/current
 fail() { echo "YRL package identity: $*" >&2; exit 1; }
 [ -f "$identity" ] && [ -f "$marker" ] || fail 'missing package identity or managed marker'
 cmp -s "$identity" "$marker" || fail 'managed marker differs from this package'
-read -r name version commit < "$identity"
-[ "$name" = yrl-server ] && [ -n "$version" ] && [ -n "$commit" ] || fail 'invalid package identity'
+read -r name version commit bundle_sha < "$identity"
+[ "$name" = yrl-server ] && [ -n "$version" ] && [ -n "$commit" ] && [ -n "$bundle_sha" ] || fail 'invalid package identity'
 [ "$(dpkg-query -W -f='${Version}' yrl-server)" = "$version" ] || fail 'installed package version differs'
 (cd / && sha256sum -c /usr/share/yrl/SHA256SUMS >/dev/null) || fail 'package payload checksum mismatch'
+[ "$(sha256sum /usr/share/yrl/release-SHA256SUMS | cut -d ' ' -f 1)" = "$bundle_sha" ] || fail 'release checksum identity mismatch'
+(cd /usr/lib/yrl/bootstrap && sha256sum -c /usr/share/yrl/release-SHA256SUMS >/dev/null) || fail 'release binary checksum mismatch'
 [ -L "$current" ] || fail 'active generation is not a symlink'
 [ "$(readlink "$current")" = 'releases/00000000000000000000/artifacts' ] || fail 'active generation link differs'
 for name in yrl yrld yrl-relay yrl-audit yrl-release yrl-update; do

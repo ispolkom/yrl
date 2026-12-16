@@ -53,7 +53,8 @@ assert len(features) == len(set(features)), 'Cargo feature list contains duplica
 print(hashlib.sha256('\n'.join(sorted(features)).encode()).hexdigest()[:16])
 PY
 )
-package_version="${version}+git${commit:0:12}.build001r3f${feature_fingerprint}-1"
+bundle_sha=$(sha256sum "$release/SHA256SUMS" | cut -d ' ' -f 1)
+package_version="${version}+git${commit:0:12}.build001r3f${feature_fingerprint}b${bundle_sha:0:16}-1"
 mkdir -m 0700 "$out"
 out=$(cd "$out" && pwd)
 stage="$out/stage-server"
@@ -64,7 +65,8 @@ for name in "${names[@]}"; do
 done
 install -m 0755 "$root/deploy/install.sh" "$stage/usr/share/yrl/install.sh"
 install -m 0755 "$root/deploy/deb/verify-managed.sh" "$stage/usr/share/yrl/verify-managed.sh"
-printf 'yrl-server %s %s\n' "$package_version" "$commit" > "$stage/usr/share/yrl/deb-identity"
+install -m 0644 "$release/SHA256SUMS" "$stage/usr/share/yrl/release-SHA256SUMS"
+printf 'yrl-server %s %s %s\n' "$package_version" "$commit" "$bundle_sha" > "$stage/usr/share/yrl/deb-identity"
 install -m 0644 "$root/deploy/yrl.env.example" "$stage/usr/share/yrl/yrl.env.example"
 install -m 0644 "$root/deploy/systemd/"* "$stage/usr/share/yrl/systemd/"
 for name in INSTALL.md; do install -m 0644 "$root/deploy/$name" "$stage/usr/share/doc/yrl-server/$name"; done
