@@ -1,7 +1,21 @@
 #!/bin/sh
 set -eu
+# Values are generated from the verified Rust core capabilities at packaging time.
+supports_opaque='@SUPPORTS_OPAQUE@'
+supports_fido='@SUPPORTS_FIDO@'
 case "${1:-}" in
   install)
+    if [ "$supports_opaque" != yes ] && { [ -e /var/lib/yrl/opaque ] || [ -L /var/lib/yrl/opaque ]; }; then
+      echo 'Persisted OPAQUE state requires an OPAQUE-capable package; refusing authentication downgrade.' >&2
+      exit 1
+    fi
+    if [ "$supports_fido" != yes ] && {
+      [ -e /var/lib/yrl/fido ] || [ -L /var/lib/yrl/fido ] ||
+      [ -e /var/lib/yrl/ipc/broker/fido ] || [ -L /var/lib/yrl/ipc/broker/fido ];
+    }; then
+      echo 'Persisted FIDO2 state requires a FIDO2-capable package; refusing authentication downgrade.' >&2
+      exit 1
+    fi
     if [ -e /opt/yrl/current ] || [ -L /opt/yrl/current ]; then
       echo 'Existing YRL generation present; refusing automatic replacement.' >&2
       exit 1

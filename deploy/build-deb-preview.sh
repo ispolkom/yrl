@@ -63,7 +63,18 @@ install -m 0644 "$root/deploy/systemd/"* "$stage/usr/share/yrl/systemd/"
 for name in INSTALL.md; do install -m 0644 "$root/deploy/$name" "$stage/usr/share/doc/yrl-server/$name"; done
 for name in RELEASES.md UPDATES.md; do install -m 0644 "$root/docs/$name" "$stage/usr/share/doc/yrl-server/$name"; done
 install -m 0644 "$root/LICENSE" "$stage/usr/share/doc/yrl-server/copyright"
-for name in preinst postinst prerm; do install -m 0755 "$root/deploy/deb/$name" "$stage/DEBIAN/$name"; done
+python3 - "$release/capabilities/yrld.json" "$root/deploy/deb/preinst" "$stage/DEBIAN/preinst" <<'PY'
+import json, pathlib, sys
+capabilities = json.loads(pathlib.Path(sys.argv[1]).read_text())
+auth = set(capabilities['compiled']['authentication'])
+template = pathlib.Path(sys.argv[2]).read_text()
+for marker, mechanism in (('@SUPPORTS_OPAQUE@', 'opaque-rfc9807'), ('@SUPPORTS_FIDO@', 'fido2')):
+    assert template.count(marker) == 1, f'missing or repeated {marker}'
+    template = template.replace(marker, 'yes' if mechanism in auth else 'no')
+pathlib.Path(sys.argv[3]).write_text(template)
+PY
+chmod 0755 "$stage/DEBIAN/preinst"
+for name in postinst prerm; do install -m 0755 "$root/deploy/deb/$name" "$stage/DEBIAN/$name"; done
 cat > "$stage/DEBIAN/control" <<EOF
 Package: yrl-server
 Version: $package_version
