@@ -46,7 +46,14 @@ for unit in audit broker executor firewall gatekeeper; do
     exit 1
   }
 done
-package_version="${version}+git${commit:0:12}.build001r3-1"
+feature_fingerprint=$(python3 - "$release/capabilities/yrld.json" <<'PY'
+import hashlib, json, sys
+features = json.load(open(sys.argv[1]))['compiled']['cargo_features']
+assert len(features) == len(set(features)), 'Cargo feature list contains duplicates'
+print(hashlib.sha256('\n'.join(sorted(features)).encode()).hexdigest()[:16])
+PY
+)
+package_version="${version}+git${commit:0:12}.build001r3f${feature_fingerprint}-1"
 mkdir -m 0700 "$out"
 out=$(cd "$out" && pwd)
 stage="$out/stage-server"
