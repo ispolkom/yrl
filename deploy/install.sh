@@ -88,7 +88,13 @@ stop)
   nft delete table inet yrl 2>/dev/null || true
   ;;
 remove)
-  systemctl stop yrl.target yrl-gatekeeper yrl-firewall yrl-executor yrl-broker yrl-audit 2>/dev/null || true
+  systemctl stop yrl.target yrl-gatekeeper yrl-firewall yrl-executor yrl-broker yrl-audit
+  for service in yrl-gatekeeper yrl-firewall yrl-executor yrl-broker yrl-audit; do
+    [ "$(systemctl show "$service" --property=MainPID --value)" = 0 ] || {
+      echo "$service is still running; refusing to remove its unit" >&2
+      exit 1
+    }
+  done
   systemctl disable yrl.target 2>/dev/null || true
   nft delete table inet yrl 2>/dev/null || true
   rm -f /etc/systemd/system/yrl-*.service /etc/systemd/system/yrl.target /etc/tmpfiles.d/yrl.conf

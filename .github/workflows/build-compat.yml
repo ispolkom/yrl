@@ -4,6 +4,7 @@ on:
     paths:
       - Cargo.toml
       - Cargo.lock
+      - deploy/**
       - crates/yrl/**
       - tools/build_001_matrix.py
       - tools/test_build_001_matrix.py
@@ -33,4 +34,37 @@ jobs:
           name: build-001-handshake-preview
           path: docs/evidence/build-001-r2/handshake-matrix.json
           if-no-files-found: warn
+          retention-days: 7
+  debian-preview-package:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Install pinned Rust toolchain
+        run: rustup toolchain install 1.96.0 --profile minimal
+      - name: Build and verify exact preview DEB
+        run: |
+          rustup default 1.96.0
+          deploy/build-release.sh "$RUNNER_TEMP/yrl-release" legacy
+          deploy/build-deb-preview.sh "$RUNNER_TEMP/yrl-deb" "$RUNNER_TEMP/yrl-release"
+          (cd "$RUNNER_TEMP/yrl-deb" && sha256sum -c SHA256SUMS)
+          package=$(find "$RUNNER_TEMP/yrl-deb" -maxdepth 1 -name '*.deb' -print -quit)
+          test -n "$package"
+          dpkg-deb -x "$package" "$RUNNER_TEMP/yrl-extracted"
+          dpkg-deb -e "$package" "$RUNNER_TEMP/yrl-control"
+          test -x "$RUNNER_TEMP/yrl-extracted/usr/share/yrl/verify-managed.sh"
+          test -s "$RUNNER_TEMP/yrl-extracted/usr/share/yrl/deb-identity"
+          for unit in audit broker executor firewall gatekeeper; do
+            test -f "$RUNNER_TEMP/yrl-extracted/usr/share/yrl/systemd/yrl-$unit.service"
+          done
+          (cd "$RUNNER_TEMP/yrl-extracted" && sha256sum -c usr/share/yrl/SHA256SUMS)
+          sha256sum "$package" > "$RUNNER_TEMP/deb-preview-SHA256SUMS"
+      - name: Upload preview package and checksums
+        if: success()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: build-001-debian-preview
+          path: |
+            ${{ runner.temp }}/yrl-deb/*.deb
+            ${{ runner.temp }}/deb-preview-SHA256SUMS
+          if-no-files-found: error
           retention-days: 7

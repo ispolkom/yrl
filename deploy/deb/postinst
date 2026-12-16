@@ -10,8 +10,7 @@ case "${1:-}" in
         exit 1
       }
     done
-    : > /var/lib/yrl/.deb-managed
-    chmod 0600 /var/lib/yrl/.deb-managed
+    install -m 0600 -o root -g root /usr/share/yrl/deb-identity /var/lib/yrl/.deb-managed
     echo 'YRL preview prepared but not started. Authorize a lab device and account, fix layout, then explicitly start.'
     ;;
 esac

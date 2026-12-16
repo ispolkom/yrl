@@ -2,17 +2,8 @@
 set -eu
 case "${1:-}" in
   remove)
-    if [ -e /var/lib/yrl/.deb-managed ]; then
-      for name in yrl yrld yrl-relay yrl-audit yrl-release yrl-update; do
-        cmp -s "/usr/lib/yrl/bootstrap/$name" "/opt/yrl/current/$name" || {
-          echo "Active $name differs from this package; refusing removal without generation review." >&2
-          exit 1
-        }
-      done
-      [ "$(readlink /opt/yrl/current)" = 'releases/00000000000000000000/artifacts' ] || {
-        echo 'Active generation link differs from this package; refusing removal.' >&2
-        exit 1
-      }
+    if [ -e /var/lib/yrl/.deb-managed ] || [ -e /opt/yrl/current ] || [ -L /opt/yrl/current ]; then
+      /usr/share/yrl/verify-managed.sh
       /usr/share/yrl/install.sh remove
       rm /opt/yrl/current
       for name in yrl yrld yrl-relay yrl-audit yrl-release yrl-update; do

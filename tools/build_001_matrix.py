@@ -185,6 +185,8 @@ def main():
             args += [feature, "--", "--test-threads=1"]
             result = command(args, env={**os.environ, "CARGO_TARGET_DIR": str(ROOT / "target/build-001-matrix/policy-tests")})
             report["cells"].append({"id": case, "expected": "safe-refusal", "observed": "refusal" if result.returncode == 0 else "test-failure", "result": "PASS" if result.returncode == 0 and "1 passed" in result.stdout else "FAIL", "level": "Executor authentication" if case == "wrong_executor_pin" else "LOGIN", "scope": "source-integration", "client_error": result.stderr[-300:] if result.returncode else ""})
+        result = command(["cargo", "test", "--locked", "-p", "yrl", "--no-default-features", "--features", "opaque-rfc9807", "--test", "login", "build001_opaque_required_accepts_only_valid_proof", "--", "--test-threads=1"], env={**os.environ, "CARGO_TARGET_DIR": str(ROOT / "target/build-001-matrix/policy-tests")})
+        report["cells"].append({"id": "opaque_required_valid_proof_and_ping", "expected": "OPAQUE LOGIN and authorized PING succeed; wrong proof refused", "observed": "source-integration" if result.returncode == 0 else "test-failure", "result": "PASS" if result.returncode == 0 and "1 passed" in result.stdout else "FAIL", "level": "authorized operation", "scope": "source-integration", "client_error": result.stderr[-300:] if result.returncode else ""})
         for case, level, reason in [
             ("new_artifact_spa_admission", "SPA", "new distributed artifacts were not run in a protected guest"),
             ("fido_required_authentication", "LOGIN", "no fresh FIDO-required account mismatch run"),

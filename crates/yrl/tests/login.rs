@@ -424,3 +424,23 @@ async fn build001_opaque_required_rejects_legacy_login() {
     assert!(client.login("anna", PW, T).await.is_err(), "required OPAQUE must reject legacy password LOGIN");
     client.close().await;
 }
+
+#[cfg(feature = "opaque-rfc9807")]
+#[tokio::test]
+async fn build001_opaque_required_accepts_only_valid_proof() {
+    let r = rig("exec").await;
+    let root = r.server_dir().join("opaque");
+    yrl::opaque_auth::Store::init(&root).unwrap();
+    let store = yrl::opaque_auth::Store::open(&root).unwrap();
+    let (state, request) = yrl::opaque_auth::registration_start(PW).unwrap();
+    let response = yrl::opaque_auth::registration_response(store.setup(), b"anna", &request).unwrap();
+    let (upload, _) = yrl::opaque_auth::registration_finish(state, PW, b"anna", b"executor", &response).unwrap();
+    store.save(b"anna", &yrl::opaque_auth::registration_store(&upload).unwrap()).unwrap();
+    let wrong = Client::connect_pinned(&r.addr, &r.client, &r.server_pub, &r.exec_pub, T).await.unwrap();
+    assert!(wrong.login_opaque("anna", b"wrong password", T).await.is_err(), "wrong OPAQUE proof must be refused");
+    wrong.close().await;
+    let valid = Client::connect_pinned(&r.addr, &r.client, &r.server_pub, &r.exec_pub, T).await.unwrap();
+    valid.login_opaque("anna", PW, T).await.unwrap();
+    assert_eq!(valid.ping(b"opaque-required", T).await.unwrap(), b"opaque-required");
+    valid.close().await;
+}
