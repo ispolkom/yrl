@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
 set -euo pipefail
-if [[ $# != 2 ]]; then echo "usage: $0 NEW-ARTIFACT-DIRECTORY legacy|negotiated|pq" >&2; exit 64; fi
+if [[ $# != 2 ]]; then echo "usage: $0 NEW-ARTIFACT-DIRECTORY legacy|negotiated|pq|opaque" >&2; exit 64; fi
 out=$1
 case "$2" in
   legacy) features='' ;;
   negotiated) features='crypto-profiles' ;;
   pq) features='pq-hybrid'; expected_features='crypto-profiles,pq-hybrid' ;;
+  opaque) features='opaque-rfc9807' ;;
   *) echo "unknown feature profile" >&2; exit 64 ;;
 esac
 expected_features=${expected_features:-$features}
