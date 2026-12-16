@@ -1,0 +1,18 @@
+commit=635df7fb7c88186fddc3757cd3304a41c9af0955
+command=deploy/build-deb-preview.sh /mnt/ssd480/projects/yrl-build001-r3-deb /mnt/ssd480/projects/yrl-build001-r3-legacy
+yrl: OK
+yrld: OK
+yrl-relay: OK
+yrl-audit: OK
+yrl-release: OK
+yrl-update: OK
+635df7fb7c88186fddc3757cd3304a41c9af0955 0.0.1 []
+PASS yrl 99ba5bdcc8d873a0c78035d2b39f73eaf2a94b6838f25a618bec5e4b4c3a4b83
+PASS yrld 4c6fc0fc4e593c9fab55e1b806ba851f36a287af62d06e14acce3d71ba9beaef
+PASS yrl-relay 151674860c0e0bddcb4cb4a9b3ca40bd873deea01cd087e094c836d03ff88564
+PASS yrl-audit a8e85d439ff080425b1a47f93b28784c2a3a250baa5e6bde207ceae33f2ea435
+PASS yrl-release aa0426af852cf358f2006d9ca9d70c4f6fcf15af89a3a845916f8c2187992c84
+PASS yrl-update fd67886dd846de30ce1ab0ce0fd7deb3ae6f1005ca3e1a261bf85cc08c58fa1e
+dpkg-deb: building package 'yrl-server' in '/mnt/ssd480/projects/yrl-build001-r3-deb/yrl-server_0.0.1+git635df7fb7c88.build001r3-1_amd64.deb'.
+Preview DEB: /mnt/ssd480/projects/yrl-build001-r3-deb/yrl-server_0.0.1+git635df7fb7c88.build001r3-1_amd64.deb
+exit_code=0

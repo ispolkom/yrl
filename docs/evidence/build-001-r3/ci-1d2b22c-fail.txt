@@ -1,0 +1,3 @@
+run=https://github.com/ispolkom/yrl/actions/runs/49888563644
+commit=1d2b22c5f4c958770066d671e009a7088bcb6ecd
+linux-handshake=FAIL: missing libfido2.pc on runner (same cause as 0c1dbec); debian-preview-package=PASS

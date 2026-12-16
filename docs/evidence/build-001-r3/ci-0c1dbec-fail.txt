@@ -1,0 +1,3 @@
+run=https://github.com/ispolkom/yrl/actions/runs/49888244766
+commit=0c1dbec21d23c4bf3f3fca459e724069eedd6185
+linux-handshake=FAIL: libfido2.pc unavailable on ubuntu-24.04 runner; package job=PASS

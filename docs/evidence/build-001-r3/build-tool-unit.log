@@ -1,0 +1,8 @@
+commit=942e9618861859654d0f179f5065c7f475bd8c84
+command=python3 -m unittest discover -s tools -p test_build_*.py
+........
+----------------------------------------------------------------------
+Ran 8 tests in 0.001s
+
+OK
+exit_code=0

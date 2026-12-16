@@ -1,0 +1,16 @@
+yrl: OK
+yrld: OK
+yrl-relay: OK
+yrl-audit: OK
+yrl-release: OK
+yrl-update: OK
+942e9618861859654d0f179f5065c7f475bd8c84 0.0.1 ['opaque-rfc9807']
+PASS yrl fbf6b53b73ad51499cf6099f085fcf34db6715a08a0094329d3a0e3d541e4a5b
+PASS yrld b5140f0189dc81a79753735540666a3587aab3ee1b80631b91bfd11af3c88101
+PASS yrl-relay f2934cb483a2646391d8197134e12b53a487c77f09a28a000d95155d6c126c31
+PASS yrl-audit f3ebda1056c1ce3347246404d1b0f4f1374caed5857b755a86e217777c051717
+PASS yrl-release 8a81b50b93e47229f1b8b665a6fd3a4b851f2f7285d0f6fc344c29bcc5e5788d
+PASS yrl-update f6ff194d4225200f98d66ad237d76ac5dec9f11073170345d44578d3b6ad1a5e
+dpkg-deb: building package 'yrl-server' in '/mnt/ssd480/projects/yrl-build001-r3-canonical-deb-opaque/yrl-server_0.0.1+git942e96188618.build001r3fa1fba186bd8d1c36beefc3f5718718e12-1_amd64.deb'.
+Preview DEB: /mnt/ssd480/projects/yrl-build001-r3-canonical-deb-opaque/yrl-server_0.0.1+git942e96188618.build001r3fa1fba186bd8d1c36beefc3f5718718e12-1_amd64.deb
+exit_code=0

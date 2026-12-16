@@ -1,0 +1,1 @@
+First regression invocation exited 1 before cargo: relative evidence path does not exist in the clean worktree. No test ran. Corrected invocation uses an absolute evidence path.

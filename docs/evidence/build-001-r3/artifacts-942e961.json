@@ -1,0 +1,51 @@
+{
+  "builds": {
+    "ci_legacy": {
+      "deb_path": "/tmp/yrl-r3-ci-942-deb/yrl-deb/yrl-server_0.0.1+git942e96188618.build001r3fe3b0c44298fc1c14bca5a71414f467bc6-1_amd64.deb",
+      "deb_sha256": "bc3d86a7141f51054a6d9acf672ddb66efb1f3adac7caa991c3f47d80b128205",
+      "deb_version": "0.0.1+git942e96188618.build001r3fe3b0c44298fc1c14bca5a71414f467bc6-1",
+      "release_sha256sums_sha256": "ca5a71414f467bc60a523223b0d2e8fa6813af25f19782e551dc19aff0bb9555",
+      "run_id": 49890422639
+    },
+    "legacy": {
+      "authentication": [
+        "device-key",
+        "password-argon2id"
+      ],
+      "cargo_features": [],
+      "cargo_lock_sha256": "a4c00ee48fbac9cba47a2f3ce92333365c99e299495a36cd9f7a359184eac21c",
+      "deb_path": "/mnt/ssd480/projects/yrl-build001-r3-canonical-deb-legacy/yrl-server_0.0.1+git942e96188618.build001r3fe3b0c44298fc1c14b3c8d29eadcfb63f8-1_amd64.deb",
+      "deb_sha256": "1aecf627dd4733d5bf53963c7531b3fda97c8416606992b1b4e0546c94d07568",
+      "deb_version": "0.0.1+git942e96188618.build001r3fe3b0c44298fc1c14b3c8d29eadcfb63f8-1",
+      "release_sha256sums_sha256": "3c8d29eadcfb63f893733529485dde472abf03830a0f37fb293a80773e58cd2d",
+      "rustc": "rustc 1.96.0 (ac68faa20 2026-05-25)",
+      "source_commit": "942e9618861859654d0f179f5065c7f475bd8c84",
+      "source_tree_clean": true,
+      "target": "x86_64-unknown-linux-gnu",
+      "yrl_sha256": "0ae8abd146d8d87cbaf83d225ec0e89405cb97a61bfc4cc16db22d3ddc798b61",
+      "yrld_sha256": "347b18fbc5e3aeb2f6ad2e94358e46fb8b90f8546b0b1d23f5361959806f99a5"
+    },
+    "opaque": {
+      "authentication": [
+        "device-key",
+        "password-argon2id",
+        "opaque-rfc9807"
+      ],
+      "cargo_features": [
+        "opaque-rfc9807"
+      ],
+      "cargo_lock_sha256": "a4c00ee48fbac9cba47a2f3ce92333365c99e299495a36cd9f7a359184eac21c",
+      "deb_path": "/mnt/ssd480/projects/yrl-build001-r3-canonical-deb-opaque/yrl-server_0.0.1+git942e96188618.build001r3fa1fba186bd8d1c36beefc3f5718718e12-1_amd64.deb",
+      "deb_sha256": "ce129b301a13bdcd4f22309a2a204a9a877daef0c361042a1a6d4c4cc21f7e4f",
+      "deb_version": "0.0.1+git942e96188618.build001r3fa1fba186bd8d1c36beefc3f5718718e12-1",
+      "release_sha256sums_sha256": "eefc3f5718718e12eb59457c8bb5bbfb66197ab5be481a2dca3e2dd0aef6f1e2",
+      "rustc": "rustc 1.96.0 (ac68faa20 2026-05-25)",
+      "source_commit": "942e9618861859654d0f179f5065c7f475bd8c84",
+      "source_tree_clean": true,
+      "target": "x86_64-unknown-linux-gnu",
+      "yrl_sha256": "fbf6b53b73ad51499cf6099f085fcf34db6715a08a0094329d3a0e3d541e4a5b",
+      "yrld_sha256": "b5140f0189dc81a79753735540666a3587aab3ee1b80631b91bfd11af3c88101"
+    }
+  },
+  "schema_version": 1
+}

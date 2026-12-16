@@ -1,0 +1,34 @@
+legacy_install_exit=1
+(Reading database ... 33270 files and directories currently installed.)
+Preparing to unpack .../yrl-server_0.0.1+gite0c43c1160ef.build001r3fe3b0c44298fc1c14-1_amd64.deb ...
+Persisted OPAQUE state requires an OPAQUE-capable package; refusing authentication downgrade.
+dpkg: error processing archive /tmp/yrl-server_0.0.1+gite0c43c1160ef.build001r3fe3b0c44298fc1c14-1_amd64.deb (--install):
+ new yrl-server package pre-installation script subprocess returned error exit status 1
+Errors were encountered while processing:
+ /tmp/yrl-server_0.0.1+gite0c43c1160ef.build001r3fe3b0c44298fc1c14-1_amd64.deb
+(Reading database ... 33270 files and directories currently installed.)
+Preparing to unpack .../yrl-server_0.0.1+gite0c43c1160ef.build001r3fa1fba186bd8d1c36-1_amd64.deb ...
+Unpacking yrl-server (0.0.1+gite0c43c1160ef.build001r3fa1fba186bd8d1c36-1) ...
+Setting up yrl-server (0.0.1+gite0c43c1160ef.build001r3fa1fba186bd8d1c36-1) ...
+The following changes will be made (nothing will be started):
+  1. install the bootstrap yrld as release 0 under /opt/yrl
+  2. create login-disabled system users yrl-gate, yrl-fw, yrl-audit, yrl-broker, and yrl-* groups
+  3. create /var/lib/yrl with service keys (yrld init)
+  4. apply owners and permissions from the layout table (yrld install layout)
+  5. install systemd units in /etc/systemd/system and configuration in /etc/yrl, without enabling or starting them
+Firewall rules and ports remain untouched until you start the services yourself.
+owners and modes set
+
+the installation matches the table
+
+Next steps:
+  sudo /opt/yrl/current/yrld authorize /var/lib/yrl <device-public-key-hex> <name> exec,shell
+  sudo /opt/yrl/current/yrld passwd /var/lib/yrl <login> exec,shell <system-user>
+  sudo /usr/share/yrl/install.sh fix          # restore owners and permissions after these commands
+  sudo /usr/share/yrl/install.sh start
+YRL preview prepared but not started. Authorize a lab device and account, fix layout, then explicitly start.
+owners and modes set
+the installation matches the table
+0.0.1+gite0c43c1160ef.build001r3fa1fba186bd8d1c36-1
+final_opaque_install=PASS
+host_exit=0

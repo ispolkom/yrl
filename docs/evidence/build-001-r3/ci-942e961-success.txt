@@ -1,0 +1,5 @@
+run=https://github.com/ispolkom/yrl/actions/runs/49890422639
+commit=942e9618861859654d0f179f5065c7f475bd8c84
+linux-handshake=SUCCESS: 15 PASS, 5 NOT RUN, 10/10 manifest mutations rejected
+debian-preview-package=SUCCESS
+artifact_ids=17043736111,17042786389

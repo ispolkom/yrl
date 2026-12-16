@@ -1,0 +1,439 @@
+{
+  "builds": {
+    "legacy": {
+      "capabilities": {
+        "artifact": {
+          "name": "wire_compat_probe",
+          "sha256": "42a1c1b7835d27aa9ef0194f06201c3a08e4b1ba291b762afc67453f342d0296"
+        },
+        "build_class": "preview",
+        "cargo_lock_sha256": "a4c00ee48fbac9cba47a2f3ce92333365c99e299495a36cd9f7a359184eac21c",
+        "compiled": {
+          "authentication": [
+            "device-key",
+            "password-argon2id"
+          ],
+          "cargo_features": [],
+          "crypto_profiles": [
+            "0x00010001"
+          ],
+          "key_storage": [
+            "application-managed-exportable-x25519"
+          ],
+          "profile_floor_storage": "file-profile-store",
+          "wire_format": "legacy-v1"
+        },
+        "component_role": "handshake-probe",
+        "defaults": {
+          "enabled_crypto_profiles": [
+            "0x00010001"
+          ],
+          "minimum_crypto_profile": "0x00010001"
+        },
+        "effective_policy": null,
+        "git_commit": "1d2b22c5f4c958770066d671e009a7088bcb6ecd",
+        "rustc": "rustc 1.96.0 (ac68faa20 2026-05-25)",
+        "schema_version": 1,
+        "source_tree_clean": true,
+        "target": "x86_64-unknown-linux-gnu",
+        "target_arch": "x86_64",
+        "target_os": "linux",
+        "yrl_version": "0.0.1"
+      },
+      "sha256": "42a1c1b7835d27aa9ef0194f06201c3a08e4b1ba291b762afc67453f342d0296"
+    },
+    "negotiated": {
+      "capabilities": {
+        "artifact": {
+          "name": "wire_compat_probe",
+          "sha256": "797d7292c9a70d728fb1085e8fb27bfc13c6f6f9304bd4c56c6c53bf27124ef5"
+        },
+        "build_class": "preview",
+        "cargo_lock_sha256": "a4c00ee48fbac9cba47a2f3ce92333365c99e299495a36cd9f7a359184eac21c",
+        "compiled": {
+          "authentication": [
+            "device-key",
+            "password-argon2id"
+          ],
+          "cargo_features": [
+            "crypto-profiles"
+          ],
+          "crypto_profiles": [
+            "0x00010001"
+          ],
+          "key_storage": [
+            "application-managed-exportable-x25519"
+          ],
+          "profile_floor_storage": "file-profile-store",
+          "wire_format": "negotiated-v1"
+        },
+        "component_role": "handshake-probe",
+        "defaults": {
+          "enabled_crypto_profiles": [
+            "0x00010001"
+          ],
+          "minimum_crypto_profile": "0x00010001"
+        },
+        "effective_policy": null,
+        "git_commit": "1d2b22c5f4c958770066d671e009a7088bcb6ecd",
+        "rustc": "rustc 1.96.0 (ac68faa20 2026-05-25)",
+        "schema_version": 1,
+        "source_tree_clean": true,
+        "target": "x86_64-unknown-linux-gnu",
+        "target_arch": "x86_64",
+        "target_os": "linux",
+        "yrl_version": "0.0.1"
+      },
+      "sha256": "797d7292c9a70d728fb1085e8fb27bfc13c6f6f9304bd4c56c6c53bf27124ef5"
+    },
+    "pq": {
+      "capabilities": {
+        "artifact": {
+          "name": "wire_compat_probe",
+          "sha256": "b06ae50aa6a9f9257d5dc0ad628272e3ede179c2e8445a89cf64f2554b0071cb"
+        },
+        "build_class": "preview",
+        "cargo_lock_sha256": "a4c00ee48fbac9cba47a2f3ce92333365c99e299495a36cd9f7a359184eac21c",
+        "compiled": {
+          "authentication": [
+            "device-key",
+            "password-argon2id"
+          ],
+          "cargo_features": [
+            "crypto-profiles",
+            "pq-hybrid"
+          ],
+          "crypto_profiles": [
+            "0x00010001",
+            "0x00020001"
+          ],
+          "key_storage": [
+            "application-managed-exportable-x25519"
+          ],
+          "profile_floor_storage": "file-profile-store",
+          "wire_format": "negotiated-v1"
+        },
+        "component_role": "handshake-probe",
+        "defaults": {
+          "enabled_crypto_profiles": [
+            "0x00010001"
+          ],
+          "minimum_crypto_profile": "0x00010001"
+        },
+        "effective_policy": null,
+        "git_commit": "1d2b22c5f4c958770066d671e009a7088bcb6ecd",
+        "rustc": "rustc 1.96.0 (ac68faa20 2026-05-25)",
+        "schema_version": 1,
+        "source_tree_clean": true,
+        "target": "x86_64-unknown-linux-gnu",
+        "target_arch": "x86_64",
+        "target_os": "linux",
+        "yrl_version": "0.0.1"
+      },
+      "sha256": "b06ae50aa6a9f9257d5dc0ad628272e3ede179c2e8445a89cf64f2554b0071cb"
+    }
+  },
+  "cells": [
+    {
+      "client": "legacy",
+      "expected": "safe-refusal",
+      "id": "legacy_to_negotiated",
+      "level": "handshake",
+      "observed": {
+        "client_err": "Error: early eof",
+        "client_out": "",
+        "client_rc": 1,
+        "server_err": "Error: server rejected handshake",
+        "server_out": "",
+        "server_rc": 1
+      },
+      "result": "PASS",
+      "server": "negotiated"
+    },
+    {
+      "client": "negotiated",
+      "expected": "safe-refusal",
+      "id": "negotiated_to_legacy",
+      "level": "handshake",
+      "observed": {
+        "client_err": "Error: early eof",
+        "client_out": "",
+        "client_rc": 1,
+        "server_err": "Error: server rejected handshake",
+        "server_out": "",
+        "server_rc": 1
+      },
+      "result": "PASS",
+      "server": "legacy"
+    },
+    {
+      "client": "pq",
+      "expected": "safe-refusal",
+      "id": "pq_required_to_classical",
+      "level": "handshake",
+      "observed": {
+        "client_err": "Error: early eof",
+        "client_out": "",
+        "client_rc": 1,
+        "server_err": "Error: server rejected handshake",
+        "server_out": "",
+        "server_rc": 1
+      },
+      "result": "PASS",
+      "server": "negotiated"
+    },
+    {
+      "client": "legacy",
+      "expected": "profile 0x00010001",
+      "id": "legacy_to_legacy",
+      "level": "handshake",
+      "observed": {
+        "client_err": "",
+        "client_out": "OK 0x00010001",
+        "client_rc": 0,
+        "server_err": "",
+        "server_out": "OK 0x00010001",
+        "server_rc": 0
+      },
+      "result": "PASS",
+      "server": "legacy"
+    },
+    {
+      "client": "negotiated",
+      "expected": "profile 0x00010001",
+      "id": "negotiated_to_negotiated",
+      "level": "handshake",
+      "observed": {
+        "client_err": "",
+        "client_out": "OK 0x00010001",
+        "client_rc": 0,
+        "server_err": "",
+        "server_out": "OK 0x00010001",
+        "server_rc": 0
+      },
+      "result": "PASS",
+      "server": "negotiated"
+    },
+    {
+      "client": "pq",
+      "expected": "profile 0x00020001",
+      "id": "pq_required_to_pq",
+      "level": "handshake",
+      "observed": {
+        "client_err": "",
+        "client_out": "OK 0x00020001",
+        "client_rc": 0,
+        "server_err": "",
+        "server_out": "OK 0x00020001",
+        "server_rc": 0
+      },
+      "result": "PASS",
+      "server": "pq"
+    },
+    {
+      "client": "legacy",
+      "expected": "safe-refusal",
+      "id": "unknown_device_key",
+      "level": "handshake",
+      "observed": {
+        "client_err": "Error: early eof",
+        "client_out": "",
+        "client_rc": 1,
+        "server_err": "Error: server rejected handshake",
+        "server_out": "",
+        "server_rc": 1
+      },
+      "result": "PASS",
+      "server": "legacy"
+    },
+    {
+      "client": "legacy",
+      "expected": "safe-refusal",
+      "id": "wrong_gatekeeper_pin",
+      "level": "handshake",
+      "observed": {
+        "client_err": "Error: early eof",
+        "client_out": "",
+        "client_rc": 1,
+        "server_err": "Error: server rejected handshake",
+        "server_out": "",
+        "server_rc": 1
+      },
+      "result": "PASS",
+      "server": "legacy"
+    },
+    {
+      "client": "pq",
+      "client_error": "",
+      "expected": "safe-refusal",
+      "id": "saved_pq_floor_refuses_classical_offer",
+      "level": "pre-handshake policy",
+      "observed": "refusal",
+      "result": "PASS",
+      "scope": "policy-unit only",
+      "server": "classical"
+    },
+    {
+      "client": "pq",
+      "client_error": "",
+      "expected": "safe-refusal",
+      "id": "damaged_profile_floor_refuses_open",
+      "level": "pre-handshake policy",
+      "observed": "refusal",
+      "result": "PASS",
+      "scope": "policy-unit only",
+      "server": "classical"
+    },
+    {
+      "client_error": "",
+      "expected": "safe-refusal",
+      "id": "wrong_executor_pin",
+      "level": "Executor authentication",
+      "observed": "refusal",
+      "result": "PASS",
+      "scope": "source-integration"
+    },
+    {
+      "client_error": "",
+      "expected": "safe-refusal",
+      "id": "wrong_password",
+      "level": "LOGIN",
+      "observed": "refusal",
+      "result": "PASS",
+      "scope": "source-integration"
+    },
+    {
+      "client_error": "",
+      "expected": "safe-refusal",
+      "id": "opaque_required_rejects_legacy_login",
+      "level": "LOGIN",
+      "observed": "refusal",
+      "result": "PASS",
+      "scope": "source-integration"
+    },
+    {
+      "client_error": "nment variable must contain its parent directory.\n      The PKG_CONFIG_PATH environment variable is not set.\n      \n      HINT: if you have installed the library, try setting PKG_CONFIG_PATH to the directory containing `libfido2.pc`.\n      \nwarning: build failed, waiting for other jobs to finish...\n",
+      "expected": "safe-refusal",
+      "id": "fido_required_rejects_password_login",
+      "level": "LOGIN",
+      "observed": "test-failure",
+      "result": "FAIL",
+      "scope": "source-integration"
+    },
+    {
+      "client_error": "",
+      "expected": "OPAQUE LOGIN and authorized PING succeed; wrong proof refused",
+      "id": "opaque_required_valid_proof_and_ping",
+      "level": "authorized operation",
+      "observed": "source-integration",
+      "result": "PASS",
+      "scope": "source-integration"
+    },
+    {
+      "id": "new_artifact_spa_admission",
+      "level": "SPA",
+      "reason": "new distributed artifacts were not run in a protected guest",
+      "result": "NOT RUN"
+    },
+    {
+      "id": "fido_required_authentication",
+      "level": "LOGIN",
+      "reason": "no fresh FIDO-required account mismatch run",
+      "result": "NOT RUN"
+    },
+    {
+      "id": "linux_cli_to_linux_deb",
+      "level": "installed-system",
+      "reason": "new preview client was not exercised against an installed exact DEB",
+      "result": "NOT RUN"
+    },
+    {
+      "id": "windows_gui_to_linux_deb",
+      "level": "installed-system",
+      "reason": "new Windows package was not installed with the exact DEB",
+      "result": "NOT RUN"
+    },
+    {
+      "id": "android_apk_to_linux_deb",
+      "level": "installed-system",
+      "reason": "Android SDK/NDK and runtime are unavailable on this host",
+      "result": "NOT RUN"
+    }
+  ],
+  "level": "handshake",
+  "negative_manifest": {
+    "artifact_hash_mismatch": true,
+    "false_feature_description": true,
+    "forged_architecture": true,
+    "forged_commit": true,
+    "forged_component_role": true,
+    "forged_crypto_profiles": true,
+    "forged_feature_manifest": true,
+    "forged_target": true,
+    "substituted_probe": true,
+    "tampered_manifest": true
+  },
+  "negative_manifest_diagnostics": {
+    "artifact_hash_mismatch": {
+      "exit_code": 1,
+      "expected_reason": "artifact hash or name mismatch",
+      "observed_stderr": "FAIL: artifact hash or name mismatch",
+      "result": "PASS"
+    },
+    "false_feature_description": {
+      "exit_code": 1,
+      "expected_reason": "feature mismatch",
+      "observed_stderr": "FAIL: feature mismatch: compiled=[], declared=['crypto-profiles']",
+      "result": "PASS"
+    },
+    "forged_architecture": {
+      "exit_code": 1,
+      "expected_reason": "manifest differs from linked Rust core",
+      "observed_stderr": "FAIL: manifest differs from linked Rust core",
+      "result": "PASS"
+    },
+    "forged_commit": {
+      "exit_code": 1,
+      "expected_reason": "manifest differs from linked Rust core",
+      "observed_stderr": "FAIL: manifest differs from linked Rust core",
+      "result": "PASS"
+    },
+    "forged_component_role": {
+      "exit_code": 1,
+      "expected_reason": "component role conflicts with artifact name",
+      "observed_stderr": "FAIL: component role conflicts with artifact name",
+      "result": "PASS"
+    },
+    "forged_crypto_profiles": {
+      "exit_code": 1,
+      "expected_reason": "manifest differs from linked Rust core",
+      "observed_stderr": "FAIL: manifest differs from linked Rust core",
+      "result": "PASS"
+    },
+    "forged_feature_manifest": {
+      "exit_code": 1,
+      "expected_reason": "manifest differs from linked Rust core",
+      "observed_stderr": "FAIL: manifest differs from linked Rust core",
+      "result": "PASS"
+    },
+    "forged_target": {
+      "exit_code": 1,
+      "expected_reason": "manifest differs from linked Rust core",
+      "observed_stderr": "FAIL: manifest differs from linked Rust core",
+      "result": "PASS"
+    },
+    "substituted_probe": {
+      "exit_code": 1,
+      "expected_reason": "executable probe must be the exact artifact",
+      "observed_stderr": "FAIL: executable probe must be the exact artifact",
+      "result": "PASS"
+    },
+    "tampered_manifest": {
+      "exit_code": 1,
+      "expected_reason": "manifest differs from linked Rust core",
+      "observed_stderr": "FAIL: manifest differs from linked Rust core",
+      "result": "PASS"
+    }
+  },
+  "schema_version": 1
+}

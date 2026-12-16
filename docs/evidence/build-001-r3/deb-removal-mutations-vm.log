@@ -1,0 +1,43 @@
+mutation=managed marker
+marker exit=1
+(Reading database ... 33304 files and directories currently installed.)
+Removing yrl-server (0.0.1+git635df7fb7c88.build001r3-1) ...
+YRL package identity: managed marker differs from this package
+dpkg: error processing package yrl-server (--remove):
+ installed yrl-server package pre-removal script subprocess returned error exit status 1
+Errors were encountered while processing:
+ yrl-server
+mutation=installed unit
+unit exit=1
+(Reading database ... 33304 files and directories currently installed.)
+Removing yrl-server (0.0.1+git635df7fb7c88.build001r3-1) ...
+YRL package identity: installed yrl-audit.service differs from package
+dpkg: error processing package yrl-server (--remove):
+ installed yrl-server package pre-removal script subprocess returned error exit status 1
+Errors were encountered while processing:
+ yrl-server
+mutation=active binary
+binary exit=1
+(Reading database ... 33304 files and directories currently installed.)
+Removing yrl-server (0.0.1+git635df7fb7c88.build001r3-1) ...
+YRL package identity: active yrl differs from package
+dpkg: error processing package yrl-server (--remove):
+ installed yrl-server package pre-removal script subprocess returned error exit status 1
+Errors were encountered while processing:
+ yrl-server
+mutation=package payload
+payload exit=1
+(Reading database ... 33304 files and directories currently installed.)
+Removing yrl-server (0.0.1+git635df7fb7c88.build001r3-1) ...
+sha256sum: WARNING: 1 computed checksum did NOT match
+YRL package identity: package payload checksum mismatch
+dpkg: error processing package yrl-server (--remove):
+ installed yrl-server package pre-removal script subprocess returned error exit status 1
+Errors were encountered while processing:
+ yrl-server
+clean_removal
+(Reading database ... 33304 files and directories currently installed.)
+Removing yrl-server (0.0.1+git635df7fb7c88.build001r3-1) ...
+removed; data and keys remain in /var/lib/yrl
+all_mutations_and_removal=PASS
+host_exit=0

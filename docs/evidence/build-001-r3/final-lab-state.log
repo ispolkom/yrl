@@ -1,0 +1,18 @@
+time=2026-12-16T20:05:31Z
+branch_head=942e9618861859654d0f179f5065c7f475bd8c84
+origin_main=9723c9530fbcbebe2031f1f4c5d53fe31430195a
+running_vm_names:
+
+r3_overlay_info:
+image: /mnt/ssd480/virtual-machines/build001-r3/yrl-deb-server-removal.qcow2
+file format: qcow2
+virtual size: 60 GiB (64424509440 bytes)
+disk size: 124 MiB
+cluster_size: 65536
+backing file: /mnt/ssd480/virtual-machines/build001-r2/yrl-deb-server.qcow2
+backing file format: qcow2
+Format specific information:
+r2_server_overlay_sha256:
+683e40c60ccfbdcde96533e5afb9df52aa2ba54bd95bd0b77926d9e0e8c1c2cb  /mnt/ssd480/virtual-machines/build001-r2/yrl-deb-server.qcow2
+free_disk:
+/dev/sdb1       440G  373G   44G  90% /mnt/ssd480

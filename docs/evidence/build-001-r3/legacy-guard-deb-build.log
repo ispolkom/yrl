@@ -1,0 +1,18 @@
+commit=1d2b22c5f4c958770066d671e009a7088bcb6ecd
+command=deploy/build-deb-preview.sh /mnt/ssd480/projects/yrl-build001-r3-deb-legacy-guard /mnt/ssd480/projects/yrl-build001-r3-legacy-guard
+yrl: OK
+yrld: OK
+yrl-relay: OK
+yrl-audit: OK
+yrl-release: OK
+yrl-update: OK
+1d2b22c5f4c958770066d671e009a7088bcb6ecd 0.0.1 []
+PASS yrl 581c886df384fedf63bec06c801ac86a5237401887947b0e33ac9a10873b29cc
+PASS yrld d2bc7c4b437955c6b80d1d1516a6ac24361798edc8f662ba61e4eec65cb94c0e
+PASS yrl-relay 58c2b84afec798bb926adb5d5122f7fc1de2e8ee8488c5b408ac7059f3c606f9
+PASS yrl-audit 70f15ac6e9eaba2a31da28824dc4624a42f83c0fd823e2fa07b8c577d2885093
+PASS yrl-release cfaeaed2394bdb09675f430cc9a9fb773b68e20c9de43582b612f0d0b3461209
+PASS yrl-update 5f734b16366f2beb36bdc28d91d8219565cc17876caa5c01e4db129fbb3a5b73
+dpkg-deb: building package 'yrl-server' in '/mnt/ssd480/projects/yrl-build001-r3-deb-legacy-guard/yrl-server_0.0.1+git1d2b22c5f4c9.build001r3-1_amd64.deb'.
+Preview DEB: /mnt/ssd480/projects/yrl-build001-r3-deb-legacy-guard/yrl-server_0.0.1+git1d2b22c5f4c9.build001r3-1_amd64.deb
+exit_code=0

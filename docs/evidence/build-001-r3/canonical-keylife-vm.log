@@ -1,0 +1,8 @@
+2149dc5cd3c85757bf72c8b9dc1befd6546902b0f22f622a012c7c759c0ad637  /tmp/r3-keylife-942e961
+
+running 1 test
+test encrypted_recovery_rotation_revocation_and_legacy_migration ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.24s
+
+exit_code=0

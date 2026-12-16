@@ -1,0 +1,86 @@
+(Reading database ... 33304 files and directories currently installed.)
+Removing yrl-server (0.0.1+git635df7fb7c88.build001r3-1) ...
+removed; data and keys remain in /var/lib/yrl
+Selecting previously unselected package yrl-server.
+(Reading database ... 33270 files and directories currently installed.)
+Preparing to unpack .../yrl-server_0.0.1+gitbaa847a546ee.build001r3-1_amd64.deb ...
+Unpacking yrl-server (0.0.1+gitbaa847a546ee.build001r3-1) ...
+Setting up yrl-server (0.0.1+gitbaa847a546ee.build001r3-1) ...
+The following changes will be made (nothing will be started):
+  1. install the bootstrap yrld as release 0 under /opt/yrl
+  2. create login-disabled system users yrl-gate, yrl-fw, yrl-audit, yrl-broker, and yrl-* groups
+  3. create /var/lib/yrl with service keys (yrld init)
+  4. apply owners and permissions from the layout table (yrld install layout)
+  5. install systemd units in /etc/systemd/system and configuration in /etc/yrl, without enabling or starting them
+Firewall rules and ports remain untouched until you start the services yourself.
+owners and modes set
+
+the installation matches the table
+
+Next steps:
+  sudo /opt/yrl/current/yrld authorize /var/lib/yrl <device-public-key-hex> <name> exec,shell
+  sudo /opt/yrl/current/yrld passwd /var/lib/yrl <login> exec,shell <system-user>
+  sudo /usr/share/yrl/install.sh fix          # restore owners and permissions after these commands
+  sudo /usr/share/yrl/install.sh start
+YRL preview prepared but not started. Authorize a lab device and account, fix layout, then explicitly start.
+OPAQUE server state initialized
+owners and modes set
+the installation matches the table
+the installation matches the table
+● yrl-audit.service - YRL audit journal (hash chain, signed checkpoints)
+     Loaded: loaded (/etc/systemd/system/yrl-audit.service; disabled; preset: enabled)
+     Active: active (running) since Wed 2026-12-16 19:42:32 UTC; 216ms ago
+       Docs: file:///usr/share/doc/yrl/INSTALL.md
+   Main PID: 1342 (yrld)
+         IO: 272.0K read, 12.0K written
+      Tasks: 3 (limit: 256)
+     Memory: 1.1M (high: 256.0M max: 512.0M available: 254.8M)
+        CPU: 31ms
+     CGroup: /system.slice/yrl-audit.service
+             └─1342 /opt/yrl/current/yrld audit /var/lib/yrl
+
+● yrl-broker.service - YRL broker (the only part that does typed privileged operations)
+     Loaded: loaded (/etc/systemd/system/yrl-broker.service; disabled; preset: enabled)
+     Active: active (running) since Wed 2026-12-16 19:42:32 UTC; 182ms ago
+   Main PID: 1345 (yrld)
+         IO: 4.0K read, 0B written
+      Tasks: 3 (limit: 128)
+     Memory: 724.0K (high: 128.0M max: 256.0M available: 127.2M)
+        CPU: 25ms
+     CGroup: /system.slice/yrl-broker.service
+             └─1345 /opt/yrl/current/yrld broker /var/lib/yrl --exec-uid root --exec-exe -
+
+● yrl-executor.service - YRL executor (acts for the logged-in person, as that person's system user)
+     Loaded: loaded (/etc/systemd/system/yrl-executor.service; disabled; preset: enabled)
+     Active: active (running) since Wed 2026-12-16 19:42:32 UTC; 123ms ago
+   Main PID: 1349 (yrld)
+         IO: 8.0K read, 4.0K written
+      Tasks: 3 (limit: 4096)
+     Memory: 624.0K (high: 4.0G max: 8.0G available: 3.9G)
+        CPU: 17ms
+     CGroup: /system.slice/yrl-executor.service
+             └─yrl-executor-main
+               └─1349 /opt/yrl/current/yrld executor /var/lib/yrl --gate-uid yrl-gate --gate-exe -
+
+● yrl-firewall.service - YRL firewall program (the only one that changes the packet filter)
+     Loaded: loaded (/etc/systemd/system/yrl-firewall.service; disabled; preset: enabled)
+     Active: active (running) since Wed 2026-12-16 19:42:32 UTC; 64ms ago
+   Main PID: 1346 (yrld)
+         IO: 116.0K read, 0B written
+      Tasks: 3 (limit: 128)
+     Memory: 852.0K (high: 128.0M max: 256.0M available: 127.1M)
+        CPU: 36ms
+     CGroup: /system.slice/yrl-firewall.service
+             └─1346 /opt/yrl/current/yrld firewall /var/lib/yrl --ports 2222 --gate-uid yrl-gate --gate-exe - --max-ttl 120
+
+● yrl-gatekeeper.service - YRL gatekeeper (the only part that talks to the network)
+     Loaded: loaded (/etc/systemd/system/yrl-gatekeeper.service; disabled; preset: enabled)
+     Active: active (running) since Wed 2026-12-16 19:42:32 UTC; 41ms ago
+   Main PID: 1362 (yrld)
+         IO: 8.0K read, 0B written
+      Tasks: 3 (limit: 1024)
+     Memory: 752.0K (high: 512.0M max: 1.0G available: 511.2M)
+        CPU: 24ms
+     CGroup: /system.slice/yrl-gatekeeper.service
+             └─1362 /opt/yrl/current/yrld gatekeeper /var/lib/yrl 0.0.0.0:2222 --spa 0.0.0.0:2223 --work-port 2222 --knock-ttl 30
+exit_code=0

@@ -19,7 +19,7 @@ Structured commands, real terminals, resumable file transfers, restricted tunnel
 
 ---
 
-BUILD-001-R2 preview build and installed compatibility evidence: [acceptance report](docs/BUILD001_R2_ACCEPTANCE.md). Exact Linux DEB and Android x86_64 APK reached an authorized operation in an isolated Debian lab; negotiated classical, mandatory PQ, both wire refusals and a saved PQ floor were also exercised. Windows runtime, Android ARM and installed OPAQUE/FIDO remain open. REV-009 remains FAIL.
+BUILD-001-R3 preview evidence: [R3 acceptance report](docs/BUILD001_R3_ACCEPTANCE.md) and [R2 baseline](docs/BUILD001_R2_ACCEPTANCE.md). An installed OPAQUE DEB reached an authorized operation and Audit; corrupt profile floor now has an explicit local error, and DEB identity/removal plus persisted authentication requirements have package guards. Windows runtime, Android ARM and physical FIDO remain open. REV-009 remains FAIL.
 
 > [!WARNING]
 > **YRL is a working research prototype, not an independently audited security product.** Its security properties are extensively tested, but it should not yet protect systems where a failure could endanger people or irreplaceable data.

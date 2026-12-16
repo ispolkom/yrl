@@ -1,0 +1,16 @@
+yrl: OK
+yrld: OK
+yrl-relay: OK
+yrl-audit: OK
+yrl-release: OK
+yrl-update: OK
+e0c43c1160efd246d8905fec036155e565628504 0.0.1 []
+PASS yrl 062f39952f04836d0a1c27fbf8cf0252dbe78b04a85abd5e4db1ae68c50a6ab7
+PASS yrld 96e1e08706041d57a3fe18b7acde6c4604f3f54729c0c79585e111d4cd5dda48
+PASS yrl-relay f4b786112ac88c589c54411a1c67dbe5688ab7c73c3eedbbcafd76a51f79d2ee
+PASS yrl-audit 083ad24b3929e176eb4a2dbeaf2496cf5ecaf1d4759c9d18e17fc5dd94b108bb
+PASS yrl-release 7c63c8b4028635539ebca7ea4b164dd5222de8aa936488f2f54c8a8e58ec72b1
+PASS yrl-update a505729404e8a428ad01e2e98dd85afc3941391a10641416060e0632f353ec75
+dpkg-deb: building package 'yrl-server' in '/mnt/ssd480/projects/yrl-build001-r3-final-deb-legacy/yrl-server_0.0.1+gite0c43c1160ef.build001r3fe3b0c44298fc1c14-1_amd64.deb'.
+Preview DEB: /mnt/ssd480/projects/yrl-build001-r3-final-deb-legacy/yrl-server_0.0.1+gite0c43c1160ef.build001r3fe3b0c44298fc1c14-1_amd64.deb
+exit_code=0

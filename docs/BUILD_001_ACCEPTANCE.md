@@ -4,6 +4,8 @@ This is the initial BUILD-001 snapshot. The later [R1 acceptance](BUILD001_R1_AC
 
 The [R2 acceptance](BUILD001_R2_ACCEPTANCE.md) records canonical preview DEBs and installed Linux/Android, negotiated/PQ and profile-floor evidence. Its final statuses supersede this historical snapshot.
 
+The [R3 acceptance](BUILD001_R3_ACCEPTANCE.md) records explicit corrupt-floor diagnostics, exact package identity/removal guards and installed mandatory OPAQUE behavior. Its measured statuses supersede corresponding earlier NOT RUN entries.
+
 Status: **partial preview verification**. Main baseline `9723c9530fbcbebe2031f1f4c5d53fe31430195a`; work branch `build-001/capabilities-matrix`. No merge to main or stable release. Full REV-009 remains **FAIL** and REV-009-R2 is not corrected. The original rolling-migration functional FAIL remains: mixed legacy/negotiated pairs fail closed.
 
 ## Starting state and preserved lab

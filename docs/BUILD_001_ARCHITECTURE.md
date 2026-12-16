@@ -4,6 +4,8 @@ R1 correction: [BUILD001_R1_ACCEPTANCE.md](BUILD001_R1_ACCEPTANCE.md) documents 
 
 R2 implementation and installed acceptance: [BUILD001_R2_ACCEPTANCE.md](BUILD001_R2_ACCEPTANCE.md) documents the canonical preview DEBs, the installed Linux/Android compatibility tests, and the PQ policy distribution correction. Earlier NOT RUN statements below are historical checkpoints.
 
+R3 implementation and installed acceptance: [BUILD001_R3_ACCEPTANCE.md](BUILD001_R3_ACCEPTANCE.md) documents exact DEB identity, removal guards, persisted authentication requirements and corrupt-floor diagnostics. Earlier statements below about the absence of a canonical DEB package path are historical.
+
 Status: preview implementation on `build-001/capabilities-matrix`. Baseline `main` is `9723c9530fbcbebe2031f1f4c5d53fe31430195a`. This stage does not change the wire format, authentication trust model, feature defaults, SPA, Audit or update activation. REV-009 remains **FAIL** and REV-009-R2 remains uncorrected. Rolling migration remains open.
 
 ## Inventory and actual coupling

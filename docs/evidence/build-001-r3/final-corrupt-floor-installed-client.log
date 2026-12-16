@@ -1,0 +1,4 @@
+client_exit=1
+client_output=error: local crypto profile store: damaged crypto profile store
+installed_final_floor_diagnostic=PASS
+host_exit=0

@@ -1,5 +1,9 @@
 # YRL roadmap
 
+## BUILD-001-R3 (2026-12-16)
+
+The [R3 acceptance report](docs/BUILD001_R3_ACCEPTANCE.md) records explicit corrupt-floor diagnostics, package identity bound to feature and binary checksums, guarded DEB removal, and refusal to install builds lacking persisted OPAQUE/FIDO capabilities. Exact preview OPAQUE DEB and CLI passed an installed authorized operation and Audit, with wrong-password and legacy-login refusals. Final Linux CI passed both handshake and package jobs; its binary hashes differ from the local build and its package version identifies that difference. Full Windows GUI/Android ARM runtime and physical FIDO remain open. REV-009 remains **FAIL**; R3 is preview and partially accepted.
+
 ## BUILD-001-R2 (2026-12-15)
 
 The [R2 acceptance report](docs/BUILD001_R2_ACCEPTANCE.md) records the fixed handshake assessor, exact preview DEB packaging, installed Linux CLI/Android x86_64 operations, negotiated classical/PQ login, both wire refusals and a persisted PQ floor. A systemd policy distribution defect found by the installed PQ test was fixed at `b127dee`; its initial FAIL remains in the evidence. Windows guest runtime, physical Android ABIs, installed OPAQUE/FIDO, explicit corrupt-floor error reporting and release signing remain open. The packages are preview only. REV-009 remains **FAIL**, and REV-009-R2 remains uncorrected.

@@ -1,0 +1,4 @@
+run=https://github.com/ispolkom/yrl/actions/runs/49889379083
+commit=e0c43c1160efd246d8905fec036155e565628504
+linux-handshake=SUCCESS
+debian-preview-package=SUCCESS

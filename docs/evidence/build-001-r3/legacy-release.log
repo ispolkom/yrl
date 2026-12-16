@@ -1,0 +1,52 @@
+commit=635df7fb7c88186fddc3757cd3304a41c9af0955
+rustc=rustc 1.96.0 (ac68faa20 2026-05-25)
+cargo_lock_sha256=a4c00ee48fbac9cba47a2f3ce92333365c99e299495a36cd9f7a359184eac21c  /mnt/ssd480/projects/yrl-build001-r3-clean/Cargo.lock
+command=YRL_BUILD_TARGET_DIR=/mnt/ssd480/projects/yrl/target/build-001-r2-release deploy/build-release.sh /mnt/ssd480/projects/yrl-build001-r3-legacy legacy
+   Compiling yrl v0.0.1 (/mnt/ssd480/projects/yrl-build001-r3-clean/crates/yrl)
+warning: variable does not need to be mutable
+    --> crates/yrl/src/client.rs:1605:17
+     |
+1605 |             let mut payload = zeroize::Zeroizing::new(phrase.to_vec());
+     |                 ----^^^^^^^
+     |                 |
+     |                 help: remove this `mut`
+     |
+     = note: `#[warn(unused_mut)]` (part of `#[warn(unused)]`) on by default
+
+warning: variable does not need to be mutable
+   --> crates/yrl/src/release.rs:271:9
+    |
+271 |     let mut minimum_root = 0;
+    |         ----^^^^^^^^^^^^
+    |         |
+    |         help: remove this `mut`
+
+warning: type `Header` is more private than the item `parse`
+  --> crates/yrl/src/udp.rs:97:1
+   |
+97 | pub fn parse(p: &[u8]) -> Option<(u64, Header, &[u8])> {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ function `parse` is reachable at visibility `pub`
+   |
+note: but type `Header` is only usable at visibility `pub(self)`
+  --> crates/yrl/src/udp.rs:76:1
+   |
+76 | struct Header {
+   | ^^^^^^^^^^^^^
+   = note: `#[warn(private_interfaces)]` on by default
+
+warning: `yrl` (lib) generated 3 warnings (run `cargo fix --lib -p yrl` to apply 2 suggestions)
+    Finished `release` profile [optimized] target(s) in 33.93s
+99ba5bdcc8d873a0c78035d2b39f73eaf2a94b6838f25a618bec5e4b4c3a4b83  yrl
+PASS yrl 99ba5bdcc8d873a0c78035d2b39f73eaf2a94b6838f25a618bec5e4b4c3a4b83
+4c6fc0fc4e593c9fab55e1b806ba851f36a287af62d06e14acce3d71ba9beaef  yrld
+PASS yrld 4c6fc0fc4e593c9fab55e1b806ba851f36a287af62d06e14acce3d71ba9beaef
+151674860c0e0bddcb4cb4a9b3ca40bd873deea01cd087e094c836d03ff88564  yrl-relay
+PASS yrl-relay 151674860c0e0bddcb4cb4a9b3ca40bd873deea01cd087e094c836d03ff88564
+a8e85d439ff080425b1a47f93b28784c2a3a250baa5e6bde207ceae33f2ea435  yrl-audit
+PASS yrl-audit a8e85d439ff080425b1a47f93b28784c2a3a250baa5e6bde207ceae33f2ea435
+aa0426af852cf358f2006d9ca9d70c4f6fcf15af89a3a845916f8c2187992c84  yrl-release
+PASS yrl-release aa0426af852cf358f2006d9ca9d70c4f6fcf15af89a3a845916f8c2187992c84
+fd67886dd846de30ce1ab0ce0fd7deb3ae6f1005ca3e1a261bf85cc08c58fa1e  yrl-update
+PASS yrl-update fd67886dd846de30ce1ab0ce0fd7deb3ae6f1005ca3e1a261bf85cc08c58fa1e
+Preview artifacts and capability manifests: /mnt/ssd480/projects/yrl-build001-r3-legacy. Signing remains a separate release operation.
+exit_code=0

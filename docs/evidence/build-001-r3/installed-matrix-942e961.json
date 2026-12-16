@@ -1,0 +1,130 @@
+{
+  "schema_version": 1,
+  "cells": [
+    {
+      "id": "corrupt_floor_final",
+      "status": "PASS",
+      "level": "client pre-network",
+      "source_commit": "942e9618861859654d0f179f5065c7f475bd8c84",
+      "scope": "installed Debian 12 lab",
+      "expected": "local explicit error, unchanged floor",
+      "observed": "local crypto profile store: damaged crypto profile store; exit 1",
+      "evidence": [
+        "canonical-corrupt-floor.log",
+        "canonical-client-sha.log"
+      ]
+    },
+    {
+      "id": "opaque_login_exec_audit_final",
+      "status": "PASS",
+      "level": "SPA → Gatekeeper → Executor → LOGIN → authorized operation → Audit",
+      "source_commit": "942e9618861859654d0f179f5065c7f475bd8c84",
+      "scope": "installed Debian 12 lab",
+      "expected": "OPAQUE login and id as codex, audited",
+      "observed": "uid=1000; exec started; all journals verify; five running yrld hashes match package",
+      "evidence": [
+        "canonical-opaque-exec.log",
+        "canonical-server-audit.log",
+        "canonical-package-install-vm.log"
+      ]
+    },
+    {
+      "id": "opaque_wrong_password_final",
+      "status": "PASS",
+      "level": "LOGIN",
+      "source_commit": "942e9618861859654d0f179f5065c7f475bd8c84",
+      "scope": "installed Debian 12 lab",
+      "expected": "OPAQUE proof rejected without authorized operation",
+      "observed": "OPAQUE authentication failed; exit 1",
+      "evidence": [
+        "canonical-opaque-wrong-password.log",
+        "canonical-server-audit.log"
+      ]
+    },
+    {
+      "id": "opaque_required_legacy_refusal_final",
+      "status": "PASS",
+      "level": "LOGIN",
+      "source_commit": "942e9618861859654d0f179f5065c7f475bd8c84",
+      "scope": "installed Debian 12 lab",
+      "expected": "legacy password LOGIN rejected for registered account",
+      "observed": "login refused; server: account requires OPAQUE",
+      "evidence": [
+        "canonical-legacy-login-refusal.log",
+        "canonical-server-audit.log"
+      ]
+    },
+    {
+      "id": "opaque_state_blocks_legacy_deb_final",
+      "status": "PASS",
+      "level": "package pre-install",
+      "source_commit": "942e9618861859654d0f179f5065c7f475bd8c84",
+      "scope": "installed Debian 12 lab",
+      "expected": "legacy package refused with persisted OPAQUE state",
+      "observed": "preinst refuses before unpack; OPAQUE state SHA unchanged",
+      "evidence": [
+        "canonical-package-install-vm.log"
+      ]
+    },
+    {
+      "id": "unit_mutation_blocks_removal_final",
+      "status": "PASS",
+      "level": "package pre-removal",
+      "source_commit": "942e9618861859654d0f179f5065c7f475bd8c84",
+      "scope": "installed Debian 12 lab",
+      "expected": "modified installed unit blocks removal before service stop",
+      "observed": "prerm exits 1; five MainPIDs remain; restored package verifies",
+      "evidence": [
+        "canonical-removal-refusal.log"
+      ]
+    },
+    {
+      "id": "fido_state_blocks_legacy_deb",
+      "status": "PASS",
+      "level": "package pre-install",
+      "source_commit": "1d2b22c5f4c958770066d671e009a7088bcb6ecd",
+      "scope": "controlled state fixture in isolated Debian clone",
+      "expected": "synthetic FIDO state prevents package with no FIDO support",
+      "observed": "preinst exits 1 with FIDO reason; original OPAQUE state restored",
+      "evidence": [
+        "fido-state-deb-refusal.log"
+      ]
+    },
+    {
+      "id": "actual_fido_authentication",
+      "status": "BLOCKED",
+      "level": "LOGIN",
+      "source_commit": "942e9618861859654d0f179f5065c7f475bd8c84",
+      "scope": "hardware-dependent installed scenario",
+      "expected": "physical authenticator assertion and login",
+      "observed": "no accessible physical FIDO authenticator",
+      "evidence": [
+        "ci-matrix-942e961.json"
+      ]
+    },
+    {
+      "id": "windows_gui_to_deb",
+      "status": "BLOCKED",
+      "level": "installed system",
+      "source_commit": "942e9618861859654d0f179f5065c7f475bd8c84",
+      "scope": "Windows lab",
+      "expected": "exact Windows GUI runtime against DEB",
+      "observed": "guest access and runtime validation not available in R3",
+      "evidence": [
+        "ci-matrix-942e961.json"
+      ]
+    },
+    {
+      "id": "android_arm_to_deb",
+      "status": "BLOCKED",
+      "level": "installed system",
+      "source_commit": "942e9618861859654d0f179f5065c7f475bd8c84",
+      "scope": "Android ARM lab",
+      "expected": "physical ARM ABI execution against DEB",
+      "observed": "ADB permissions/device access unavailable in R3",
+      "evidence": [
+        "ci-matrix-942e961.json"
+      ]
+    }
+  ]
+}

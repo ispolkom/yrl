@@ -1,0 +1,22 @@
+{
+  "source_commit": "942e9618861859654d0f179f5065c7f475bd8c84",
+  "workspace_default": {
+    "result_rows": 61,
+    "totals": {
+      "passed": 590,
+      "failed": 0,
+      "ignored": 9,
+      "measured": 0,
+      "filtered": 1
+    },
+    "exit_code": 0
+  },
+  "keylife_separate": {
+    "passed": 1,
+    "failed": 0,
+    "exit_code": 0,
+    "binary_sha256": "2149dc5cd3c85757bf72c8b9dc1befd6546902b0f22f622a012c7c759c0ad637"
+  },
+  "ignored_are_not_passed": true,
+  "filtered_test": "encrypted_recovery_rotation_revocation_and_legacy_migration"
+}

@@ -1,0 +1,9 @@
+CI run https://github.com/ispolkom/yrl/actions/runs/49890422639 SUCCESS
+CI package
+bc3d86a7141f51054a6d9acf672ddb66efb1f3adac7caa991c3f47d80b128205  /tmp/yrl-r3-ci-942-deb/yrl-deb/yrl-server_0.0.1+git942e96188618.build001r3fe3b0c44298fc1c14bca5a71414f467bc6-1_amd64.deb
+yrl-server 0.0.1+git942e96188618.build001r3fe3b0c44298fc1c14bca5a71414f467bc6-1 942e9618861859654d0f179f5065c7f475bd8c84 ca5a71414f467bc60a523223b0d2e8fa6813af25f19782e551dc19aff0bb9555
+local installed package
+ce129b301a13bdcd4f22309a2a204a9a877daef0c361042a1a6d4c4cc21f7e4f  /mnt/ssd480/projects/yrl-build001-r3-canonical-deb-opaque/yrl-server_0.0.1+git942e96188618.build001r3fa1fba186bd8d1c36beefc3f5718718e12-1_amd64.deb
+local legacy package
+1aecf627dd4733d5bf53963c7531b3fda97c8416606992b1b4e0546c94d07568  /mnt/ssd480/projects/yrl-build001-r3-canonical-deb-legacy/yrl-server_0.0.1+git942e96188618.build001r3fe3b0c44298fc1c14b3c8d29eadcfb63f8-1_amd64.deb
+note=CI and local package versions differ because the release binary checksums differ; no byte reproducibility claim.

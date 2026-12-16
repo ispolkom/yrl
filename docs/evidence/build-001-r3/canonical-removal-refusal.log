@@ -1,0 +1,10 @@
+remove_exit=1
+(Reading database ... 33305 files and directories currently installed.)
+Removing yrl-server (0.0.1+git942e96188618.build001r3fa1fba186bd8d1c36beefc3f5718718e12-1) ...
+YRL package identity: installed yrl-audit.service differs from package
+dpkg: error processing package yrl-server (--remove):
+ installed yrl-server package pre-removal script subprocess returned error exit status 1
+Errors were encountered while processing:
+ yrl-server
+canonical_removal_refusal=PASS
+host_exit=0

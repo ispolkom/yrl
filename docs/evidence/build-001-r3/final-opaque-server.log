@@ -1,0 +1,33 @@
+2026-12-16T19:47:48+0000 yrl-test-02 systemd[1]: Stopping yrl-gatekeeper.service - YRL gatekeeper (the only part that talks to the network)...
+2026-12-16T19:47:48+0000 yrl-test-02 systemd[1]: yrl-gatekeeper.service: Deactivated successfully.
+2026-12-16T19:47:48+0000 yrl-test-02 systemd[1]: Stopped yrl-gatekeeper.service - YRL gatekeeper (the only part that talks to the network).
+2026-12-16T19:47:48+0000 yrl-test-02 systemd[1]: Stopping yrl-executor.service - YRL executor (acts for the logged-in person, as that person's system user)...
+2026-12-16T19:47:48+0000 yrl-test-02 systemd[1]: yrl-executor.service: Deactivated successfully.
+2026-12-16T19:47:48+0000 yrl-test-02 systemd[1]: Stopped yrl-executor.service - YRL executor (acts for the logged-in person, as that person's system user).
+2026-12-16T19:52:21+0000 yrl-test-02 systemd[1]: Starting yrl-executor.service - YRL executor (acts for the logged-in person, as that person's system user)...
+2026-12-16T19:52:22+0000 yrl-test-02 yrld[2044]: [yrld] executor ready on /run/yrl/exec/ipc.sock
+2026-12-16T19:52:22+0000 yrl-test-02 systemd[1]: Started yrl-executor.service - YRL executor (acts for the logged-in person, as that person's system user).
+2026-12-16T19:52:22+0000 yrl-test-02 systemd[1]: Starting yrl-gatekeeper.service - YRL gatekeeper (the only part that talks to the network)...
+2026-12-16T19:52:22+0000 yrl-test-02 yrld[2053]: [yrld] listening for knocks on 0.0.0.0:2223 (udp, never answers)
+2026-12-16T19:52:22+0000 yrl-test-02 yrld[2053]: [yrld] gatekeeper listening on 0.0.0.0:2222
+2026-12-16T19:52:22+0000 yrl-test-02 systemd[1]: Started yrl-gatekeeper.service - YRL gatekeeper (the only part that talks to the network).
+2026-12-16T19:52:36+0000 yrl-test-02 yrld[2053]: [yrld] spa: accepted
+2026-12-16T19:52:36+0000 yrl-test-02 yrld[2044]: [yrld] key accepted: 'bsi-r2'
+2026-12-16T19:52:36+0000 yrl-test-02 yrld[2044]: [yrld] exec started via 'end-to-end client'
+2026-12-16T19:52:37+0000 yrl-test-02 yrld[2044]: [yrld] session closed via 'end-to-end client'
+2026-12-16T19:52:37+0000 yrl-test-02 yrld[2053]: [yrld] spa: accepted
+2026-12-16T19:52:37+0000 yrl-test-02 yrld[2044]: [yrld] key accepted: 'bsi-r2'
+2026-12-16T19:52:37+0000 yrl-test-02 yrld[2044]: [yrld] resume refused via 'bsi-r2'
+2026-12-16T19:52:37+0000 yrl-test-02 yrld[2053]: [yrld] spa: accepted
+2026-12-16T19:52:37+0000 yrl-test-02 yrld[2044]: [yrld] key accepted: 'bsi-r2'
+2026-12-16T19:52:37+0000 yrl-test-02 yrld[2044]: [yrld] legacy login refused via 'bsi-r2': account requires OPAQUE
+ordinary: 15 records, 2 checkpoints, 4 not yet sealed, sealed up to #9 (49daf79f75282728)
+security: 28 records, 2 checkpoints, 8 not yet sealed, sealed up to #18 (940b5c41a49bdc0a)
+all journals verify (4 archived, 0 deletion witnesses, 43 active records)
+audit pid=2037 bfd1e637620da1c02cc0ad250e7d24017175a22dc3226a5e7adf17aa4403cc2e  /proc/2037/exe
+broker pid=2040 bfd1e637620da1c02cc0ad250e7d24017175a22dc3226a5e7adf17aa4403cc2e  /proc/2040/exe
+executor pid=2044 bfd1e637620da1c02cc0ad250e7d24017175a22dc3226a5e7adf17aa4403cc2e  /proc/2044/exe
+firewall pid=2041 bfd1e637620da1c02cc0ad250e7d24017175a22dc3226a5e7adf17aa4403cc2e  /proc/2041/exe
+gatekeeper pid=2053 bfd1e637620da1c02cc0ad250e7d24017175a22dc3226a5e7adf17aa4403cc2e  /proc/2053/exe
+bfd1e637620da1c02cc0ad250e7d24017175a22dc3226a5e7adf17aa4403cc2e  /usr/lib/yrl/bootstrap/yrld
+exit_code=0

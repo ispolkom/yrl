@@ -1,0 +1,12 @@
+CI DEB
+b21d91dd5b8dcad21766ed487cc1121484ea3a8e5c589591fc2d9be53b8b46fd  /tmp/yrl-r3-ci-deb/yrl-deb/yrl-server_0.0.1+gite0c43c1160ef.build001r3fe3b0c44298fc1c14-1_amd64.deb
+local DEB
+d09c58588f0d824c559580108d534fc5472db9360baccc27498d56716adfed0b  /mnt/ssd480/projects/yrl-build001-r3-final-deb-legacy/yrl-server_0.0.1+gite0c43c1160ef.build001r3fe3b0c44298fc1c14-1_amd64.deb
+CI yrld
+fbca933984d20943a3e90a7ba09a61b9191e81674dc7a9df9dafc661d098f069  /tmp/yrl-r3-ci-deb-extracted/usr/lib/yrl/bootstrap/yrld
+local yrld
+96e1e08706041d57a3fe18b7acde6c4604f3f54729c0c79585e111d4cd5dda48  /tmp/yrl-r3-local-deb-extracted/usr/lib/yrl/bootstrap/yrld
+CI manifest identity
+e0c43c1160efd246d8905fec036155e565628504 True []
+local manifest identity
+e0c43c1160efd246d8905fec036155e565628504 True []

@@ -1,0 +1,6 @@
+99ba5bdcc8d873a0c78035d2b39f73eaf2a94b6838f25a618bec5e4b4c3a4b83  /opt/yrl/current/yrl
+99ba5bdcc8d873a0c78035d2b39f73eaf2a94b6838f25a618bec5e4b4c3a4b83  /usr/lib/yrl/bootstrap/yrl
+client_exit=1
+client_output=error: local crypto profile store: damaged crypto profile store
+installed_floor_diagnostic=PASS
+host_exit=0
