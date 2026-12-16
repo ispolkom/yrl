@@ -179,6 +179,7 @@ def main():
             ("wrong_executor_pin", "threats", "build001_wrong_executor_pin_refuses_login", None),
             ("wrong_password", "login", "l2_every_kind_of_wrong_attempt_looks_the_same", None),
             ("opaque_required_rejects_legacy_login", "login", "build001_opaque_required_rejects_legacy_login", "opaque-rfc9807"),
+            ("fido_required_rejects_password_login", "login", "build001_fido_required_rejects_password_login", "fido2"),
         ]:
             args = ["cargo", "test", "--locked", "-p", "yrl", "--test", suite]
             if cargo_feature: args += ["--features", cargo_feature]

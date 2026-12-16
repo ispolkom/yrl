@@ -444,3 +444,23 @@ async fn build001_opaque_required_accepts_only_valid_proof() {
     assert_eq!(valid.ping(b"opaque-required", T).await.unwrap(), b"opaque-required");
     valid.close().await;
 }
+
+#[cfg(feature = "fido2")]
+#[tokio::test]
+async fn build001_fido_required_rejects_password_login() {
+    let r = rig("exec").await;
+    let store = yrl::fido::CredentialStore::open(&r.server_dir().join("fido/credentials")).unwrap();
+    store.save(&yrl::fido::CredentialRecord {
+        id: b"lab-fixture-credential".to_vec(),
+        public_xy: [0; 64],
+        counter: 0,
+        account_hash: *blake3::hash(b"anna").as_bytes(),
+        device_hash: *blake3::hash(&r.client.public).as_bytes(),
+        uv_required: true,
+        revoked: false,
+        label: "policy-only fixture".into(),
+    }).unwrap();
+    let client = Client::connect_pinned(&r.addr, &r.client, &r.server_pub, &r.exec_pub, T).await.unwrap();
+    assert!(client.login("anna", PW, T).await.is_err(), "an active FIDO2 credential must block password LOGIN");
+    client.close().await;
+}
