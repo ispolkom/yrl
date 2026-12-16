@@ -22,6 +22,23 @@ type OwnedReadHalf = ReadHalf<BoxIo>;
 type OwnedWriteHalf = WriteHalf<BoxIo>;
 use tokio::sync::{mpsc, Mutex};
 
+/// A local high-water mark failure is terminal for this connection attempt.
+/// Retrying routes must not replace its cause with a network timeout.
+#[derive(Debug)]
+struct LocalProfileStoreFailure(anyhow::Error);
+
+impl std::fmt::Display for LocalProfileStoreFailure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "local crypto profile store: {}", self.0)
+    }
+}
+
+impl std::error::Error for LocalProfileStoreFailure {}
+
+fn open_profile_store(path: &std::path::Path) -> Result<ProfileStore> {
+    ProfileStore::open(path).map_err(|e| LocalProfileStoreFailure(e).into())
+}
+
 /// A byte-stream route below Noise and the resumable session layer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Transport {
@@ -192,11 +209,13 @@ async fn open_authenticated_stream(route: &Route, me: &KeyPair, gate_public: &[u
 async fn profiled_handshake<S: AsyncRead + AsyncWrite + Unpin>(stream: &mut S, me: &KeyPair, peer: &[u8], opts: &ClientOptions, context: CryptoContext) -> Result<Secure> {
     let mut policy = CryptoPolicy::for_handshake(context)?;
     policy.minimum = policy.minimum.max(opts.minimum_crypto_profile);
-    let mut store = match &opts.crypto_profile_store { Some(path) => Some(ProfileStore::open(path)?), None => None };
+    let mut store = match &opts.crypto_profile_store { Some(path) => Some(open_profile_store(path)?), None => None };
     if let Some(s) = store.as_ref() { policy.minimum = s.minimum(context, peer, policy.minimum); }
     policy.validate()?;
     let secure = client_handshake_context(stream, me, peer, opts.rekey_every, context, policy).await?;
-    if let Some(s) = store.as_mut() { s.remember(context, peer, secure.profile())?; }
+    if let Some(s) = store.as_mut() {
+        s.remember(context, peer, secure.profile()).map_err(LocalProfileStoreFailure)?;
+    }
     Ok(secure)
 }
 
@@ -369,6 +388,11 @@ impl Client {
 
     /// connects and does the key handshake; the session starts with `login`
     pub async fn connect_opts(addr: &str, me: &KeyPair, server_public: &[u8], opts: ClientOptions) -> Result<Client> {
+        // Check before SPA or TCP. The per-handshake open below remains necessary
+        // because another process may change the floor after this preflight.
+        if let Some(path) = &opts.crypto_profile_store {
+            let _ = open_profile_store(path)?;
+        }
         let routes = configured_routes(addr, &opts);
         if routes.is_empty() {
             bail!("no connection routes configured");
@@ -392,6 +416,7 @@ impl Client {
             let attempt = tokio::time::timeout(opts.route_timeout.min(remaining), attempt).await;
             match attempt {
                 Ok(Ok((stream, sec))) => break (stream, sec, selected, attempt_started.elapsed()),
+                Ok(Err(e)) if e.is::<LocalProfileStoreFailure>() => return Err(e),
                 Ok(Err(e)) => last_error = Some(e),
                 Err(_) => last_error = Some(anyhow::anyhow!("route {:?} timed out", spec.transport)),
             }
@@ -887,6 +912,30 @@ async fn finish_waiters(waiting: &Arc<Mutex<HashMap<u64, mpsc::Sender<Frame>>>>,
 #[cfg(test)]
 mod recovery_tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn damaged_profile_floor_reports_local_cause_before_network() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("crypto-profiles");
+        std::fs::write(&path, "malformed floor record\n").unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
+        let before = std::fs::read(&path).unwrap();
+        let me = crate::key_types::generate();
+        let opts = ClientOptions {
+            crypto_profile_store: Some(path.clone()),
+            ..Default::default()
+        };
+        let result = Client::connect_opts("127.0.0.1:0", &me, &me.public, opts).await;
+        let error = match result {
+            Ok(_) => panic!("damaged floor must prevent connection"),
+            Err(error) => error,
+        };
+        assert!(error.is::<LocalProfileStoreFailure>());
+        assert!(error.to_string().contains("local crypto profile store: damaged crypto profile store"), "{error}");
+        assert_eq!(std::fs::read(path).unwrap(), before);
+    }
 
     #[tokio::test]
     async fn every_pending_waiter_gets_explicit_session_lost() {
