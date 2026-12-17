@@ -4,7 +4,7 @@ use crate::auditsegments::{self, TrustAnchor};
 use anyhow::{bail, Context, Result};
 use crate::auditsign::{Public, Purpose, Verify};
 use std::fs::{self, File, OpenOptions};
-use std::io::Write;
+use std::io::{Read, Write};
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::Path;
 
@@ -64,6 +64,31 @@ fn records(bytes: &[u8]) -> Result<Vec<Record>> {
     Ok(out)
 }
 
+// The export is an evidence format, not a backup of the Audit directory.
+fn generation_name(name: &str) -> bool {
+    name.len() == 20 && name.bytes().all(|b| b.is_ascii_digit())
+}
+
+fn journal_file(name: &str, extensions: &[&str], live: &[&str]) -> bool {
+    let Some((journal, suffix)) = name.split_once('.') else { return false };
+    if journal != Journal::Ordinary.file() && journal != Journal::Security.file() {
+        return false;
+    }
+    live.contains(&suffix) || suffix.split_once('.').is_some_and(|(generation, ext)| {
+        generation_name(generation) && extensions.contains(&ext)
+    })
+}
+
+fn export_file(name: &str, depth: usize) -> bool {
+    match depth {
+        0 => matches!(name, "sign.pub" | "root.pub" | "recovery.pub" | "key-transitions.log"
+                       | "key-revocations.log" | "deletions.log")
+            || journal_file(name, &["log", "head", "seal"], &["log", "head", "active"]),
+        1 => name.strip_suffix(".pub").is_some_and(generation_name),
+        _ => false,
+    }
+}
+
 fn copy_snapshot(source: &Path, stage: &Path) -> Result<()> {
     fs::create_dir(stage)?;
     fs::set_permissions(stage, fs::Permissions::from_mode(0o700))?;
@@ -77,29 +102,29 @@ fn copy_snapshot(source: &Path, stage: &Path) -> Result<()> {
         total: &mut u64,
         depth: usize,
     ) -> Result<()> {
-        if depth > 3 {
-            bail!("Audit export directory depth exceeded");
-        }
         for entry in fs::read_dir(src)? {
             let entry = entry?;
             let name = entry.file_name();
-            let name_text = name.to_string_lossy();
-            if matches!(name_text.as_ref(), "sign.key" | "lock" | "audit.sock")
-                || name_text.ends_with(".pending")
-                || name_text.contains(".tmp-")
-            {
-                continue;
-            }
-            let meta = fs::symlink_metadata(entry.path())?;
-            if meta.is_dir() {
+            let Some(name_text) = name.to_str() else { continue };
+            let path = entry.path();
+            if depth == 0 && name_text == "keys" {
+                if !fs::symlink_metadata(&path)?.is_dir() {
+                    bail!("unsafe Audit public-key directory");
+                }
                 let child = dst.join(&name);
                 fs::create_dir(&child)?;
-                fs::set_permissions(&child, fs::Permissions::from_mode(0o700))?;
-                copy_dir(&entry.path(), &child, count, total, depth + 1)?;
+                copy_dir(&path, &child, count, total, depth + 1)?;
                 continue;
             }
+            if !export_file(name_text, depth) {
+                continue;
+            }
+            let mut input = OpenOptions::new().read(true)
+                .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC | libc::O_NONBLOCK)
+                .open(&path)?;
+            let meta = input.metadata()?;
             if !meta.is_file() || meta.nlink() != 1 {
-                bail!("unsafe Audit export source {}", entry.path().display());
+                bail!("unsafe Audit export source {}", path.display());
             }
             *count += 1;
             *total = total
@@ -108,7 +133,8 @@ fn copy_snapshot(source: &Path, stage: &Path) -> Result<()> {
             if *count > 4096 || *total > 8 << 30 {
                 bail!("Audit export limit exceeded");
             }
-            let bytes = fs::read(entry.path())?;
+            let mut bytes = Vec::new();
+            (&mut input).take(meta.len() + 1).read_to_end(&mut bytes)?;
             if bytes.len() as u64 != meta.len() {
                 bail!("Audit file changed during export");
             }
@@ -131,10 +157,8 @@ fn copy_snapshot(source: &Path, stage: &Path) -> Result<()> {
 fn write_ndjson(stage: &Path) -> Result<()> {
     let mut paths: Vec<_> = fs::read_dir(stage.join("audit"))?
         .filter_map(|e| e.ok().map(|e| e.path()))
-        .filter(|p| {
-            p.extension().is_some_and(|x| x == "log")
-                && p.file_name().is_some_and(|x| x != "deletions.log")
-        })
+        .filter(|p| p.file_name().and_then(|n| n.to_str())
+            .is_some_and(|name| journal_file(name, &["log"], &["log"])))
         .collect();
     paths.sort();
     let mut out = OpenOptions::new()
@@ -276,4 +300,35 @@ pub async fn export(
         }
     }
     unreachable!()
+}
+
+
+#[cfg(test)]
+mod snapshot_diagnostic_tests {
+    use super::*;
+    use crate::{audit::AuditService, auditlog::{Event, Source, LEVEL_USER, RESULT_OK}};
+
+    #[test]
+    fn audit_snapshot_exports_evidence_but_not_unrelated_operator_files() {
+        let root = tempfile::tempdir().unwrap();
+        let state = root.path().join("state");
+        fs::create_dir(&state).unwrap();
+        let svc = AuditService::open(&state, 10).unwrap();
+        svc.append(Source::Executor, Event::new("exec", LEVEL_USER, RESULT_OK)).unwrap();
+        svc.rotate_all().unwrap();
+        fs::write(state.join("audit/operator-copy.bak"), [0u8; 32]).unwrap();
+        fs::write(state.join("audit/keys/operator-copy.bak"), [0u8; 32]).unwrap();
+        let stage = root.path().join("snapshot");
+        copy_snapshot(&state, &stage).unwrap();
+        assert!(!stage.join("audit/operator-copy.bak").exists(), "unexpected file crossed Audit export boundary");
+        assert!(!stage.join("audit/keys/operator-copy.bak").exists(), "unexpected file crossed Audit export boundary");
+        assert!(!stage.join("audit/sign.key").exists(), "Audit private key crossed export boundary");
+        assert_eq!(verify(&stage, None).0, Outcome::Full);
+        assert!(stage.join("audit/ordinary.00000000000000000000.seal").exists());
+        assert!(stage.join("audit/keys/00000000000000000000.pub").exists());
+        // Transition logs belong in the snapshot but are not event frames.
+        fs::write(stage.join("audit/key-transitions.log"), b"synthetic transition metadata").unwrap();
+        write_ndjson(&stage).unwrap();
+        assert!(fs::read_to_string(stage.join("events.ndjson")).unwrap().contains("\"op\":\"exec\""));
+    }
 }
