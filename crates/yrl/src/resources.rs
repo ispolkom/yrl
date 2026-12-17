@@ -491,6 +491,35 @@ mod link_pool_lifetime_tests {
     use super::*;
 
     #[tokio::test]
+    async fn cancelling_partial_reservation_returns_acquired_principal_permits() {
+        use std::{future::Future, task::{Context, Waker}};
+        let cap = 4 * crate::wire::MAX_FRAME;
+        let manager = Arc::new(ResourceManager::new(ResourceLimits {
+            link_bytes_total: cap,
+            link_bytes_per_key: cap,
+            link_bytes_per_account: cap,
+            ..ResourceLimits::default()
+        }).unwrap());
+        let busy = manager.try_session(b"busy-device", "busy", 2, 1, 1).unwrap().link_budget();
+        let other = manager.try_session(b"other-device", "other", 2, 1, 1).unwrap().link_budget();
+        let existing = busy.reserve(cap, true).await.unwrap();
+        let mut candidate = Box::pin(other.reserve(1, true));
+
+        // Poll once while only the global limit is full. This deliberately
+        // leaves both principal guards acquired before dropping the future.
+        let mut cx = Context::from_waker(Waker::noop());
+        assert!(candidate.as_mut().poll(&mut cx).is_pending());
+        assert_eq!(other.principal.key.all.available_permits(), cap - 1);
+        assert_eq!(other.principal.account.all.available_permits(), cap - 1);
+        drop(candidate);
+        assert_eq!(other.principal.key.all.available_permits(), cap);
+        assert_eq!(other.principal.account.all.available_permits(), cap);
+        assert_eq!(manager.usage().link_bytes, cap);
+        drop(existing);
+        assert_eq!(manager.usage().link_bytes, 0);
+    }
+
+    #[tokio::test]
     async fn link_memory_charge_keeps_principal_pool_owners_alive() {
         let manager = Arc::new(ResourceManager::default());
         let session = manager.try_session(b"test-device", "test-account", 1, 1, 1).unwrap();
