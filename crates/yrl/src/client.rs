@@ -1482,6 +1482,7 @@ fn decode_directory_batch(bytes: &[u8], remaining: usize) -> Result<Vec<crate::f
 struct PendingDirectoryCall {
     waiting: Arc<Mutex<HashMap<u64, mpsc::Sender<Frame>>>>,
     id: u64,
+    owner: mpsc::WeakSender<Frame>,
     runtime: tokio::runtime::Handle,
     armed: bool,
 }
@@ -1493,18 +1494,31 @@ impl PendingDirectoryCall {
         tx: mpsc::Sender<Frame>,
     ) -> Self {
         let runtime = tokio::runtime::Handle::current();
+        let owner = tx.downgrade();
         waiting.lock().await.insert(id, tx);
-        Self { waiting: waiting.clone(), id, runtime, armed: true }
+        Self { waiting: waiting.clone(), id, owner, runtime, armed: true }
     }
 
     async fn finish(mut self) {
-        self.waiting.lock().await.remove(&self.id);
+        Self::remove_owned(&mut *self.waiting.lock().await, self.id, &self.owner);
         self.armed = false;
+    }
+
+    fn remove_owned(
+        waiting: &mut HashMap<u64, mpsc::Sender<Frame>>,
+        id: u64,
+        owner: &mpsc::WeakSender<Frame>,
+    ) {
+        if let Some(owner) = owner.upgrade() {
+            if waiting.get(&id).is_some_and(|current| current.same_channel(&owner)) {
+                waiting.remove(&id);
+            }
+        }
     }
 
     fn remove(&self) -> bool {
         if let Ok(mut waiting) = self.waiting.try_lock() {
-            waiting.remove(&self.id);
+            Self::remove_owned(&mut waiting, self.id, &self.owner);
             true
         } else {
             false
@@ -1517,9 +1531,10 @@ impl Drop for PendingDirectoryCall {
         if self.armed && !self.remove() {
             let waiting = self.waiting.clone();
             let id = self.id;
+            let owner = self.owner.clone();
             // Captured at registration so cleanup does not rely on the
             // cancelling caller still being on a runtime thread.
-            self.runtime.spawn(async move { waiting.lock().await.remove(&id); });
+            self.runtime.spawn(async move { Self::remove_owned(&mut *waiting.lock().await, id, &owner); });
         }
     }
 }
@@ -1528,6 +1543,19 @@ impl Drop for PendingDirectoryCall {
 mod directory_budget_tests {
     use super::*;
     use crate::fswire::{encode_entries, DirEntry, Kind};
+
+    #[tokio::test]
+    async fn stale_waiter_guard_does_not_remove_a_replacement_for_the_same_id() {
+        let waiting = Arc::new(Mutex::new(HashMap::new()));
+        let (original, _rx) = mpsc::channel(1);
+        let old_guard = PendingDirectoryCall::register(&waiting, 4, original.clone()).await;
+        let (replacement, _rx) = mpsc::channel(1);
+        let new_guard = PendingDirectoryCall::register(&waiting, 4, replacement.clone()).await;
+        drop(old_guard);
+        assert!(waiting.lock().await.get(&4).unwrap().same_channel(&replacement));
+        new_guard.finish().await;
+        assert!(waiting.lock().await.is_empty());
+    }
 
     #[tokio::test]
     async fn directory_waiter_is_removed_synchronously_without_contention() {
