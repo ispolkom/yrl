@@ -511,6 +511,25 @@ pub async fn apply(
     Ok(())
 }
 
+fn pending_digest(digest: &str) -> Result<&str> {
+    if digest.len() != 64 || !digest.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)) {
+        bail!("invalid update transaction digest");
+    }
+    Ok(digest)
+}
+
+fn pending_apply<'a>(fields: &[&'a str]) -> Result<(u64, Option<u64>, &'a str)> {
+    let ["YRL-UPDATE-TXN-1", n, old, digest] = fields else {
+        bail!("invalid update transaction");
+    };
+    let n: u64 = n.parse()?;
+    let old = unopt(old)?;
+    if n == 0 || old.is_some_and(|previous| previous >= n) {
+        bail!("invalid interrupted release bounds");
+    }
+    Ok((n, old, pending_digest(digest)?))
+}
+
 pub async fn recover(
     trust: &Path,
     root: &Path,
@@ -532,14 +551,12 @@ pub async fn recover(
             f[1].parse()?,
             f[2].parse()?,
             f[3].parse()?,
-            f[4],
+            pending_digest(f[4])?,
         );
     }
-    if f.len() != 4 || f[0] != "YRL-UPDATE-TXN-1" {
-        bail!("invalid update transaction")
-    };
-    let n: u64 = f[1].parse()?;
-    let old = unopt(f[2])?;
+    // Reject a damaged description before touching the stage, even when
+    // there is no final release directory yet.
+    let (n, old, digest) = pending_apply(&f)?;
     let mut state = load_state(ledger)?;
     if n < state.max || now < state.time_floor {
         bail!("interrupted release is behind the trusted release or time floor");
@@ -566,7 +583,7 @@ pub async fn recover(
         match manifest {
             Ok(manifest)
                 if manifest.number == n
-                    && blake3::hash(&manifest.encode()).to_hex().as_str() == f[3] =>
+                    && blake3::hash(&manifest.encode()).to_hex().as_str() == digest =>
             {
                 health(&stage, yrl_state)?;
                 fs::rename(&stage, &final_dir)?;
@@ -583,7 +600,7 @@ pub async fn recover(
         }
     }
     let manifest = verify_installed(root, n, trust, now)?;
-    if blake3::hash(&manifest.encode()).to_hex().as_str() != f[3] {
+    if blake3::hash(&manifest.encode()).to_hex().as_str() != digest {
         bail!("published manifest differs from transaction")
     }
     health(&final_dir, yrl_state)?;
@@ -700,6 +717,21 @@ fn finish_rollback(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pending_apply_accepts_writer_shapes_and_rejects_bad_descriptor_fields() {
+        let good = "1".repeat(64);
+        assert_eq!(pending_apply(&["YRL-UPDATE-TXN-1", "1", "-", &good]).unwrap(), (1, None, good.as_str()));
+        assert_eq!(pending_apply(&["YRL-UPDATE-TXN-1", "9", "2", &good]).unwrap(), (9, Some(2), good.as_str()));
+        for (next, previous) in [("0", "-"), ("1", "1"), ("1", "3"), ("x", "2")] {
+            assert!(pending_apply(&["YRL-UPDATE-TXN-1", next, previous, &good]).is_err());
+        }
+        let malformed = ["f".repeat(63), "F".repeat(64), "z".repeat(64), "é".repeat(32)];
+        for bad in &malformed {
+            assert!(pending_digest(bad).is_err());
+            assert!(pending_apply(&["YRL-UPDATE-TXN-1", "9", "2", bad]).is_err());
+        }
+    }
 
     #[test]
     fn exact_stage_copy_rejects_short_or_growing_input_without_writing_extra_bytes() {
