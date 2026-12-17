@@ -43,10 +43,17 @@ jobs:
           retention-days: 7
   debian-preview-package:
     runs-on: ubuntu-24.04
+    container: debian:12
     steps:
+      - name: Install Debian 12 build prerequisites
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends ca-certificates curl git build-essential pkg-config python3
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Install pinned Rust toolchain
-        run: rustup toolchain install 1.96.0 --profile minimal
+        run: |
+          curl --proto '=https' --tlsv1.2 -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain 1.96.0
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
       - name: Build and verify exact preview DEB
         run: |
           rustup default 1.96.0
