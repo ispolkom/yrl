@@ -586,6 +586,48 @@ mod resource_tests {
     }
 
     #[tokio::test]
+    async fn network_prefix_and_ciphertext_share_the_same_logical_quanta() {
+        use std::{io, pin::Pin, task::{Context, Poll}};
+        struct PartialWriter {
+            offered: Vec<usize>,
+            bytes: Vec<u8>,
+            flushed: bool,
+        }
+        impl AsyncWrite for PartialWriter {
+            fn poll_write(
+                mut self: Pin<&mut Self>, _cx: &mut Context<'_>, bytes: &[u8],
+            ) -> Poll<io::Result<usize>> {
+                self.offered.push(bytes.len());
+                let n = 3.min(bytes.len());
+                self.bytes.extend_from_slice(&bytes[..n]);
+                Poll::Ready(Ok(n))
+            }
+            fn poll_flush(mut self: Pin<&mut Self>, _cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+                self.flushed = true;
+                Poll::Ready(Ok(()))
+            }
+            fn poll_shutdown(self: Pin<&mut Self>, _cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+                Poll::Ready(Ok(()))
+            }
+        }
+
+        let manager = Arc::new(ResourceManager::new(ResourceLimits {
+            network_write_quantum: 4096,
+            ..ResourceLimits::default()
+        }).unwrap());
+        let route = manager.try_network_connection(b"test-key", "test-account").unwrap();
+        let data = vec![0x5a; 8200];
+        let mut writer = PartialWriter { offered: Vec::new(), bytes: Vec::new(), flushed: false };
+        write_network_msg(&mut writer, &data, Some(&route.flow()), true).await.unwrap();
+        assert_eq!(&writer.bytes[..2], &8200u16.to_be_bytes());
+        assert_eq!(&writer.bytes[2..], &data);
+        assert!(writer.flushed);
+        // The two-byte prefix is included in the first 4096-byte quantum.
+        assert_eq!(writer.offered[0], 4096);
+        assert_eq!(writer.offered.iter().filter(|&&n| n == 4096).count(), 2);
+    }
+
+    #[tokio::test]
     async fn link_admission_counts_the_outer_sequence_envelope() {
         let manager = Arc::new(ResourceManager::default());
         let session = manager.try_session(b"device", "account", 1, 1, 1).unwrap();
