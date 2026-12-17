@@ -69,19 +69,22 @@ pub struct ExecReq {
 
 impl ExecReq {
     pub fn encode(&self) -> Result<Vec<u8>, WireError> {
-        if self.argv.is_empty() || self.argv.len() > MAX_ARGS || self.argv.iter().any(|a| a.len() > MAX_ARG_LEN) {
+        if self.argv.is_empty() || self.argv.len() > MAX_ARGS {
             return Err(WireError::TooLarge);
         }
-        let mut v = Vec::new();
+        let size = self.argv.iter().try_fold(14usize, |size, arg| {
+            if arg.len() > MAX_ARG_LEN || size + 2 + arg.len() > MAX_FRAME - FRAME_HEADER_LEN {
+                return Err(WireError::TooLarge);
+            }
+            Ok(size + 2 + arg.len())
+        })?;
+        let mut v = Vec::with_capacity(size);
         v.extend_from_slice(&self.request_id.to_be_bytes());
         v.extend_from_slice(&self.timeout_ms.to_be_bytes());
         v.extend_from_slice(&(self.argv.len() as u16).to_be_bytes());
         for a in &self.argv {
             v.extend_from_slice(&(a.len() as u16).to_be_bytes());
             v.extend_from_slice(a);
-        }
-        if 5 + v.len() > MAX_FRAME {
-            return Err(WireError::TooLarge);
         }
         Ok(v)
     }
