@@ -21,7 +21,7 @@ fn main() {
         .map(|b| format!("{b:02x}"))
         .collect::<String>();
     let commit = output("git", &["rev-parse", "HEAD"], &root).unwrap_or_else(|| "unknown".into());
-    let clean = output("git", &["status", "--porcelain"], &root)
+    let clean = output("git", &["--no-optional-locks", "status", "--porcelain"], &root)
         .map(|s| s.is_empty())
         .unwrap_or(false);
     let rustc = env::var("RUSTC").unwrap_or_else(|_| "rustc".into());

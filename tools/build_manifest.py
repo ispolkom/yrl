@@ -49,7 +49,7 @@ def bound_core(artifact, probe):
 
 def checkout_matches(value):
     commit = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
-    clean = not subprocess.check_output(["git", "status", "--porcelain"], cwd=ROOT, text=True).strip()
+    clean = not subprocess.check_output(["git", "--no-optional-locks", "status", "--porcelain"], cwd=ROOT, text=True).strip()
     if value.get("git_commit") != commit or value.get("source_tree_clean") != clean:
         raise ValueError("linked Rust build provenance differs from current checkout")
 
