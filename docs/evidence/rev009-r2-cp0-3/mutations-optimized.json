@@ -1,0 +1,130 @@
+{
+  "detected": 11,
+  "missed": 0,
+  "controls": {
+    "skip_rollback_history": {
+      "detected": true,
+      "test": "test_rollback_restart_and_rotation",
+      "failures": [
+        "FAIL: test_rollback_restart_and_rotation (test_model.Contract.test_rollback_restart_and_rotation)"
+      ],
+      "errors": []
+    },
+    "ignore_rollback_age": {
+      "detected": true,
+      "test": "test_rollback_restart_and_rotation",
+      "failures": [
+        "FAIL: test_rollback_restart_and_rotation (test_model.Contract.test_rollback_restart_and_rotation)"
+      ],
+      "errors": []
+    },
+    "ignore_rollback_scope": {
+      "detected": true,
+      "test": "test_rollback_restart_and_rotation",
+      "failures": [
+        "FAIL: test_rollback_restart_and_rotation (test_model.Contract.test_rollback_restart_and_rotation)"
+      ],
+      "errors": []
+    },
+    "allow_ack_replacement": {
+      "detected": true,
+      "test": "test_ack_and_recovery",
+      "failures": [
+        "FAIL: test_ack_and_recovery (test_model.Contract.test_ack_and_recovery)"
+      ],
+      "errors": []
+    },
+    "skip_historical_ack_lookup": {
+      "detected": true,
+      "test": "test_ack_and_recovery",
+      "failures": [
+        "FAIL: test_ack_and_recovery (test_model.Contract.test_ack_and_recovery)"
+      ],
+      "errors": []
+    },
+    "ignore_confirmed_state": {
+      "detected": true,
+      "test": "test_ack_and_recovery",
+      "failures": [
+        "FAIL: test_ack_and_recovery (test_model.Contract.test_ack_and_recovery)"
+      ],
+      "errors": []
+    },
+    "skip_recovery_checkpoint": {
+      "detected": true,
+      "test": "test_ack_and_recovery",
+      "failures": [
+        "FAIL: test_ack_and_recovery (test_model.Contract.test_ack_and_recovery)"
+      ],
+      "errors": []
+    },
+    "skip_release_floor": {
+      "detected": true,
+      "test": "test_consecutive_and_limits",
+      "failures": [
+        "FAIL: test_consecutive_and_limits (test_model.Contract.test_consecutive_and_limits)"
+      ],
+      "errors": []
+    },
+    "skip_sequence_adjacency": {
+      "detected": true,
+      "test": "test_matrix",
+      "failures": [
+        "FAIL: test_matrix (test_model.Contract.test_matrix) (edge='SERVING>SERVING', field='seq')",
+        "FAIL: test_matrix (test_model.Contract.test_matrix) (edge='SERVING>PREPARED', field='seq')",
+        "FAIL: test_matrix (test_model.Contract.test_matrix) (edge='PREPARED>CLOSED', field='seq')",
+        "FAIL: test_matrix (test_model.Contract.test_matrix) (edge='CLOSED>OLD_STOPPED', field='seq')",
+        "FAIL: test_matrix (test_model.Contract.test_matrix) (edge='AUDIT_H>STARTING', field='seq')",
+        "FAIL: test_matrix (test_model.Contract.test_matrix) (edge='STARTING>READY', field='seq')",
+        "FAIL: test_matrix (test_model.Contract.test_matrix) (edge='READY>COMMITTING', field='seq')",
+        "FAIL: test_matrix (test_model.Contract.test_matrix) (edge='COMMITTING>SERVING', field='seq')",
+        "FAIL: test_matrix (test_model.Contract.test_matrix) (edge='CLOSED>SERVING', field='seq')",
+        "FAIL: test_matrix (test_model.Contract.test_matrix) (edge='SERVING>SERVING', field='seq')",
+        "FAIL: test_matrix (test_model.Contract.test_matrix) (edge='SERVING>SERVING', field='seq')",
+        "FAIL: test_matrix (test_model.Contract.test_matrix) (edge='PREPARED>RECOVERY_REQUIRED', field='seq')",
+        "FAIL: test_matrix (test_model.Contract.test_matrix) (edge='RECOVERY_REQUIRED>RECOVERY_REQUIRED', field='seq')",
+        "FAIL: test_matrix (test_model.Contract.test_matrix) (edge='RECOVERY_REQUIRED>PREPARED', field='seq')",
+        "FAIL: test_matrix (test_model.Contract.test_matrix) (edge='CLOSED>RECOVERY_REQUIRED', field='seq')",
+        "FAIL: test_matrix (test_model.Contract.test_matrix) (edge='RECOVERY_REQUIRED>RECOVERY_REQUIRED', field='seq')",
+        "FAIL: test_matrix (test_model.Contract.test_matrix) (edge='RECOVERY_REQUIRED>CLOSED', field='seq')",
+        "FAIL: test_matrix (test_model.Contract.test_matrix) (edge='OLD_STOPPED>RECOVERY_REQUIRED', field='seq')",
+        "FAIL: test_matrix (test_model.Contract.test_matrix) (edge='RECOVERY_REQUIRED>RECOVERY_REQUIRED', field='seq')",
+        "FAIL: test_matrix (test_model.Contract.test_matrix) (edge='RECOVERY_REQUIRED>OLD_STOPPED', field='seq')",
+        "FAIL: test_matrix (test_model.Contract.test_matrix) (edge='AUDIT_H>RECOVERY_REQUIRED', field='seq')",
+        "FAIL: test_matrix (test_model.Contract.test_matrix) (edge='RECOVERY_REQUIRED>RECOVERY_REQUIRED', field='seq')",
+        "FAIL: test_matrix (test_model.Contract.test_matrix) (edge='RECOVERY_REQUIRED>AUDIT_H', field='seq')",
+        "FAIL: test_matrix (test_model.Contract.test_matrix) (edge='STARTING>RECOVERY_REQUIRED', field='seq')",
+        "FAIL: test_matrix (test_model.Contract.test_matrix) (edge='RECOVERY_REQUIRED>RECOVERY_REQUIRED', field='seq')",
+        "FAIL: test_matrix (test_model.Contract.test_matrix) (edge='RECOVERY_REQUIRED>STARTING', field='seq')",
+        "FAIL: test_matrix (test_model.Contract.test_matrix) (edge='READY>RECOVERY_REQUIRED', field='seq')",
+        "FAIL: test_matrix (test_model.Contract.test_matrix) (edge='RECOVERY_REQUIRED>RECOVERY_REQUIRED', field='seq')",
+        "FAIL: test_matrix (test_model.Contract.test_matrix) (edge='RECOVERY_REQUIRED>READY', field='seq')",
+        "FAIL: test_matrix (test_model.Contract.test_matrix) (edge='COMMITTING>RECOVERY_REQUIRED', field='seq')",
+        "FAIL: test_matrix (test_model.Contract.test_matrix) (edge='RECOVERY_REQUIRED>RECOVERY_REQUIRED', field='seq')",
+        "FAIL: test_matrix (test_model.Contract.test_matrix) (edge='RECOVERY_REQUIRED>COMMITTING', field='seq')"
+      ],
+      "errors": []
+    },
+    "allow_boolean_integer": {
+      "detected": true,
+      "test": "test_consecutive_and_limits",
+      "failures": [
+        "FAIL: test_consecutive_and_limits (test_model.Contract.test_consecutive_and_limits) (field='seq', bad=True)",
+        "FAIL: test_consecutive_and_limits (test_model.Contract.test_consecutive_and_limits) (field='epoch', bad=True)",
+        "FAIL: test_consecutive_and_limits (test_model.Contract.test_consecutive_and_limits) (field='time_floor', bad=True)",
+        "FAIL: test_consecutive_and_limits (test_model.Contract.test_consecutive_and_limits) (field='metadata_expiry', bad=True)",
+        "FAIL: test_consecutive_and_limits (test_model.Contract.test_consecutive_and_limits) (field='max_release', bad=True)",
+        "FAIL: test_consecutive_and_limits (test_model.Contract.test_consecutive_and_limits) (field='data_format', bad=True)"
+      ],
+      "errors": []
+    },
+    "allow_time_floor_rewind": {
+      "detected": true,
+      "test": "test_consecutive_and_limits",
+      "failures": [
+        "FAIL: test_consecutive_and_limits (test_model.Contract.test_consecutive_and_limits)"
+      ],
+      "errors": []
+    }
+  }
+}

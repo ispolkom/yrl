@@ -1,0 +1,13 @@
+test_ack_and_recovery (__main__.Contract.test_ack_and_recovery) ... ok
+test_all_forbidden_phase_pairs (__main__.Contract.test_all_forbidden_phase_pairs) ... ok
+test_cold_recovery_at_each_checkpoint (__main__.Contract.test_cold_recovery_at_each_checkpoint) ... ok
+test_consecutive_and_limits (__main__.Contract.test_consecutive_and_limits) ... ok
+test_matrix (__main__.Contract.test_matrix) ... ok
+test_rollback_restart_and_rotation (__main__.Contract.test_rollback_restart_and_rotation) ... ok
+
+----------------------------------------------------------------------
+Ran 6 tests in 15.622s
+
+OK
+forbidden phase pairs: 56
+matrix: 25 phase edges, 689 isolated field perturbations

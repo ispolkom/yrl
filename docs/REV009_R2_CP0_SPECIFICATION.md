@@ -95,3 +95,31 @@ Critical event `YRL-ACTIVATION-EVENT-1` содержит ровно `event` ∈ 
 `max_release`, `time_floor`, `metadata_expiry` и Audit floor монотонны на **каждом** ребре; `data_format` фиксирован без отдельной миграции. Сохранённые ACK seq/digest согласуются с floor. Для `OPEN` нужны совпадение fence с текущим `SERVING`, обе полные последовательные state записи и внешние verified `ledger_sha256`, `trust_sha256`, Audit floor; отсутствие любого witness даёт CLOSED. Локальный parser не может доказать подлинность ledger/Audit/trust или свидетельство безопасного rollback, а общий root rollback остаётся R4. Полный набор claim и миграция V1→V2 — предмет независимой ревизии; продуктовых данных этого формата сейчас нет.
 
 Audit recovery различает «не записано», «записано без доставленного ACK», «ACK доставлен, но не сохранён coordinator» и «ACK сохранён». Идемпотентный ключ `(T,event,state_seq)`, canonical digest и journal sequence должны сохраняться при повторе после crash. Coordinator не ждёт Audit ACK, остановки служб или дочерних процессов под EX/ledger lock. Конкурирующие updater/recovery/keylife сначала сериализуются transaction mutex. Экспериментальная SQLite модель CP0.2 проверяет эти правила только на уровне собственных процессов и не подменяет YRL Audit journal.
+
+## 9. CP0.3 — закрытие рёбер и долговечная ссылка на авторизацию
+
+Кандидат `YRL-ACTIVATION-3` заменяет V2 для дальнейшей ревизии. Envelope, canonical JSON, лимиты и типы сохраняются. V2 не читается как V3. Вместо `audit_ready_seq` и `audit_tail_sha256` хранится nullable объект `ack`. Добавлены nullable `resume_phase`, `rollback_sha256` и `rollback_closed_seq`. Остальные поля V2 сохраняются. Формат `YRL-LAB-WITNESS-1` существует только в эксперименте.
+
+Во всех строках таблицы `seq` обязан увеличиваться ровно на один. `phase` меняется согласно ребру. **Все поля, не указанные в строке, неизменны**, включая `data_format` и `trust_sha256`. Под «floor Audit» понимается пара `audit_floor_seq/audit_floor_sha256`. При её продвижении новая пара должна ссылаться на запись в доверенной истории Audit. При равном seq digest неизменен. Ни один floor не убывает. Все пары фаз вне таблицы запрещены.
+
+| Ребро | Обязательные изменения и назначение | Разрешённые дополнительные изменения |
+| --- | --- | --- |
+| SERVING → SERVING, все три outcome | Только увеличение seq. Скопировать все поля решения. | Нет |
+| SERVING → PREPARED | Новый T, source из прежнего serving, target с номером строго выше max_release, outcome=pending. Сброс serving и allowed_start, прежнего ACK и обеих ссылок rollback в null. | Проверенный intent ledger, рост time_floor и metadata_expiry |
+| PREPARED → CLOSED | Только смена фазы. | Floor Audit |
+| CLOSED → OLD_STOPPED | allowed_start=target. | Floor Audit |
+| OLD_STOPPED → AUDIT_H | Новый ACK с journal seq выше прежнего floor и с seq нового AUDIT_H. Floor Audit обязан продвинуться как минимум до этого ACK. | Floor Audit может оказаться выше ACK при подтверждённой записи истории |
+| AUDIT_H → STARTING | Только смена фазы. | Floor Audit |
+| STARTING → READY | Только смена фазы. | Floor Audit |
+| READY → COMMITTING | Только смена фазы. | Floor Audit |
+| COMMITTING → SERVING | outcome=forward, serving=target, epoch +1, max_release=номер target. | Проверенный commit ledger и floor Audit |
+| CLOSED → SERVING | outcome=rollback, serving=allowed_start=source, установить две ссылки на подтверждённый CLOSED. | Нет |
+| Любая из семи закрытых фаз → RECOVERY_REQUIRED | resume_phase=исходная фаза. | Нет |
+| RECOVERY_REQUIRED → RECOVERY_REQUIRED | Только увеличение seq. | Нет |
+| RECOVERY_REQUIRED → сохранённая закрытая фаза | resume_phase=null. | Нет |
+
+Bootstrap имеет null T/source/target/ACK/rollback, outcome=bootstrap и `serving=allowed_start=G`. У forward обязателен ACK. У rollback ACK отсутствует, требуются обе ссылки на доказательство. Поле allowed_start сохраняет правила фаз из §8. На исчерпании seq или epoch нельзя оборачивать счётчик. Инициализация при утрате записей требует отдельной процедуры.
+
+Запись авторизации rollback связывает T, полные source/target, прежний epoch, CLOSED seq, ledger SHA и trust SHA. Она записывается долговечно **до** записи rollback SERVING и OPEN, одним авторитетным решением на T. Reader проверяет ссылку в каждой rollback записи, в том числе в старшем по возрасту слоте. Хранение должно пережить ротацию, рестарт и повтор recovery. Очистка допускается после удаления всех долговечных ссылок и завершения recovery. Сама допустимость раннего rollback требует подтверждения отсутствия эффектов H. Читатель не выводит такое подтверждение из одной фазы или из булева аргумента. Согласованный образ старых слотов и доверенного хранилища, намеренно восстановленный целиком, относится к R4.
+
+Новое событие ACK имеет тип `audit_ready`, T, target generation, candidate epoch, seq состояния AUDIT_H, SHA-256 его canonical payload без поля ack, journal seq и digest. Привязка payload проверяется при первом переходе, а полный объект затем сверяется с внешней исторической записью. Доказательство прогресса floor должно включать соответствие доверенной цепи журнала. Эксперимент использует согласованные записи в отдельном файле и сверку с ожидаемым текущим floor, ledger и trust. Подлинность, свежесть, выдача и отзыв внешних подтверждений этим файлом не доказываются. Реальная подстановка digest из нового state в качестве доверенного input запрещена. T должен выделяться доверенным способом без повторов, включая историю за пределами двух слотов. [Результаты и разграничение этапов](REV009_R2_CP0_3_CORRECTIVE_REVIEW.md).

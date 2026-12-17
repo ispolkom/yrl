@@ -1,5 +1,9 @@
 # YRL development handoff
 
+## REV-009-R2-CP0.3 handoff
+
+CP0.3 reproduces rollback authorization loss after slot rotation and replacement of a historical Audit ACK digest. The V3 candidate retains rollback evidence, binds ACK to its original state and requires recovery to resume its recorded checkpoint. Independent review of the model and witness contract is pending. Actual storage, runtime and Audit integration belong to CP1–CP5. CP0 remains **INCOMPLETE**, CP1 has not started, and REV-009 remains **FAIL**. [CP0.3 review](docs/REV009_R2_CP0_3_CORRECTIVE_REVIEW.md).
+
 ## REV-009-R2-CP0.2 transaction continuity (2026-12-17)
 
 Branch `build-001/capabilities-matrix`. [CP0.2 review](docs/REV009_R2_CP0_2_CORRECTIVE_REVIEW.md) and [new evidence](docs/evidence/rev009-r2-cp0-2/COMMANDS.md) independently reproduce F05/F06 false SERVING, F07 second-update failure, F08 ACK-loss omission and F09 vacuous lock test against unchanged CP0.1 sources. A new experimental `YRL-ACTIVATION-2` model separates monotonic Audit floor from transaction ACK, requires T/source continuity at commit and external witnesses for admission; 100 successive updates and 6/6 state tests passed in normal and optimized Python in a disposable Debian VM. SQLite crash/restart replay, a real resource-ownership model with six detected negative controls and a gate load guard passed in their limited experimental scope. Real YRL Audit, trusted witnesses, rollback attestation and integrated lock/admission paths remain NOT RUN. The VM was shut down. CP0 remains **INCOMPLETE**, full REV-009 **FAIL**; CP1/product work must not start from these results. Old evidence, physical services and backups were untouched.

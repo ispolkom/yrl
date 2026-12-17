@@ -1,5 +1,9 @@
 # YRL roadmap
 
+## REV-009-R2-CP0.3
+
+CP0.3 reproduces rollback authorization loss after slot rotation and replacement of a historical Audit ACK digest. The V3 candidate retains rollback evidence, binds ACK to its original state and requires recovery to resume its recorded checkpoint. Independent review of the model and witness contract is pending. Actual storage, runtime and Audit integration belong to CP1–CP5. CP0 remains **INCOMPLETE**, CP1 has not started, and REV-009 remains **FAIL**. [CP0.3 review](docs/REV009_R2_CP0_3_CORRECTIVE_REVIEW.md).
+
 ## REV-009-R2-CP0.2 (2026-12-17)
 
 [CP0.2 corrective review](docs/REV009_R2_CP0_2_CORRECTIVE_REVIEW.md) reproduces the transaction/source continuity defects, second-update Audit floor conflict, missing ACK-loss case and vacuous lock-order test. The proposed isolated V2 activation format and edge checks passed 100 successive updates plus state/recovery field mutations (6/6 in Python and `-O`); SQLite process-restart Audit model, resource ownership negative controls and nonempty gate load also passed in the guest. The next independent gate must review V2 schema and verify actual authenticated Audit ACK, ledger/trust/Audit witnesses, rollback safety and integrated locks before authorizing CP1. CP0 **INCOMPLETE**, CP1 **NOT RUN**, REV-009 **FAIL**. No product format or protocol changed.
