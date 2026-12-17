@@ -64,3 +64,29 @@ fn active_chain_extends_an_earlier_trusted_checkpoint() {
     ahead.points[0].generation += 1;
     assert!(verify_chain(dir.path(), Some(&ahead)).unwrap_err().to_string().contains("trusted generation"));
 }
+
+#[test]
+fn archived_chain_extends_anchor_and_checks_exact_file_digest() {
+    let dir = tempfile::tempdir().unwrap();
+    let service = AuditService::open(dir.path(), 100).unwrap();
+    service.append(Source::Executor, Event::new("exec", LEVEL_USER, RESULT_OK)).unwrap();
+    let anchor = TrustAnchor::decode(&service.trust_anchor().unwrap(), Some(&service.verifying_key())).unwrap();
+    service.append(Source::Executor, Event::new("exec", LEVEL_USER, RESULT_OK)).unwrap();
+    service.rotate_all().unwrap();
+    drop(service);
+
+    let base = dir.path().join("audit");
+    let g = anchor.points[0].generation;
+    let archived = yrl::auditsegments::archived(&base, Journal::Ordinary, g, "log");
+    assert!(archived.is_file());
+    assert!(verify_chain(dir.path(), Some(&anchor)).unwrap().archived >= 1);
+    let mut wrong = anchor.clone();
+    wrong.points[0].hash[0] ^= 1;
+    assert!(verify_chain(dir.path(), Some(&wrong)).unwrap_err().to_string().contains("trusted anchor"));
+
+    // Add a partial tail to a synthetic fixture. Exact file-digest failure
+    // remains the primary result even though the same log cannot parse.
+    use std::io::Write;
+    std::fs::OpenOptions::new().append(true).open(archived).unwrap().write_all(b"\x00").unwrap();
+    assert!(verify_chain(dir.path(), Some(&anchor)).unwrap_err().to_string().contains("segment file hash mismatch"));
+}

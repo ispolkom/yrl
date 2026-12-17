@@ -6,7 +6,7 @@ use crate::auditsign::{Public, Purpose, Sign, Verify};
 use ed25519_dalek::SigningKey;
 use std::collections::BTreeMap;
 use std::fs::{self, File, OpenOptions};
-use std::io::{ErrorKind, Read, Write};
+use std::io::{self, BufReader, ErrorKind, Read, Write};
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 
@@ -463,20 +463,61 @@ pub fn decode_seal_any(
     bail!("segment seal is not signed by a trusted Audit key generation")
 }
 
-fn hash_at(bytes: &[u8], seq: u64) -> Option<Hash> {
-    let mut at = 0usize;
-    while at + 4 <= bytes.len() {
-        let n = u32::from_be_bytes(bytes[at..at + 4].try_into().ok()?) as usize;
-        if n < 64 || at + 4 + n > bytes.len() {
-            return None;
-        }
-        let rec = crate::auditlog::Record::parse(&bytes[at + 4..at + 4 + n - 64]).ok()?;
-        if rec.seq == seq {
-            return bytes[at + 4 + n - 32..at + 4 + n].try_into().ok();
-        }
-        at += 4 + n;
+/// Hash precisely the bytes delivered by the same reader used to verify
+/// records. On a structural fault the caller still hashes the remaining tail.
+struct DigestReader<R> {
+    inner: R,
+    digest: blake3::Hasher,
+}
+
+impl<R: Read> Read for DigestReader<R> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        let n = self.inner.read(buf)?;
+        self.digest.update(&buf[..n]);
+        Ok(n)
     }
-    None
+}
+
+fn verify_archived_log(
+    path: &Path,
+    head_path: &Path,
+    seal: &SegmentSeal,
+    key: &Public,
+    point: Option<&AnchorPoint>,
+) -> Result<()> {
+    let file = open_optional_file(path)?
+        .with_context(|| format!("missing Audit archive {}", path.display()))?;
+    if file.metadata()?.nlink() != 1 {
+        bail!("unsafe Audit archive {}", path.display());
+    }
+    let mut reader = BufReader::new(DigestReader { inner: file, digest: blake3::Hasher::new() });
+    let sought = point.and_then(|p| p.seq);
+    let mut observed = None;
+    let report = match read_optional_file(head_path) {
+        Ok(head) => Ok(crate::auditlog::verify_reader_observing(&mut reader, seal.journal, key, head.as_deref(), |seq, hash| {
+            if sought == Some(seq) {
+                observed = Some(hash);
+            }
+        }).with_context(|| format!("reading Audit archive {}", path.display()))?),
+        Err(err) => Err(err),
+    };
+    // A structural fault may return before EOF. Preserve file-digest
+    // precedence and match the seal against all bytes, not just a prefix.
+    io::copy(&mut reader, &mut io::sink()).with_context(|| format!("reading Audit archive {}", path.display()))?;
+    if reader.get_ref().digest.finalize().as_bytes() != &seal.file_hash {
+        bail!("Audit segment file hash mismatch");
+    }
+    let r = report?;
+    if r.fault.is_some()
+        || r.records != seal.records
+        || r.last != Some((seal.last_seq, seal.last_hash))
+    {
+        bail!("Audit segment records do not match its seal");
+    }
+    if observed != point.and_then(|p| p.seq.map(|_| p.hash)) {
+        bail!("Audit history does not extend trusted anchor");
+    }
+    Ok(())
 }
 
 pub fn verify_chain(dir: &Path, external: Option<&TrustAnchor>) -> Result<ChainReport> {
@@ -510,28 +551,11 @@ pub fn verify_chain(dir: &Path, external: Option<&TrustAnchor>) -> Result<ChainR
                     bail!("broken Audit segment sequence");
                 }
                 let log = archived(&base, journal, generation, "log");
-                safe_regular(&log)?;
-                let bytes = fs::read(&log)?;
-                if *blake3::hash(&bytes).as_bytes() != seal.file_hash {
-                    bail!("Audit segment file hash mismatch");
-                }
-                let head = read_optional_file(&archived(&base, journal, generation, "head"))?;
-                let r = crate::auditlog::verify(&bytes, journal, &segment_key, head.as_deref());
-                if r.fault.is_some()
-                    || r.records != seal.records
-                    || r.last != Some((seal.last_seq, seal.last_hash))
-                {
-                    bail!("Audit segment records do not match its seal");
-                }
-                if let Some(p) = external.and_then(|a| {
-                    a.points
-                        .iter()
-                        .find(|p| p.journal == journal && p.generation == generation)
-                }) {
-                    if p.seq.and_then(|s| hash_at(&bytes, s)) != p.seq.map(|_| p.hash) {
-                        bail!("Audit history does not extend trusted anchor");
-                    }
-                }
+                let head = archived(&base, journal, generation, "head");
+                let point = external.and_then(|a| {
+                    a.points.iter().find(|p| p.journal == journal && p.generation == generation)
+                });
+                verify_archived_log(&log, &head, &seal, &segment_key, point)?;
                 previous = *blake3::hash(&seal_bytes).as_bytes();
                 out.archived += 1;
                 if history.revoked.contains(&key_generation) {
@@ -581,6 +605,25 @@ pub fn verify_chain(dir: &Path, external: Option<&TrustAnchor>) -> Result<ChainR
 mod journal_read_diagnostic_tests {
     use super::*;
     use crate::{audit::AuditService, auditexport, auditlog};
+
+    #[test]
+    fn archived_digest_includes_suffix_after_structural_fault() {
+        let temp = tempfile::tempdir().unwrap();
+        let log = temp.path().join("archive.log");
+        let head = temp.path().join("archive.head");
+        // The zero length is rejected immediately, leaving much more than
+        // BufReader's read-ahead still unread. The seal digest covers it all.
+        let bytes = vec![0u8; 128 * 1024];
+        std::fs::write(&log, &bytes).unwrap();
+        let key = Public::Classical(SigningKey::from_bytes(&[39; 32]).verifying_key());
+        let seal = SegmentSeal {
+            journal: Journal::Ordinary, generation: 0, started: 0, ended: 0,
+            records: 1, last_seq: 0, last_hash: [0; 32],
+            file_hash: *blake3::hash(&bytes).as_bytes(), previous_seal: [0; 32],
+        };
+        let err = verify_archived_log(&log, &head, &seal, &key, None).unwrap_err();
+        assert_eq!(err.to_string(), "Audit segment records do not match its seal");
+    }
 
     #[test]
     fn audit_absent_optional_files_still_verify_on_fresh_state() {
