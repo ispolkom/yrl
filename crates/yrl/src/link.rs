@@ -58,10 +58,14 @@ struct St {
     pong_due: bool,
 }
 
-struct HeldFrame {
-    data: Arc<[u8]>,
-    priority: Priority,
+struct EncodedFrame {
+    bytes: Vec<u8>,
     _memory: Option<crate::resources::LinkMemoryPermit>,
+}
+
+struct HeldFrame {
+    data: Arc<EncodedFrame>,
+    priority: Priority,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -152,7 +156,7 @@ impl Link {
 
     /// queue a frame for the other side; waits while too much is unconfirmed
     pub async fn push(&self, f: &Frame) -> Result<(), LinkClosed> {
-        let inner: Arc<[u8]> = f.encode().map_err(|_| LinkClosed)?.into();
+        let inner = f.encode().map_err(|_| LinkClosed)?;
         let priority = priority(f);
         let reserve = (self.window / 8).min(MAX_INTERACTIVE_RESERVE);
         let limit = if priority == Priority::Interactive { self.window } else { self.window.saturating_sub(reserve) };
@@ -198,7 +202,9 @@ impl Link {
                 continue;
             }
             s.bytes += inner.len();
-            let held = HeldFrame { data: inner.clone(), priority, _memory: memory };
+            // The queue and writer may both own the encoded bytes.
+            // Releasing either reference alone must not release their charge.
+            let held = HeldFrame { data: Arc::new(EncodedFrame { bytes: inner, _memory: memory }), priority };
             match priority {
                 Priority::Interactive => s.pending_interactive.push_back(held),
                 Priority::Normal => s.pending_normal.push_back(held),
@@ -262,7 +268,7 @@ impl Link {
         let mut freed = false;
         while s.unacked.front().is_some_and(|(q, _)| *q < n) {
             let (_, b) = s.unacked.pop_front().unwrap();
-            s.bytes -= b.data.len();
+            s.bytes -= b.data.bytes.len();
             freed = true;
         }
         drop(s);
@@ -311,7 +317,7 @@ impl Link {
 }
 
 enum Action {
-    Send(u64, Arc<[u8]>, Priority),
+    Send(u64, Arc<EncodedFrame>, Priority),
     Ack(u64),
     Pong,
     Idle,
@@ -362,8 +368,9 @@ where
                 Action::Stop => return End::Closed,
                 Action::Bad => return End::Protocol,
                 Action::Send(q, inner, priority) => {
-                    let mut p = q.to_be_bytes().to_vec();
-                    p.extend_from_slice(&inner);
+                    let mut p = Vec::with_capacity(8 + inner.bytes.len());
+                    p.extend_from_slice(&q.to_be_bytes());
+                    p.extend_from_slice(&inner.bytes);
                     (SEQ, p, priority == Priority::Interactive)
                 }
                 Action::Ack(n) => (ACK, n.to_be_bytes().to_vec(), true),
@@ -475,6 +482,32 @@ mod resource_tests {
     use crate::resources::{ResourceLimits, ResourceManager};
 
     #[tokio::test]
+    async fn frame_charge_follows_the_last_buffer_owner() {
+        let resources = Arc::new(ResourceManager::new(ResourceLimits::default()).unwrap());
+        let session = resources.try_session(b"device", "account", 1, 1, 1).unwrap();
+        let link = Link::new_budgeted(DEFAULT_WINDOW, session.link_budget());
+        let frame = Frame::new(crate::filewire::FILE_DATA, 0, vec![7; 4096]);
+        let encoded = frame.encode().unwrap().len();
+
+        link.push(&frame).await.unwrap();
+        let mut cursor = 0;
+        let Action::Send(0, sending, Priority::Bulk) = link.next_action(&mut cursor, false) else { panic!("expected active frame") };
+        link.on_ack(1).unwrap();
+        assert_eq!(link.unconfirmed(), (0, 0));
+        assert_eq!(resources.usage().link_bytes, encoded, "writer still owns an encoded buffer");
+        drop(sending);
+        assert_eq!(resources.usage().link_bytes, 0);
+
+        link.push(&frame).await.unwrap();
+        let Action::Send(1, sending, Priority::Bulk) = link.next_action(&mut cursor, false) else { panic!("expected second frame") };
+        link.close();
+        assert_eq!(link.unconfirmed(), (0, 0));
+        assert_eq!(resources.usage().link_bytes, encoded, "closing the queue must not orphan the writer's charge");
+        drop(sending);
+        assert_eq!(resources.usage().link_bytes, 0);
+    }
+
+    #[tokio::test]
     async fn acknowledged_and_closed_frames_release_their_exact_link_charge() {
         let resources = Arc::new(ResourceManager::new(ResourceLimits::default()).unwrap());
         let session = resources.try_session(b"device", "account", 1, 1, 1).unwrap();
@@ -502,8 +535,8 @@ mod resource_tests {
         link.push(&Frame::new(crate::filewire::FILE_END, 0, vec![0; 8])).await.unwrap();
         let mut cursor = 0;
         let Action::Send(0, first, Priority::Bulk) = link.next_action(&mut cursor, false) else { panic!("file data must precede completion") };
-        assert_eq!(Frame::decode(&first).unwrap().kind, crate::filewire::FILE_DATA);
+        assert_eq!(Frame::decode(&first.bytes).unwrap().kind, crate::filewire::FILE_DATA);
         let Action::Send(1, second, Priority::Bulk) = link.next_action(&mut cursor, false) else { panic!("completion must follow the payload") };
-        assert_eq!(Frame::decode(&second).unwrap().kind, crate::filewire::FILE_END);
+        assert_eq!(Frame::decode(&second.bytes).unwrap().kind, crate::filewire::FILE_END);
     }
 }
