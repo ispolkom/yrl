@@ -240,6 +240,17 @@ fn manifest(stage: &Path) -> Result<Vec<u8>> {
 }
 
 pub fn verify_export(dir: &Path) -> Result<()> {
+    verify_export_inner(dir, None)
+}
+
+/// Read-only verification against an independently supplied Audit signer.
+/// The caller must obtain this key from the existing trusted key history or
+/// a trusted retained checkpoint, never from the export being verified.
+pub fn verify_export_pinned(dir: &Path, trusted: &Public) -> Result<()> {
+    verify_export_inner(dir, Some(trusted))
+}
+
+fn verify_export_inner(dir: &Path, trusted: Option<&Public>) -> Result<()> {
     let manifest = fs::read(dir.join("manifest.txt"))?;
     if manifest != self::manifest(dir)? {
         bail!("Audit export manifest does not match files");
@@ -252,7 +263,7 @@ pub fn verify_export(dir: &Path) -> Result<()> {
     if n > auth.len() - 4 - 64 {
         bail!("invalid export authentication length");
     }
-    let anchor = TrustAnchor::decode(&auth[4..4 + n], None)?;
+    let anchor = TrustAnchor::decode(&auth[4..4 + n], trusted)?;
     let key = Public::decode(&anchor.key, Purpose::Journal, None)?;
     let mut msg = b"yrl-audit-export-v1".to_vec();
     msg.extend_from_slice(blake3::hash(&manifest).as_bytes());
@@ -434,6 +445,34 @@ mod snapshot_diagnostic_tests {
     fn audit_snapshot_copy_refuses_changed_length() {
         assert!(copy_snapshot_file(&b"abc"[..], std::io::sink(), 4).is_err());
         assert!(copy_snapshot_file(&b"abc"[..], std::io::sink(), 2).is_err());
+    }
+
+    #[test]
+    fn pinned_export_verification_accepts_existing_signer_without_writing() {
+        let root = tempfile::tempdir().unwrap();
+        let state = root.path().join("state");
+        let stage = root.path().join("sealed-copy");
+        let svc = AuditService::open(&state, 100).unwrap();
+        svc.append(Source::Executor, Event::new("exec", LEVEL_USER, RESULT_OK)).unwrap();
+        svc.seal().unwrap();
+        copy_snapshot(&state, &stage).unwrap();
+        write_ndjson(&stage).unwrap();
+        let body = manifest(&stage).unwrap();
+        let auth = svc.sign_export(blake3::hash(&body).as_bytes()).unwrap();
+        fs::write(stage.join("manifest.txt"), &body).unwrap();
+        fs::write(stage.join("manifest.auth"), &auth).unwrap();
+        assert!(!stage.join("audit/sign.key").exists());
+
+        let retained = inventory(&stage).unwrap();
+        verify_export_pinned(&stage, &svc.verifying_key()).unwrap();
+        let before = inventory(&stage).unwrap();
+        assert_eq!(before, retained);
+
+        let other = AuditService::open(&root.path().join("different-fixture"), 100).unwrap();
+        assert!(verify_export_pinned(&stage, &other.verifying_key()).is_err());
+        assert_eq!(inventory(&stage).unwrap(), retained);
+        assert_eq!(fs::read(stage.join("manifest.txt")).unwrap(), body);
+        assert_eq!(fs::read(stage.join("manifest.auth")).unwrap(), auth);
     }
 
     #[test]
