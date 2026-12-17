@@ -93,6 +93,8 @@ for path in sorted((stage/'usr').rglob('*')):
         lines.append(f'{hashlib.sha256(path.read_bytes()).hexdigest()}  {path.relative_to(stage)}\n')
 (stage/'usr/share/yrl/SHA256SUMS').write_text(''.join(lines))
 PY
+export SOURCE_DATE_EPOCH=$(git -C "$root" show -s --format=%ct "$commit")
+find "$stage" -print0 | xargs -0 touch -h -d "@$SOURCE_DATE_EPOCH"
 dpkg-deb --build --root-owner-group "$stage" "$out/yrl-server_${package_version}_amd64.deb"
 (cd "$out" && sha256sum "yrl-server_${package_version}_amd64.deb" > SHA256SUMS)
 echo "Preview DEB: $out/yrl-server_${package_version}_amd64.deb" >&2
