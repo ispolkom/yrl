@@ -6,7 +6,7 @@
 use crate::identity::Target;
 use std::collections::{HashMap, HashSet};
 use std::ffi::{CString, OsStr, OsString};
-use std::io::{Read, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
@@ -551,7 +551,7 @@ fn acquire_ownership(path: &Path) -> anyhow::Result<std::fs::File> {
 }
 
 fn read_ledger(path: &Path) -> anyhow::Result<HashMap<[u8; 16], Record>> {
-    let mut file = match std::fs::OpenOptions::new()
+    let file = match std::fs::OpenOptions::new()
         .read(true)
         .custom_flags(
             libc::O_NOFOLLOW | libc::O_CLOEXEC | libc::O_NONBLOCK
@@ -570,26 +570,39 @@ fn read_ledger(path: &Path) -> anyhow::Result<HashMap<[u8; 16], Record>> {
     {
         anyhow::bail!("unsafe disk reservation ledger");
     }
-    let mut text = String::new();
-    file.read_to_string(&mut text)?;
+    let mut reader = BufReader::new(file);
+    let mut line = String::new();
     let mut out = HashMap::new();
-    for line in text.lines() {
-        let f: Vec<_> = line.split(' ').collect();
-        if f.len() != 7 {
+    loop {
+        line.clear();
+        if reader.read_line(&mut line)? == 0 {
+            break;
+        }
+        // Match str::lines: CR is stripped only as part of CRLF.
+        let row = match line.strip_suffix('\n') {
+            Some(row) => row.strip_suffix('\r').unwrap_or(row),
+            None => &line,
+        };
+        let mut fields = row.split(' ');
+        let [Some(token), Some(key), Some(account), Some(uid), Some(size), Some(touched), Some(path)] =
+            std::array::from_fn(|_| fields.next())
+        else {
+            anyhow::bail!("damaged disk reservation ledger")
+        };
+        if fields.next().is_some() {
             anyhow::bail!("damaged disk reservation ledger")
         }
-        let token: [u8; 16] = hex::decode(f[0])?
+        let token: [u8; 16] = hex::decode(token)?
             .try_into()
             .map_err(|_| anyhow::anyhow!("bad reservation token"))?;
-        let account = String::from_utf8(hex::decode(f[2])?)?;
         let r = Record {
             token,
-            key: hex::decode(f[1])?,
-            account,
-            uid: f[3].parse()?,
-            size: f[4].parse()?,
-            touched: f[5].parse()?,
-            path: hex::decode(f[6])?,
+            key: hex::decode(key)?,
+            account: String::from_utf8(hex::decode(account)?)?,
+            uid: uid.parse()?,
+            size: size.parse()?,
+            touched: touched.parse()?,
+            path: hex::decode(path)?,
         };
         if out.insert(token, r).is_some() {
             anyhow::bail!("duplicate disk reservation")
