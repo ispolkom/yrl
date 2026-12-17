@@ -434,8 +434,8 @@ pub fn load_verifying_key(dir: &Path) -> Result<Public> {
 /// verifies a journal of a directory with the public key written next to it
 pub fn verify_dir(dir: &Path, journal: Journal) -> Result<Report> {
     let key = load_verifying_key(dir)?;
-    let bytes = std::fs::read(dir.join("audit").join(format!("{}.log", journal.file()))).unwrap_or_default();
-    let head = std::fs::read(dir.join("audit").join(format!("{}.head", journal.file()))).ok();
+    let bytes = crate::auditsegments::read_optional_file(&dir.join("audit").join(format!("{}.log", journal.file())))?.unwrap_or_default();
+    let head = crate::auditsegments::read_optional_file(&dir.join("audit").join(format!("{}.head", journal.file())))?;
     Ok(verify(&bytes, journal, &key, head.as_deref()))
 }
 

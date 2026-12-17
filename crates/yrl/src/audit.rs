@@ -135,8 +135,8 @@ impl AuditService {
         for j in [Journal::Ordinary, Journal::Security] {
             let path = base.join(format!("{}.log", j.file()));
             let head = base.join(format!("{}.head", j.file()));
-            let bytes = std::fs::read(&path).unwrap_or_default();
-            let headb = std::fs::read(&head).ok();
+            let bytes = auditsegments::read_optional_file(&path)?.unwrap_or_default();
+            let headb = auditsegments::read_optional_file(&head)?;
             let rep = verify(&bytes, j, &vk, headb.as_deref());
             if let Some(f) = rep.fault {
                 bail!("the {} journal does not verify ({f:?}); it is not continued. Look at it, then run `yrld audit repair`", j.file());
@@ -984,7 +984,7 @@ pub fn repair(dir: &Path) -> Result<String> {
     let mut said = String::new();
     for j in [Journal::Ordinary, Journal::Security] {
         let path = dir.join("audit").join(format!("{}.log", j.file()));
-        let bytes = std::fs::read(&path).unwrap_or_default();
+        let bytes = auditsegments::read_optional_file(&path)?.unwrap_or_default();
         let rep = verify(&bytes, j, &vk, None);
         match rep.fault {
             None => said.push_str(&format!("{}: fine\n", j.file())),
