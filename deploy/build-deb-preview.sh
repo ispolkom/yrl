@@ -90,13 +90,15 @@ Description: YRL isolated server components for Debian 12 preview tests
  Installs five separate systemd services without starting or enabling them.
  Automatic in-place package upgrades and unsigned release activation are disabled.
 EOF
-python3 - "$stage" <<'PY'
+python3 -B - "$stage" "$root/tools" <<'PY'
 from pathlib import Path
-import hashlib,sys
+import sys
+sys.path.insert(0,sys.argv[2])
+from build_manifest import sha256
 stage=Path(sys.argv[1]);lines=[]
 for path in sorted((stage/'usr').rglob('*')):
     if path.is_file() and path.name!='SHA256SUMS':
-        lines.append(f'{hashlib.sha256(path.read_bytes()).hexdigest()}  {path.relative_to(stage)}\n')
+        lines.append(f'{sha256(path)}  {path.relative_to(stage)}\n')
 (stage/'usr/share/yrl/SHA256SUMS').write_text(''.join(lines))
 PY
 export SOURCE_DATE_EPOCH=$(git -C "$root" show -s --format=%ct "$commit")
