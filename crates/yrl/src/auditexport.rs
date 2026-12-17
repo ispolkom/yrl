@@ -112,10 +112,31 @@ impl OwnedAuditStage {
     }
 
     fn publish_to(&mut self, destination: &Path) -> Result<()> {
-        fs::rename(&self.path, destination)?;
+        publish_export_without_replacement(&self.path, destination)?;
         self.published = true;
         Ok(())
     }
+}
+
+#[cfg(target_os = "linux")]
+fn publish_export_without_replacement(from: &Path, to: &Path) -> std::io::Result<()> {
+    use std::{ffi::CString, os::unix::ffi::OsStrExt};
+    let from = CString::new(from.as_os_str().as_bytes())?;
+    let to = CString::new(to.as_os_str().as_bytes())?;
+    // The paths stay live until the syscall returns. No check-then-rename
+    // fallback: it would make the destination protection racy again.
+    let result = unsafe {
+        libc::syscall(
+            libc::SYS_renameat2, libc::AT_FDCWD, from.as_ptr(),
+            libc::AT_FDCWD, to.as_ptr(), libc::RENAME_NOREPLACE,
+        )
+    };
+    if result == 0 { Ok(()) } else { Err(std::io::Error::last_os_error()) }
+}
+
+#[cfg(not(target_os = "linux"))]
+fn publish_export_without_replacement(_from: &Path, _to: &Path) -> std::io::Result<()> {
+    Err(std::io::Error::new(std::io::ErrorKind::Unsupported, "atomic Audit export publication unavailable"))
 }
 
 impl Drop for OwnedAuditStage {
@@ -348,7 +369,10 @@ where
             Err(e) => {
                 // A definite refusal is not a racing snapshot. Repeating it
                 // would copy and parse the same potentially large journal.
-                if stage.published || e.is::<crate::audit::AuditExportRefused>() || attempt == 2 {
+                let terminal_io = e.downcast_ref::<std::io::Error>().is_some_and(|e|
+                    matches!(e.kind(), std::io::ErrorKind::AlreadyExists | std::io::ErrorKind::Unsupported)
+                );
+                if stage.published || terminal_io || e.is::<crate::audit::AuditExportRefused>() || attempt == 2 {
                     return Err(e);
                 }
             }
@@ -450,6 +474,29 @@ mod snapshot_diagnostic_tests {
         assert_eq!(error.downcast_ref::<std::io::Error>().unwrap().kind(), std::io::ErrorKind::AlreadyExists);
         assert_eq!(fs::read(stage.join("keep")).unwrap(), b"independent output");
         assert!(!dest.exists());
+    }
+
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
+    async fn audit_export_preserves_a_destination_created_before_publish() {
+        let root = tempfile::tempdir().unwrap();
+        let state = root.path().join("state");
+        let dest = root.path().join("export");
+        let svc = AuditService::open(&state, 100).unwrap();
+        svc.seal().unwrap();
+        let original_inode = std::cell::Cell::new(None);
+        let calls = std::cell::Cell::new(0);
+        let output = export_with_signer(&state, &dest, |digest| {
+            calls.set(calls.get() + 1);
+            fs::create_dir(&dest).unwrap();
+            original_inode.set(Some(fs::metadata(&dest).unwrap().ino()));
+            std::future::ready(svc.sign_export(&digest))
+        }).await;
+        assert!(output.is_err());
+        assert_eq!(calls.get(), 1);
+        assert_eq!(Some(fs::metadata(&dest).unwrap().ino()), original_inode.get());
+        assert_eq!(fs::read_dir(&dest).unwrap().count(), 0);
+        assert!(!dest.with_extension(format!("audit-export-{}-0", std::process::id())).exists());
     }
 
     fn sample_audit_frame() -> Vec<u8> {
