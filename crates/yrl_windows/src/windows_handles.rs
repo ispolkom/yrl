@@ -1,0 +1,68 @@
+use std::collections::HashMap;
+
+const MAX_TERMINALS: usize = 8;
+
+// One lock makes admitting a terminal and detaching its session mutually exclusive.
+// No native I/O is done while the lock is held.
+pub(crate) struct Handles<S, T> {
+    pub(crate) sessions: HashMap<u64, S>,
+    pub(crate) terminals: HashMap<u64, (u64, T)>,
+}
+impl<S, T> Handles<S, T> {
+    pub(crate) fn new() -> Self {
+        Self { sessions: HashMap::new(), terminals: HashMap::new() }
+    }
+    pub(crate) fn admit_terminal(&mut self, id: u64, owner: u64, terminal: T) -> Result<(), T> {
+        if !self.sessions.contains_key(&owner) || self.terminals.len() >= MAX_TERMINALS {
+            return Err(terminal);
+        }
+        self.terminals.insert(id, (owner, terminal));
+        Ok(())
+    }
+    pub(crate) fn detach(&mut self, owner: u64) -> Option<S> {
+        let session = self.sessions.remove(&owner);
+        self.terminals.retain(|_, (session_id, _)| *session_id != owner);
+        session
+    }
+}
+
+#[cfg(test)]
+mod handle_tests {
+    use super::{Handles, MAX_TERMINALS};
+
+    #[test]
+    fn detach_removes_only_terminals_owned_by_that_session() {
+        let mut h = Handles::new();
+        h.sessions.insert(1, "a");
+        h.sessions.insert(2, "b");
+        assert_eq!(h.admit_terminal(3, 1, "pty-a"), Ok(()));
+        assert_eq!(h.admit_terminal(4, 2, "pty-b"), Ok(()));
+        assert_eq!(h.detach(1), Some("a"));
+        assert!(!h.terminals.contains_key(&3));
+        assert_eq!(h.terminals.get(&4), Some(&(2, "pty-b")));
+        assert_eq!(h.detach(1), None);
+    }
+
+    #[test]
+    fn completed_open_cannot_leave_a_handle_after_disconnect() {
+        let mut h = Handles::new();
+        h.sessions.insert(1, "client");
+        let pending = h.sessions.get(&1).copied().unwrap();
+        assert_eq!(h.detach(1), Some(pending));
+        assert_eq!(h.admit_terminal(2, 1, "close-me"), Err("close-me"));
+        assert!(h.terminals.is_empty());
+    }
+
+    #[test]
+    fn capacity_returns_unregistered_terminal_for_close_and_reopens_after_detach() {
+        let mut h = Handles::new();
+        h.sessions.insert(1, "a");
+        h.sessions.insert(2, "b");
+        for id in 10..10 + MAX_TERMINALS as u64 {
+            assert_eq!(h.admit_terminal(id, 1, "owned"), Ok(()));
+        }
+        assert_eq!(h.admit_terminal(2, 2, "close-me"), Err("close-me"));
+        assert_eq!(h.detach(1), Some("a"));
+        assert_eq!(h.admit_terminal(2, 2, "owned"), Ok(()));
+    }
+}

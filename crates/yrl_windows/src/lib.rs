@@ -1,7 +1,9 @@
 //! Narrow native bridge for the Windows GUI. All network protocol work remains in yrl.
 #![cfg(windows)]
 
-use std::collections::HashMap;
+mod windows_handles;
+
+use windows_handles::Handles;
 use std::ffi::{c_char, CStr};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -26,19 +28,22 @@ pub unsafe extern "C" fn yrl_win_build_capabilities(out: *mut c_char, capacity: 
 }
 
 const MAX_SESSIONS: usize = 4;
-const MAX_TERMINALS: usize = 8;
 const MAX_IO: usize = 64 * 1024;
 static NEXT: AtomicU64 = AtomicU64::new(1);
 static RUNTIME: OnceLock<Option<tokio::runtime::Runtime>> = OnceLock::new();
-static SESSIONS: OnceLock<Mutex<HashMap<u64, Arc<Client>>>> = OnceLock::new();
-static TERMINALS: OnceLock<Mutex<HashMap<u64, (u64, Arc<tokio::sync::Mutex<OwnedPty>>)>>> = OnceLock::new();
+type Terminal = Arc<tokio::sync::Mutex<OwnedPty>>;
+static HANDLES: OnceLock<Mutex<Handles<Arc<Client>, Terminal>>> = OnceLock::new();
+
+fn handles() -> &'static Mutex<Handles<Arc<Client>, Terminal>> {
+    HANDLES.get_or_init(|| Mutex::new(Handles::new()))
+}
+fn get_terminal(handle: i64) -> Option<Terminal> {
+    handles().lock().ok()?.terminals.get(&(handle as u64)).map(|(_, terminal)| terminal.clone())
+}
 
 fn runtime() -> Option<&'static tokio::runtime::Runtime> {
     RUNTIME.get_or_init(|| tokio::runtime::Builder::new_multi_thread().enable_all().worker_threads(2).build().ok()).as_ref()
 }
-fn sessions() -> &'static Mutex<HashMap<u64, Arc<Client>>> { SESSIONS.get_or_init(|| Mutex::new(HashMap::new())) }
-fn terminals() -> &'static Mutex<HashMap<u64, (u64, Arc<tokio::sync::Mutex<OwnedPty>>)>> { TERMINALS.get_or_init(|| Mutex::new(HashMap::new())) }
-
 // Every pointer supplied by the caller must remain valid until the call returns.
 // The GUI calls blocking operations from a worker thread and clears password memory afterwards.
 unsafe fn text<'a>(p: *const c_char, max: usize) -> Option<&'a str> {
@@ -143,31 +148,36 @@ pub unsafe extern "C" fn yrl_win_connect(
     });
     pass.zeroize();
     let Ok(client) = connected else { return connected.err().unwrap_or(-4) };
-    let Ok(mut map) = sessions().lock() else { rt.block_on(client.close()); return -4 };
-    if map.len() >= MAX_SESSIONS { drop(map); rt.block_on(client.close()); return -4 }
+    let Ok(mut registry) = handles().lock() else { rt.block_on(client.close()); return -4 };
+    if registry.sessions.len() >= MAX_SESSIONS { drop(registry); rt.block_on(client.close()); return -4 }
     let id = NEXT.fetch_add(1, Ordering::Relaxed);
-    map.insert(id, client);
+    registry.sessions.insert(id, client);
     id as i64
 }
 
 #[no_mangle]
 pub extern "C" fn yrl_win_disconnect(handle: i64) {
     if handle <= 0 { return }
-    if let Ok(mut map) = terminals().lock() { map.retain(|_, (owner, _)| *owner != handle as u64); }
-    let client = sessions().lock().ok().and_then(|mut map| map.remove(&(handle as u64)));
+    let client = handles().lock().ok().and_then(|mut registry| registry.detach(handle as u64));
     if let (Some(rt), Some(client)) = (runtime(), client) { rt.block_on(client.close()); }
 }
 
 #[no_mangle]
 pub extern "C" fn yrl_win_terminal_open(handle: i64, rows: u16, cols: u16) -> i64 {
     if handle <= 0 || !(1..=500).contains(&rows) || !(1..=500).contains(&cols) { return -1 }
-    let client = sessions().lock().ok().and_then(|m| m.get(&(handle as u64)).cloned());
+    let client = handles().lock().ok().and_then(|registry| registry.sessions.get(&(handle as u64)).cloned());
     let (Some(client), Some(rt)) = (client, runtime()) else { return -1 };
     let Ok(pty) = rt.block_on(client.pty_open_owned(rows, cols, "xterm-256color")) else { return -2 };
-    let Ok(mut map) = terminals().lock() else { return -3 };
-    if map.len() >= MAX_TERMINALS { return -3 }
+    let terminal = Arc::new(tokio::sync::Mutex::new(pty));
     let id = NEXT.fetch_add(1, Ordering::Relaxed);
-    map.insert(id, (handle as u64, Arc::new(tokio::sync::Mutex::new(pty))));
+    let admission = match handles().lock() {
+        Ok(mut registry) => registry.admit_terminal(id, handle as u64, terminal),
+        Err(_) => Err(terminal),
+    };
+    if let Err(rejected) = admission {
+        let _ = rt.block_on(async { rejected.lock().await.close().await });
+        return -3;
+    }
     id as i64
 }
 
@@ -177,7 +187,7 @@ pub unsafe extern "C" fn yrl_win_terminal_read(handle: i64, out: *mut u8, capaci
     // Every PTY_OUT frame is smaller than 64 KiB. Requiring that buffer size
     // prevents a short caller buffer from consuming and discarding an event.
     if handle <= 0 || out.is_null() || capacity != MAX_IO { return -2 }
-    let pty = terminals().lock().ok().and_then(|m| m.get(&(handle as u64)).map(|(_, p)| p.clone()));
+    let pty = get_terminal(handle);
     let (Some(pty), Some(rt)) = (pty, runtime()) else { return -1 };
     match rt.block_on(async { tokio::time::timeout(Duration::from_millis(250), pty.lock().await.next()).await }) {
         Ok(PtyEvent::Output(data)) if data.len() <= capacity => { unsafe { std::ptr::copy_nonoverlapping(data.as_ptr(), out, data.len()) }; data.len() as i32 }
@@ -190,7 +200,7 @@ pub unsafe extern "C" fn yrl_win_terminal_read(handle: i64, out: *mut u8, capaci
 #[no_mangle]
 pub unsafe extern "C" fn yrl_win_terminal_write(handle: i64, data: *const u8, len: usize) -> i32 {
     if handle <= 0 || data.is_null() || len > MAX_IO { return -1 }
-    let pty = terminals().lock().ok().and_then(|m| m.get(&(handle as u64)).map(|(_, p)| p.clone()));
+    let pty = get_terminal(handle);
     let (Some(pty), Some(rt)) = (pty, runtime()) else { return -1 };
     let input = unsafe { std::slice::from_raw_parts(data, len) };
     rt.block_on(async { pty.lock().await.write(input).await }).map(|_| 0).unwrap_or(-1)
@@ -199,13 +209,13 @@ pub unsafe extern "C" fn yrl_win_terminal_write(handle: i64, data: *const u8, le
 #[no_mangle]
 pub extern "C" fn yrl_win_terminal_resize(handle: i64, rows: u16, cols: u16) -> i32 {
     if handle <= 0 || !(1..=500).contains(&rows) || !(1..=500).contains(&cols) { return -1 }
-    let pty = terminals().lock().ok().and_then(|m| m.get(&(handle as u64)).map(|(_, p)| p.clone()));
+    let pty = get_terminal(handle);
     let (Some(pty), Some(rt)) = (pty, runtime()) else { return -1 };
     rt.block_on(async { pty.lock().await.resize(rows, cols).await }).map(|_| 0).unwrap_or(-1)
 }
 
 #[no_mangle]
 pub extern "C" fn yrl_win_terminal_close(handle: i64) {
-    let pty = terminals().lock().ok().and_then(|mut m| m.remove(&(handle as u64)).map(|(_, p)| p));
+    let pty = handles().lock().ok().and_then(|mut registry| registry.terminals.remove(&(handle as u64)).map(|(_, p)| p));
     if let (Some(pty), Some(rt)) = (pty, runtime()) { let _ = rt.block_on(async { pty.lock().await.close().await }); }
 }
