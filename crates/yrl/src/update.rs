@@ -225,6 +225,16 @@ fn clear_transaction(ledger: &Path) -> Result<()> {
     File::open(ledger)?.sync_all()?;
     Ok(())
 }
+fn discard_unpublished_stage(root: &Path, stage: &Path, ledger: &Path) -> Result<()> {
+    match fs::remove_dir_all(stage) {
+        Ok(()) => {}
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => return Err(error).context("cannot remove incomplete staging directory"),
+    }
+    File::open(root)?.sync_all()?;
+    clear_transaction(ledger)
+}
+
 fn ensure_dir(path: &Path, mode: u32) -> Result<()> {
     if !path.exists() {
         fs::create_dir_all(path)?;
@@ -474,10 +484,12 @@ pub async fn apply(
         }
         health(&stage, yrl_state)
     }) {
-        let _ = fs::remove_dir_all(&stage);
-        let _ = clear_transaction(ledger);
+        let cleanup = discard_unpublished_stage(root, &stage, ledger);
         let _ = note(audit, "update_failed", manifest.number, RESULT_ERROR).await;
-        return Err(e);
+        return match cleanup {
+            Ok(()) => Err(e),
+            Err(error) => Err(e.context(format!("update staging cleanup was not confirmed: {error:#}"))),
+        };
     }
     let final_dir = release_dir(root, manifest.number);
     fs::rename(&stage, &final_dir)?;
@@ -589,6 +601,9 @@ pub async fn recover(
         }
         let stage = root.join(format!(".staging-{n:020}"));
         if !entry_exists(&stage)? {
+            // An earlier attempt may already have renamed or removed the
+            // stage without successfully syncing the containing directory.
+            File::open(root)?.sync_all()?;
             note(audit, "update_failed", n, RESULT_ERROR).await?;
             clear_transaction(ledger)?;
             bail!("update interrupted before staging; active release unchanged")
@@ -730,6 +745,30 @@ fn finish_rollback(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn unpublished_cleanup_keeps_marker_until_the_stage_can_be_discarded() {
+        let d = tempfile::tempdir().unwrap();
+        let root = d.path().join("release-root");
+        let ledger = d.path().join("ledger");
+        fs::create_dir(&root).unwrap();
+        fs::create_dir(&ledger).unwrap();
+        let marker = ledger.join("transaction");
+        let stage = root.join(".staging-fixture");
+        fs::write(&marker, b"synthetic transaction").unwrap();
+        fs::write(&stage, b"unexpected non-directory stage").unwrap();
+        let err = discard_unpublished_stage(&root, &stage, &ledger).unwrap_err();
+        assert_eq!(err.to_string(), "cannot remove incomplete staging directory");
+        assert_eq!(fs::read(&marker).unwrap(), b"synthetic transaction");
+        assert_eq!(fs::read(&stage).unwrap(), b"unexpected non-directory stage");
+
+        fs::remove_file(&stage).unwrap();
+        fs::create_dir(&stage).unwrap();
+        fs::write(stage.join("synthetic"), b"temporarily staged").unwrap();
+        discard_unpublished_stage(&root, &stage, &ledger).unwrap();
+        assert!(!entry_exists(&stage).unwrap());
+        assert!(!entry_exists(&marker).unwrap());
+    }
 
     #[test]
     fn quarantine_moves_the_incomplete_stage_without_overwriting_evidence() {
