@@ -562,10 +562,7 @@ impl Client {
                     | crate::tunwire::TUN_EOF
                     | crate::tunwire::TUN_CLOSE => {
                         if let Ok((id, _)) = split_id(&f.payload) {
-                            let t = waiting.lock().await.get(&id).cloned();
-                            if let Some(t) = t {
-                                let _ = t.send(f).await;
-                            }
+                            forward_reply(&waiting, id, f).await;
                         }
                     }
                     _ => {}
@@ -646,9 +643,7 @@ impl Client {
                     | crate::tunwire::TUN_EOF
                     | crate::tunwire::TUN_CLOSE => {
                         if let Ok((id, _)) = split_id(&f.payload) {
-                            if let Some(t) = waiting.lock().await.get(&id).cloned() {
-                                let _ = t.send(f).await;
-                            }
+                            forward_reply(&waiting, id, f).await;
                         }
                     }
                     _ => {}
@@ -780,9 +775,7 @@ impl Client {
                     | crate::tunwire::TUN_EOF
                     | crate::tunwire::TUN_CLOSE => {
                         if let Ok((id, _)) = split_id(&f.payload) {
-                            if let Some(t) = waiting.lock().await.get(&id).cloned() {
-                                let _ = t.send(f).await;
-                            }
+                            forward_reply(&waiting, id, f).await;
                         }
                     }
                     _ => {}
@@ -895,6 +888,13 @@ impl Client {
         }.await;
         pending.finish().await;
         r
+    }
+}
+
+async fn forward_reply(waiting: &Mutex<HashMap<u64, mpsc::Sender<Frame>>>, id: u64, frame: Frame) {
+    let sender = waiting.lock().await.get(&id).cloned();
+    if let Some(sender) = sender {
+        let _ = sender.send(frame).await;
     }
 }
 
@@ -1597,6 +1597,21 @@ mod directory_budget_tests {
                 tokio::task::yield_now().await;
             }
         }).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn backpressured_reply_delivery_leaves_the_registry_unlocked() {
+        use std::{future::Future, task::{Context, Poll, Waker}};
+        let waiting = Mutex::new(HashMap::new());
+        let (sender, mut rx) = mpsc::channel(1);
+        sender.try_send(Frame::new(wire::PONG, 0, vec![1])).unwrap();
+        waiting.lock().await.insert(5, sender);
+        let mut delivery = Box::pin(forward_reply(&waiting, 5, Frame::new(wire::PONG, 0, vec![2])));
+        assert!(matches!(delivery.as_mut().poll(&mut Context::from_waker(Waker::noop())), Poll::Pending));
+        assert!(waiting.try_lock().is_ok(), "reply backpressure must not lock the entire registry");
+        assert_eq!(rx.recv().await.unwrap().payload, vec![1]);
+        tokio::time::timeout(Duration::from_secs(2), delivery).await.unwrap();
+        assert_eq!(rx.recv().await.unwrap().payload, vec![2]);
     }
 
     #[test]
