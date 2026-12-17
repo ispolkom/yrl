@@ -1,5 +1,9 @@
 # YRL roadmap
 
+## REV-009-R2 architecture review V2 (2026-12-17)
+
+The [independent architecture review](docs/REV009_R2_V2_INDEPENDENT_ARCHITECTURE_REVIEW.md) selects the transaction coordinator plus mandatory service generation gate as the direction for staged prototypes; systemd remains the stop/start executor. It gives a durable serving-state schema, cross-process admission barrier, lock/Audit/boot recovery order, operation loss policy and fault matrix. The architecture is **INCOMPLETE** for one-step implementation until cross-UID IPC generation binding, full side-effect/cgroup coverage, signed compatibility claims and coordinator bootstrap are proven. Next checkpoints are CP0 specification/threat review, CP1 preserved red reproduction, CP2 state/boot fence, CP3 runtime gate, CP4 updater/Audit handoff and CP5 installed independent regression. No product code or existing evidence changed. Full REV-009 remains **FAIL**; no production update or merge is authorized by this review.
+
 ## BUILD-001-R3.1 (2026-12-17)
 
 The [R3.1 acceptance report](docs/BUILD001_R3_1_ACCEPTANCE.md) records local refusal of unavailable or conflicting explicit OPAQUE/FIDO2 selection, optimized-Python-safe DEB validation, exact managed-unit removal, Debian recovery instructions, a reproducible Debian 12 legacy DEB across two clean local builds and CI, an installed resource baseline, laboratory signing checks and six full workspace/keylife feature configurations. The tested legacy DEB and six Rust binaries are byte-identical across the two local builds and CI at `ec17f3f`; other toolchains and feature closures are not covered by that claim. Final Linux and Windows CI succeeded. Windows GUI guest runtime, physical Android ARM and hardware FIDO2 remain BLOCKED pending owner access. REV-009 remains **FAIL**; mixed-generation process architecture is assigned to a separate future task. This remains a preview, with no merge into `main` or stable release.
