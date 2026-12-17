@@ -585,6 +585,90 @@ mod resource_tests {
         assert_eq!(manager.usage().link_bytes, 0);
     }
 
+    async fn exercise_duplex_data_path(policy: crate::crypto_profile::Policy) {
+        use crate::crypto_profile::Context;
+        use crate::keys::Authorized;
+        let left_identity = crate::key_types::generate();
+        let right_identity = crate::key_types::generate();
+        let allowed = [Authorized { public: left_identity.public.clone(), label: "fixture".into(), rights: vec![] }];
+        let (mut a, mut b) = tokio::io::duplex(8 << 10);
+        let exercise = async {
+            let (left_secure, right_secure) = tokio::join!(
+                crate::session::client_handshake_context(
+                    &mut a, &left_identity, &right_identity.public, 2, Context::Executor, policy.clone(),
+                ),
+                crate::session::server_handshake_open_context(
+                    &mut b, &right_identity, &allowed, 2, false, Context::Executor, policy.clone(),
+                ),
+            );
+            let left_secure = Arc::new(left_secure.unwrap());
+            let right_secure = Arc::new(right_secure.unwrap().0);
+            assert_eq!(left_secure.profile(), policy.minimum);
+            assert_eq!(right_secure.profile(), policy.minimum);
+
+            let resources = Arc::new(ResourceManager::default());
+            let ls = resources.try_session(b"left-key", "left", 2, 1, 1).unwrap();
+            let rs = resources.try_session(b"right-key", "right", 2, 1, 1).unwrap();
+            let ln = resources.try_network_connection(b"left-key", "left").unwrap();
+            let rn = resources.try_network_connection(b"right-key", "right").unwrap();
+            let left = Link::new_budgeted(DEFAULT_WINDOW, ls.link_budget());
+            let right = Link::new_budgeted(DEFAULT_WINDOW, rs.link_budget());
+            let (to_left, mut left_rx) = mpsc::channel(16);
+            let (to_right, mut right_rx) = mpsc::channel(16);
+            let (ar, aw) = tokio::io::split(a);
+            let (br, bw) = tokio::io::split(b);
+            let (lk, rk) = (left.clone(), right.clone());
+            let left_flow = ln.flow();
+            let right_flow = rn.flow();
+            let left_worker = tokio::spawn(async move {
+                drive(&lk, ar, aw, left_secure, to_left, 0,
+                    &DriveOptions { dead_after: Duration::from_secs(3), ping_every: None }, Some(left_flow)).await
+            });
+            let right_worker = tokio::spawn(async move {
+                drive(&rk, br, bw, right_secure, to_right, 0,
+                    &DriveOptions { dead_after: Duration::from_secs(3), ping_every: None }, Some(right_flow)).await
+            });
+            let mut to_left = Vec::new();
+            let mut to_right = Vec::new();
+            for i in 0..6u8 {
+                let left_frame = Frame::new(crate::wire::STDOUT, 1, vec![i; if i % 2 == 0 { 60_000 } else { 23 }]);
+                let right_frame = Frame::new(crate::wire::STDOUT, 2, vec![255 - i; if i % 2 == 0 { 23 } else { 60_000 }]);
+                left.push(&left_frame).await.unwrap();
+                right.push(&right_frame).await.unwrap();
+                to_right.push(left_frame);
+                to_left.push(right_frame);
+            }
+            for (l, r) in to_left.into_iter().zip(to_right) {
+                assert_eq!(left_rx.recv().await, Some(l));
+                assert_eq!(right_rx.recv().await, Some(r));
+            }
+            while left.unconfirmed().0 != 0 || right.unconfirmed().0 != 0 {
+                tokio::time::sleep(Duration::from_millis(1)).await;
+            }
+            left.close();
+            right.close();
+            let l = left_worker.await.unwrap();
+            let r = right_worker.await.unwrap();
+            assert_ne!(l, End::Protocol);
+            assert_ne!(r, End::Protocol);
+            assert_eq!(resources.usage().link_bytes, 0);
+        };
+        tokio::time::timeout(Duration::from_secs(8), exercise).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn link_end_to_end_in_memory_classical() {
+        exercise_duplex_data_path(crate::crypto_profile::Policy::default()).await;
+    }
+
+    #[cfg(feature = "pq-hybrid")]
+    #[tokio::test]
+    async fn link_end_to_end_in_memory_hybrid() {
+        let suite = crate::crypto_profile::HYBRID_X25519_MLKEM768;
+        exercise_duplex_data_path(crate::crypto_profile::Policy { minimum: suite, supported: vec![suite] }).await;
+    }
+
+
     #[tokio::test]
     async fn split_duplex_preserves_vectored_frames_without_holding_a_turn_on_backpressure() {
         use std::{future::Future, task::{Context, Waker}};
