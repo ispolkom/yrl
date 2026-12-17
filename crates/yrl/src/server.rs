@@ -602,8 +602,14 @@ pub(crate) async fn handle_inner<S: tokio::io::AsyncRead + tokio::io::AsyncWrite
                     let (watch, watch_cfg) = (entry.clone(), cfg.clone());
                     tokio::spawn(async move {
                         let mut tick = tokio::time::interval(Duration::from_millis(200));
+                        let closing = watch.link.wait_closed();
+                        tokio::pin!(closing);
                         loop {
-                            tick.tick().await;
+                            tokio::select! {
+                                biased;
+                                _ = &mut closing => break,
+                                _ = tick.tick() => {}
+                            }
                             if watch.link.is_closed() { break }
                             if crate::executor::auth_snapshot(&watch_cfg.dir, &watch.key, &watch.account).as_ref() != Some(&watch.auth) {
                                 watch_cfg.log("session ended: device or account authorization changed".into());
@@ -869,8 +875,14 @@ pub(crate) async fn handle_inner<S: tokio::io::AsyncRead + tokio::io::AsyncWrite
                 let (watch, watch_cfg) = (entry.clone(), cfg.clone());
                 tokio::spawn(async move {
                     let mut tick = tokio::time::interval(Duration::from_millis(200));
+                    let closing = watch.link.wait_closed();
+                    tokio::pin!(closing);
                     loop {
-                        tick.tick().await;
+                        tokio::select! {
+                            biased;
+                            _ = &mut closing => break,
+                            _ = tick.tick() => {}
+                        }
                         if watch.link.is_closed() {
                             break;
                         }
@@ -1012,8 +1024,14 @@ pub(crate) async fn handle_inner<S: tokio::io::AsyncRead + tokio::io::AsyncWrite
                 let (watch, watch_cfg) = (entry.clone(), cfg.clone());
                 tokio::spawn(async move {
                     let mut tick = tokio::time::interval(Duration::from_millis(200));
+                    let closing = watch.link.wait_closed();
+                    tokio::pin!(closing);
                     loop {
-                        tick.tick().await;
+                        tokio::select! {
+                            biased;
+                            _ = &mut closing => break,
+                            _ = tick.tick() => {}
+                        }
                         if watch.link.is_closed() { break }
                         if crate::executor::auth_snapshot(&watch_cfg.dir, &watch.key, &watch.account).as_ref() != Some(&watch.auth) {
                             let _ = tokio::time::timeout(Duration::from_millis(200), watch.link.push(&Frame::new(wire::CLOSE, 0, vec![]))).await;

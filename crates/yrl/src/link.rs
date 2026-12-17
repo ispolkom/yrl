@@ -235,6 +235,11 @@ impl Link {
         self.st.lock().unwrap().closed
     }
 
+    /// Observe terminal closure even when no further frame or timer tick occurs.
+    pub(crate) async fn wait_closed(&self) {
+        let _ = self.closed.subscribe().wait_for(|closed| *closed).await;
+    }
+
     /// (next number to send, next number expected from the peer): what a RESUME exchanges
     pub fn positions(&self) -> (u64, u64) {
         let s = self.st.lock().unwrap();
@@ -480,6 +485,21 @@ async fn write_network_msg<W: AsyncWrite + Unpin>(w: &mut W, data: &[u8], networ
 mod resource_tests {
     use super::*;
     use crate::resources::{ResourceLimits, ResourceManager};
+
+    #[tokio::test(start_paused = true)]
+    async fn terminal_close_wakes_the_watcher_without_waiting_for_a_tick() {
+        let link = Link::new(DEFAULT_WINDOW);
+        let watched = link.clone();
+        let now = tokio::time::Instant::now();
+        let waiter = tokio::spawn(async move { watched.wait_closed().await });
+        tokio::task::yield_now().await;
+        assert!(!waiter.is_finished());
+        link.close();
+        tokio::time::timeout(Duration::from_millis(1), waiter).await.unwrap().unwrap();
+        assert_eq!(tokio::time::Instant::now(), now);
+        link.wait_closed().await;
+        assert_eq!(tokio::time::Instant::now(), now);
+    }
 
     #[tokio::test]
     async fn frame_charge_follows_the_last_buffer_owner() {
