@@ -13,6 +13,9 @@ expected_features=${expected_features:-$features}
 root=$(cd "$(dirname "$0")/.." && pwd)
 [[ ! -e "$out" ]] || { echo "output already exists" >&2; exit 64; }
 [[ $(rustc --version) == 'rustc 1.96.0 '* ]] || { echo "Rust 1.96.0 required" >&2; exit 1; }
+# Rust panic and diagnostic strings include dependency source paths. Give the
+# registry and checkout the same names on independent build hosts.
+export RUSTFLAGS="${RUSTFLAGS:+$RUSTFLAGS }--remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}/registry/src=/cargo/registry/src --remap-path-prefix=$root=/workspace"
 mkdir -m 0700 "$out"
 out=$(cd "$out" && pwd)
 target=x86_64-unknown-linux-gnu
