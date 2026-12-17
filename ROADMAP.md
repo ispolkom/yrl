@@ -1,5 +1,9 @@
 # YRL roadmap
 
+## BUILD-001-R3.1 (2026-12-17)
+
+The [R3.1 acceptance report](docs/BUILD001_R3_1_ACCEPTANCE.md) records local refusal of unavailable or conflicting explicit OPAQUE/FIDO2 selection, optimized-Python-safe DEB validation, exact managed-unit removal, Debian recovery instructions, a reproducible Debian 12 legacy DEB across two clean local builds and CI, an installed resource baseline, laboratory signing checks and six full workspace/keylife feature configurations. The tested legacy DEB and six Rust binaries are byte-identical across the two local builds and CI at `ec17f3f`; other toolchains and feature closures are not covered by that claim. Final Linux and Windows CI succeeded. Windows GUI guest runtime, physical Android ARM and hardware FIDO2 remain BLOCKED pending owner access. REV-009 remains **FAIL**; mixed-generation process architecture is assigned to a separate future task. This remains a preview, with no merge into `main` or stable release.
+
 ## BUILD-001-R3 (2026-12-16)
 
 The [R3 acceptance report](docs/BUILD001_R3_ACCEPTANCE.md) records explicit corrupt-floor diagnostics, package identity bound to feature and binary checksums, guarded DEB removal, and refusal to install builds lacking persisted OPAQUE/FIDO capabilities. Exact preview OPAQUE DEB and CLI passed an installed authorized operation and Audit, with wrong-password and legacy-login refusals. Final Linux CI passed both handshake and package jobs; its binary hashes differ from the local build and its package version identifies that difference. Full Windows GUI/Android ARM runtime and physical FIDO remain open. REV-009 remains **FAIL**; R3 is preview and partially accepted.
