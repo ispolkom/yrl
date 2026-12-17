@@ -532,6 +532,18 @@ fn pending_apply<'a>(fields: &[&'a str]) -> Result<(u64, Option<u64>, &'a str)> 
     Ok((n, old, pending_digest(digest)?))
 }
 
+fn quarantine_stage(root: &Path, stage: &Path, number: u64) -> Result<()> {
+    let quarantine = root.join(format!(".failed-{number:020}-{}", std::process::id()));
+    if entry_exists(&quarantine)? {
+        bail!("update quarantine destination already exists");
+    }
+    fs::rename(stage, &quarantine)?;
+    // The staging rename and transaction removal may be on different
+    // filesystems. Persist the rename before recovery can clear the marker.
+    File::open(root)?.sync_all()?;
+    Ok(())
+}
+
 pub async fn recover(
     trust: &Path,
     root: &Path,
@@ -593,8 +605,7 @@ pub async fn recover(
                 File::open(root)?.sync_all()?;
             }
             _ => {
-                let quarantine = root.join(format!(".failed-{n:020}-{}", std::process::id()));
-                fs::rename(&stage, quarantine)?;
+                quarantine_stage(root, &stage, n)?;
                 note(audit, "update_failed", n, RESULT_ERROR).await?;
                 clear_transaction(ledger)?;
                 bail!("incomplete staged release was quarantined")
@@ -719,6 +730,25 @@ fn finish_rollback(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn quarantine_moves_the_incomplete_stage_without_overwriting_evidence() {
+        let d = tempfile::tempdir().unwrap();
+        let stage = d.path().join(".staging-00000000000000000007");
+        let quarantine = d.path().join(format!(".failed-00000000000000000007-{}", std::process::id()));
+        fs::create_dir(&stage).unwrap();
+        fs::write(stage.join("synthetic"), b"keep only in quarantine").unwrap();
+        fs::create_dir(&quarantine).unwrap();
+        assert!(quarantine_stage(d.path(), &stage, 7).is_err());
+        assert_eq!(fs::read(stage.join("synthetic")).unwrap(), b"keep only in quarantine");
+        assert!(quarantine.is_dir(), "an existing quarantine stays untouched");
+        assert_eq!(fs::read_dir(&quarantine).unwrap().count(), 0);
+
+        fs::remove_dir(&quarantine).unwrap();
+        quarantine_stage(d.path(), &stage, 7).unwrap();
+        assert!(!entry_exists(&stage).unwrap());
+        assert_eq!(fs::read(quarantine.join("synthetic")).unwrap(), b"keep only in quarantine");
+    }
 
     #[test]
     fn failed_pointer_publish_does_not_leave_a_dangling_stage() {
