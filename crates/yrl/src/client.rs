@@ -1563,6 +1563,24 @@ mod directory_budget_tests {
     }
 
     #[tokio::test]
+    async fn cancelling_step_up_before_challenge_removes_only_the_local_waiter() {
+        let client = local_exec_fixture();
+        let authority = crate::key_types::generate();
+        let op = crate::stepup_wire::Op::Status;
+        let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
+        let mut wait = Box::pin(client.elevate(
+            crate::stepup_wire::Level::Sudo, &op, b"synthetic-only", &authority.public,
+            Duration::from_secs(2),
+        ));
+        assert!(std::future::Future::poll(wait.as_mut(), &mut cx).is_pending());
+        assert_eq!(client.pending_streams().await, 1);
+        assert_eq!(client.link.unconfirmed().0, 1);
+        drop(wait);
+        assert_eq!(client.pending_streams().await, 0, "cancelled proof wait must not retain a waiter");
+        assert_eq!(client.link.unconfirmed().0, 1);
+    }
+
+    #[tokio::test]
     async fn tunnel_waiter_follows_local_handle_without_sending_close_on_drop() {
         let client = Arc::new(local_exec_fixture());
         let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
@@ -1922,7 +1940,7 @@ impl Client {
         use crate::stepup_wire::*;
         let id = self.next_id.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         let (tx, mut rx) = mpsc::channel(8);
-        self.waiting.lock().await.insert(id, tx);
+        let pending = PendingReply::register(&self.waiting, id, tx).await?;
         let r = async {
             let hybrid = hybrid_required(level);
             if hybrid && !cfg!(feature = "hybrid-signatures") {
@@ -1990,7 +2008,7 @@ impl Client {
             }
         }
         .await;
-        self.waiting.lock().await.remove(&id);
+        pending.finish().await;
         r
     }
 }
