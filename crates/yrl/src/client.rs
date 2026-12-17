@@ -983,16 +983,17 @@ pub struct Pty<'a> {
     client: &'a Client,
     id: u64,
     rx: mpsc::Receiver<Frame>,
+    _pending: PendingReply,
 }
 
 impl Client {
     pub async fn pty_open(&self, rows: u16, cols: u16, term: &str) -> Result<Pty<'_>> {
         let id = self.next_id.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        let (tx, rx) = mpsc::channel(256);
-        self.waiting.lock().await.insert(id, tx);
         let open = wire::encode_pty_open(id, rows, cols, term.as_bytes()).map_err(|e| anyhow::anyhow!("{e:?}"))?;
+        let (tx, rx) = mpsc::channel(256);
+        let pending = PendingReply::register(&self.waiting, id, tx).await?;
         self.send(&Frame::new(wire::PTY_OPEN, 0, open)).await?;
-        Ok(Pty { client: self, id, rx })
+        Ok(Pty { client: self, id, rx, _pending: pending })
     }
 }
 
@@ -1001,19 +1002,17 @@ pub struct OwnedPty {
     client: Arc<Client>,
     id: u64,
     rx: mpsc::Receiver<Frame>,
+    pending: PendingReply,
 }
 
 impl Client {
     pub async fn pty_open_owned(self: &Arc<Self>, rows: u16, cols: u16, term: &str) -> Result<OwnedPty> {
         let id = self.next_id.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        let (tx, rx) = mpsc::channel(256);
-        self.waiting.lock().await.insert(id, tx);
         let open = wire::encode_pty_open(id, rows, cols, term.as_bytes()).map_err(|e| anyhow::anyhow!("{e:?}"))?;
-        if let Err(e) = self.send(&Frame::new(wire::PTY_OPEN, 0, open)).await {
-            self.waiting.lock().await.remove(&id);
-            return Err(e);
-        }
-        Ok(OwnedPty { client: self.clone(), id, rx })
+        let (tx, rx) = mpsc::channel(256);
+        let pending = PendingReply::register(&self.waiting, id, tx).await?;
+        self.send(&Frame::new(wire::PTY_OPEN, 0, open)).await?;
+        Ok(OwnedPty { client: self.clone(), id, rx, pending })
     }
 }
 
@@ -1028,7 +1027,7 @@ impl OwnedPty {
         self.client.send(&Frame::new(wire::PTY_RESIZE, 0, wire::encode_resize(self.id, rows, cols))).await
     }
     pub async fn close(&self) -> Result<()> {
-        self.client.waiting.lock().await.remove(&self.id);
+        self.pending.remove_now().await;
         self.client.send(&Frame::new(wire::PTY_CLOSE, 0, with_id(self.id, &[]))).await
     }
     pub async fn next(&mut self) -> PtyEvent {
@@ -1044,22 +1043,6 @@ impl OwnedPty {
                     return PtyEvent::Error(code, String::from_utf8_lossy(&rest[2..]).into_owned());
                 }
                 _ => {}
-            }
-        }
-    }
-}
-
-impl Drop for OwnedPty {
-    fn drop(&mut self) {
-        let client = self.client.clone();
-        let id = self.id;
-        let removed = match client.waiting.try_lock() {
-            Ok(mut waiting) => { waiting.remove(&id); true },
-            Err(_) => false,
-        };
-        if !removed {
-            if let Ok(h) = tokio::runtime::Handle::try_current() {
-                h.spawn(async move { client.waiting.lock().await.remove(&id); });
             }
         }
     }
@@ -1506,8 +1489,12 @@ impl PendingReply {
     }
 
     async fn finish(mut self) {
-        Self::remove_owned(&mut *self.waiting.lock().await, self.id, &self.owner);
+        self.remove_now().await;
         self.armed = false;
+    }
+
+    async fn remove_now(&self) {
+        Self::remove_owned(&mut *self.waiting.lock().await, self.id, &self.owner);
     }
 
     fn remove_owned(
@@ -1573,6 +1560,35 @@ mod directory_budget_tests {
             lost: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             diagnostics,
         }
+    }
+
+    #[tokio::test]
+    async fn pty_waiter_follows_local_handle_and_failed_opens_leave_no_entry() {
+        let client = Arc::new(local_exec_fixture());
+        assert!(client.pty_open(0, 80, "test").await.is_err());
+        assert!(client.pty_open_owned(24, 0, "test").await.is_err());
+        assert_eq!(client.pending_streams().await, 0, "invalid open must not leave a waiter");
+
+        let borrowed = client.pty_open(24, 80, "test").await.unwrap();
+        assert_eq!(client.pending_streams().await, 1);
+        borrowed.close().await.unwrap();
+        assert_eq!(client.pending_streams().await, 1, "borrowed handle can still read terminal exit");
+        drop(borrowed);
+        assert_eq!(client.pending_streams().await, 0);
+
+        let owned = client.pty_open_owned(24, 80, "test").await.unwrap();
+        assert_eq!(client.pending_streams().await, 1);
+        owned.close().await.unwrap();
+        assert_eq!(client.pending_streams().await, 0);
+        drop(owned);
+
+        let owned = client.pty_open_owned(24, 80, "test").await.unwrap();
+        drop(owned);
+        assert_eq!(client.pending_streams().await, 0);
+        client.link.close();
+        assert!(client.pty_open(24, 80, "test").await.is_err());
+        assert!(client.pty_open_owned(24, 80, "test").await.is_err());
+        assert_eq!(client.pending_streams().await, 0);
     }
 
     #[tokio::test]
