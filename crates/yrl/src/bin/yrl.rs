@@ -195,6 +195,13 @@ async fn connect(a: &[String]) -> anyhow::Result<Client> {
     if a.len() < 6 {
         anyhow::bail!("this command needs: <dir> <host:port> <server-public-hex> <login> (the login is the account name on the server)");
     }
+    let method = authentication_method(
+        std::env::var_os("YRL_AUTH_OPAQUE").is_some(),
+        std::env::var_os("YRL_FIDO2_DEVICE").is_some(),
+    )?;
+    if method == AuthenticationMethod::Fido2 {
+        anyhow::ensure!(!std::env::var_os("YRL_FIDO2_DEVICE").expect("validated FIDO2 selection").is_empty(), "YRL_FIDO2_DEVICE must name a device");
+    }
     let me = keys::load(&PathBuf::from(&a[2]))?;
     let server = hex::decode(&a[4])?;
     let executor_public = hex::decode(std::env::var("YRL_EXECUTOR_KEY").map_err(|_| anyhow::anyhow!("missing pinned Executor key: pass --executor <executor-public-hex>"))?)?;
@@ -203,7 +210,8 @@ async fn connect(a: &[String]) -> anyhow::Result<Client> {
     let opts = yrl::client::ClientOptions { executor_public: Some(executor_public), crypto_profile_store: Some(PathBuf::from(&a[2]).join("crypto-profiles")), connect_timeout: Duration::from_secs(if relay.is_some() || knock.is_some() { 15 } else { 5 }), relay, knock, udp: std::env::var("YRL_UDP").ok(), ..Default::default() };
     let c = Client::connect_opts(&a[3], &me, &server, opts).await?;
     #[cfg(feature = "fido2")]
-    if let Some(device) = std::env::var_os("YRL_FIDO2_DEVICE") {
+    if method == AuthenticationMethod::Fido2 {
+        let device = std::env::var_os("YRL_FIDO2_DEVICE").expect("validated FIDO2 selection");
         let policy = yrl::fido::Policy::from_env()?;
         let pin = if policy.user_verification {
             Some(zeroize::Zeroizing::new(String::from_utf8(
@@ -226,7 +234,7 @@ async fn connect(a: &[String]) -> anyhow::Result<Client> {
         a[5]
     ))?);
     #[cfg(feature = "opaque-rfc9807")]
-    if std::env::var_os("YRL_AUTH_OPAQUE").is_some() {
+    if method == AuthenticationMethod::Opaque {
         c.login_opaque(&a[5], &pw, Duration::from_secs(30)).await?;
     } else {
         c.login(&a[5], &pw, Duration::from_secs(10)).await?;
@@ -234,6 +242,44 @@ async fn connect(a: &[String]) -> anyhow::Result<Client> {
     #[cfg(not(feature = "opaque-rfc9807"))]
     c.login(&a[5], &pw, Duration::from_secs(10)).await?;
     Ok(c)
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum AuthenticationMethod { Password, Opaque, Fido2 }
+
+fn authentication_method(opaque: bool, fido: bool) -> anyhow::Result<AuthenticationMethod> {
+    anyhow::ensure!(!(opaque && fido), "YRL_AUTH_OPAQUE and YRL_FIDO2_DEVICE conflict");
+    if opaque {
+        anyhow::ensure!(cfg!(feature = "opaque-rfc9807"), "OPAQUE requested but this client lacks opaque-rfc9807");
+        return Ok(AuthenticationMethod::Opaque);
+    }
+    if fido {
+        anyhow::ensure!(cfg!(feature = "fido2"), "FIDO2 requested but this client lacks fido2");
+        return Ok(AuthenticationMethod::Fido2);
+    }
+    Ok(AuthenticationMethod::Password)
+}
+
+#[cfg(test)]
+mod auth_selection_tests {
+    use super::*;
+
+    #[test]
+    fn default_is_password() {
+        assert_eq!(authentication_method(false, false).unwrap(), AuthenticationMethod::Password);
+    }
+
+    #[test]
+    fn conflicting_methods_fail() {
+        assert!(authentication_method(true, true).unwrap_err().to_string().contains("conflict"));
+    }
+
+    #[test]
+    fn requested_method_requires_its_feature() {
+        for (requested, feature) in [((true, false), cfg!(feature = "opaque-rfc9807")), ((false, true), cfg!(feature = "fido2"))] {
+            assert_eq!(authentication_method(requested.0, requested.1).is_ok(), feature);
+        }
+    }
 }
 
 /// puts the local terminal into raw mode and gives it back on every way out
