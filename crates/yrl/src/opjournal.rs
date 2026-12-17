@@ -4,7 +4,7 @@
 //! were accepted/running when the process died become UNKNOWN on open and are never run again.
 use std::collections::HashMap;
 pub use crate::opstatus::{decode_status, encode_status, State, Status, KIND_EXEC, KIND_ROOT, KIND_SUDO};
-use std::io::{Read, Write};
+use std::io::{BufWriter, Read, Write};
 use std::os::fd::AsRawFd;
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
@@ -407,9 +407,10 @@ fn persist(
                 .cmp(&(&b.key, &b.account, b.id))
         });
 
+        let mut writer = BufWriter::with_capacity(64 * 1024, &mut f);
         for r in rows {
             writeln!(
-                f,
+                writer,
                 "{} {} {} {} {} {} {} {}",
                 hex::encode(&r.key),
                 hex::encode(r.account.as_bytes()),
@@ -424,6 +425,8 @@ fn persist(
             )?;
         }
 
+        writer.flush()?;
+        drop(writer);
         f.sync_all()?;
         std::fs::rename(&tmp, path)?;
         sync_directory(parent)?;
