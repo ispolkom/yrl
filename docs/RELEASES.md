@@ -18,7 +18,7 @@ yrl-release keygen delegated.key delegated.pub
 yrl-release delegate release-trust root.key delegated.pub 1 VALID_FROM VALID_UNTIL MIN_RELEASE MAX_RELEASE delegation.txt
 ```
 
-`deploy/build-release.sh NEW-DIR legacy|negotiated|pq` builds all Linux binaries with Rust 1.96.0, an explicit target/profile and `--release --locked --no-default-features`. It places binaries in `NEW-DIR/artifacts/`, verifies a Rust-derived capability manifest for each in `NEW-DIR/capabilities/`, and writes `NEW-DIR/SHA256SUMS`. The output is a preview input to the offline signing process below; the capability manifest is not a signature or installed policy. The script documents inputs but does not claim byte-for-byte reproducibility. Such a claim requires independent builders to compare exact hashes under controlled environments.
+`deploy/build-release.sh NEW-DIR legacy|negotiated|pq` builds all Linux binaries with Rust 1.96.0, an explicit target/profile and `--release --locked --no-default-features`. It places binaries in `NEW-DIR/artifacts/`, verifies a Rust-derived capability manifest for each in `NEW-DIR/capabilities/`, and writes `NEW-DIR/SHA256SUMS`. The output is a preview input to the offline signing process below; the capability manifest is not a signature or installed policy. The official builder requires an unchanged clean checkout at the start, around Cargo, and before producing its final checksum list. Keep the output and build caches outside the checkout or ignored, and use an isolated checkout without concurrent writers. These checks do not claim byte-for-byte reproducibility. Such a claim requires independent builders to compare exact hashes under controlled environments.
 
 Create one manifest for the entire directory and sign it with the delegated key:
 
