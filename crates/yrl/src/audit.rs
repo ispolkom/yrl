@@ -409,9 +409,7 @@ impl AuditService {
         let (bytes, h) = frame(&rec, &j.prev)?;
         append_file(&j.path, &bytes)?;
         let head = make_signed_head(journal, rec.seq, &h, &self.key)?;
-        let tmp = j.head.with_extension("tmp");
-        std::fs::write(&tmp, head)?;
-        std::fs::rename(&tmp, &j.head)?;
+        auditsegments::atomic_write(&j.head, &head, 0o600)?;
         let j = &mut g.journals[idx];
         j.prev = h;
         j.next += 1;
