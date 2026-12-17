@@ -350,14 +350,16 @@ fn health(release: &Path, yrl_state: &Path) -> Result<()> {
 fn switch(root: &Path, target: Option<u64>) -> Result<()> {
     let current = root.join("current");
     let tmp = root.join(format!(".current-{}", std::process::id()));
-    if tmp.exists() {
-        fs::remove_file(&tmp)?;
-    }
     match target {
         Some(n) => std::os::unix::fs::symlink(format!("releases/{n:020}/artifacts"), &tmp)?,
         None => std::os::unix::fs::symlink("unconfigured", &tmp)?,
     }
-    fs::rename(&tmp, &current)?;
+    if let Err(error) = fs::rename(&tmp, &current) {
+        // This call created the stage exclusively. Never unlink a stage
+        // left by a different invocation, or undo a successful rename.
+        let _ = fs::remove_file(&tmp);
+        return Err(error.into());
+    }
     File::open(root)?.sync_all()?;
     Ok(())
 }
@@ -717,6 +719,28 @@ fn finish_rollback(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn failed_pointer_publish_does_not_leave_a_dangling_stage() {
+        let d = tempfile::tempdir().unwrap();
+        let current = d.path().join("current");
+        let stage = d.path().join(format!(".current-{}", std::process::id()));
+        fs::create_dir(&current).unwrap();
+        assert!(switch(d.path(), Some(4)).is_err());
+        assert!(current.is_dir());
+        assert!(!entry_exists(&stage).unwrap(), "failed switch must remove its own dangling stage");
+
+        fs::remove_dir(&current).unwrap();
+        std::os::unix::fs::symlink("test-preexisting-target", &stage).unwrap();
+        assert!(switch(d.path(), Some(4)).is_err());
+        assert_eq!(fs::read_link(&stage).unwrap(), Path::new("test-preexisting-target"));
+        assert!(!entry_exists(&current).unwrap());
+
+        fs::remove_file(&stage).unwrap();
+        switch(d.path(), Some(4)).unwrap();
+        assert_eq!(active_pointer(d.path()).unwrap(), Some(pointer(4)));
+        assert!(!entry_exists(&stage).unwrap());
+    }
 
     #[test]
     fn pending_apply_accepts_writer_shapes_and_rejects_bad_descriptor_fields() {
