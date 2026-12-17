@@ -52,10 +52,55 @@ struct St {
     pending_normal: VecDeque<HeldFrame>,
     pending_bulk: VecDeque<HeldFrame>,
     bytes: usize,
+    reserved: usize,
     expected_in: u64,
     ack_told: u64,
     closed: bool,
     pong_due: bool,
+}
+
+impl St {
+    fn has_room(&self, len: usize, limit: usize, window: usize) -> bool {
+        let occupied = self.bytes.saturating_add(self.reserved);
+        // Keep the historical escape hatch for a window smaller than a legal frame.
+        // An encoder already using that escape hatch blocks all other encoders.
+        occupied.saturating_add(len) <= limit || (occupied == 0 && len > window)
+    }
+}
+
+/// Occupies local window space without exposing an unfinished frame to the writer.
+struct QueueReservation<'a> {
+    link: &'a Link,
+    len: usize,
+}
+
+impl QueueReservation<'_> {
+    fn enqueue(mut self, held: HeldFrame) -> Result<(), LinkClosed> {
+        let mut s = self.link.st.lock().unwrap();
+        let len = std::mem::take(&mut self.len);
+        s.reserved -= len;
+        if s.closed {
+            return Err(LinkClosed);
+        }
+        s.bytes += len;
+        match held.priority {
+            Priority::Interactive => s.pending_interactive.push_back(held),
+            Priority::Normal => s.pending_normal.push_back(held),
+            Priority::Bulk => s.pending_bulk.push_back(held),
+        }
+        drop(s);
+        self.link.wake.notify_one();
+        Ok(())
+    }
+}
+
+impl Drop for QueueReservation<'_> {
+    fn drop(&mut self) {
+        if self.len != 0 {
+            self.link.st.lock().unwrap().reserved -= self.len;
+            self.link.space.notify_waiters();
+        }
+    }
 }
 
 struct EncodedFrame {
@@ -144,7 +189,7 @@ impl Link {
 
     fn with_budget(window: usize, budget: Option<crate::resources::LinkBudget>) -> Arc<Link> {
         Arc::new(Link {
-            st: Mutex::new(St { next_seq: 0, unacked: VecDeque::new(), pending_interactive: VecDeque::new(), pending_normal: VecDeque::new(), pending_bulk: VecDeque::new(), bytes: 0, expected_in: 0, ack_told: 0, closed: false, pong_due: false }),
+            st: Mutex::new(St { next_seq: 0, unacked: VecDeque::new(), pending_interactive: VecDeque::new(), pending_normal: VecDeque::new(), pending_bulk: VecDeque::new(), bytes: 0, reserved: 0, expected_in: 0, ack_told: 0, closed: false, pong_due: false }),
             wake: Notify::new(),
             space: Notify::new(),
             window,
@@ -169,10 +214,7 @@ impl Link {
                 if s.closed {
                     return Err(LinkClosed);
                 }
-                let empty = s.unacked.is_empty() && s.pending_interactive.is_empty() && s.pending_normal.is_empty() && s.pending_bulk.is_empty();
-                // Keep the historical escape hatch for a configured window smaller than one legal frame.
-                // Otherwise every queue together remains within `window`, including the interactive reserve.
-                s.bytes + len <= limit || (empty && len > self.window)
+                s.has_room(len, limit, self.window)
             };
             if !has_local_room {
                 notified.await;
@@ -195,27 +237,22 @@ impl Link {
             if s.closed {
                 return Err(LinkClosed);
             }
-            let empty = s.unacked.is_empty() && s.pending_interactive.is_empty() && s.pending_normal.is_empty() && s.pending_bulk.is_empty();
-            if s.bytes + len > limit && !(empty && len > self.window) {
+            if !s.has_room(len, limit, self.window) {
                 drop(s); // another producer used the local window while the global permit was awaited
                 drop(memory);
                 continue;
             }
-            // Copy at most one legal frame only after both admissions hold.
-            // Waiting producers keep no extra encoding buffer.
-            let inner = f.encode().map_err(|_| LinkClosed)?;
-            s.bytes += len;
+            s.reserved += len;
+            let reserved = QueueReservation { link: self, len };
+            drop(s);
+
+            // Both admissions hold, but copying one legal frame does not
+            // prevent the writer or another admitted producer from making progress.
+            let bytes = f.encode().map_err(|_| LinkClosed)?;
             // The queue and writer may both own the encoded bytes.
             // Releasing either reference alone must not release their charge.
-            let held = HeldFrame { data: Arc::new(EncodedFrame { bytes: inner, _memory: memory }), priority };
-            match priority {
-                Priority::Interactive => s.pending_interactive.push_back(held),
-                Priority::Normal => s.pending_normal.push_back(held),
-                Priority::Bulk => s.pending_bulk.push_back(held),
-            }
-            drop(s);
-            self.wake.notify_one();
-            return Ok(());
+            let held = HeldFrame { data: Arc::new(EncodedFrame { bytes, _memory: memory }), priority };
+            return reserved.enqueue(held);
         }
     }
 
@@ -488,6 +525,40 @@ async fn write_network_msg<W: AsyncWrite + Unpin>(w: &mut W, data: &[u8], networ
 mod resource_tests {
     use super::*;
     use crate::resources::{ResourceLimits, ResourceManager};
+
+    #[test]
+    fn in_flight_encoder_occupies_window_and_releases_an_abandoned_reservation() {
+        let link = Link::new(5);
+        let reservation = {
+            let mut s = link.st.lock().unwrap();
+            assert!(s.has_room(10, 5, 5));
+            s.reserved += 10;
+            assert!(!s.has_room(10, 5, 5));
+            assert!(!s.has_room(5, 5, 5));
+            QueueReservation { link: &link, len: 10 }
+        };
+        assert_eq!(link.unconfirmed(), (0, 0));
+        drop(reservation);
+        assert!(link.st.lock().unwrap().has_room(10, 5, 5));
+    }
+
+    #[test]
+    fn close_during_encoding_refuses_publication_and_reclaims_the_reservation() {
+        let link = Link::new(10);
+        let reservation = {
+            let mut s = link.st.lock().unwrap();
+            s.reserved += 10;
+            QueueReservation { link: &link, len: 10 }
+        };
+        link.close();
+        let held = HeldFrame {
+            data: Arc::new(EncodedFrame { bytes: vec![0; 10], _memory: None }),
+            priority: Priority::Interactive,
+        };
+        assert!(reservation.enqueue(held).is_err());
+        assert_eq!(link.unconfirmed(), (0, 0));
+        assert_eq!(link.st.lock().unwrap().reserved, 0);
+    }
 
     #[tokio::test(start_paused = true)]
     async fn terminal_close_wakes_the_watcher_without_waiting_for_a_tick() {
