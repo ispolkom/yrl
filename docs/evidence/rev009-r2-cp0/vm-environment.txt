@@ -1,0 +1,14 @@
+Linux yrl-test-02 6.1.0-58-cloud-amd64 #1 SMP PREEMPT_DYNAMIC Debian 6.1.194-1 (2026-12-07) x86_64 GNU/Linux
+12.15
+Python 3.11.2
+100
+2
+MemTotal:        2027004 kB
+MemFree:         1778228 kB
+MemAvailable:    1796928 kB
+inactive
+inactive
+inactive
+inactive
+inactive
+CGROUP_CLEAN

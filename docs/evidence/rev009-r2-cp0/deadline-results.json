@@ -1,0 +1,8 @@
+{
+  "status": "PASS",
+  "writer_timeout_ms": 120.95227200001091,
+  "exclusive_acquired_before_deadline": false,
+  "fence_remained_closed": true,
+  "post_timeout_denied": 1000,
+  "holder_exited": true
+}

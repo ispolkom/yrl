@@ -1,0 +1,12 @@
+{
+  "status": "PASS",
+  "checks": {
+    "dup_holds": true,
+    "dup_close_releases": true,
+    "fork_child_holds_after_parent_close": true,
+    "fork_child_exit_releases": true,
+    "exec_pass_fds_holds": true,
+    "exec_child_exit_releases": true,
+    "cloexec_without_pass_fds_releases": true
+  }
+}

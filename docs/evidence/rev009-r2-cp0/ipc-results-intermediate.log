@@ -1,0 +1,18 @@
+matching client_exit=0 server_exit=0 expected=pass
+PASS uid=65534 pid=Some(593) binding=gatekeeper|G|epoch=7|instance=bootA:pid42:start9|serving=G
+PASS client binding=gatekeeper|G|epoch=7|instance=bootA:pid42:start9|serving=G
+wrong_generation client_exit=1 server_exit=1 expected=reject
+FAIL generation binding mismatch
+FAIL early eof
+wrong_epoch client_exit=1 server_exit=1 expected=reject
+FAIL generation binding mismatch
+FAIL early eof
+wrong_instance client_exit=1 server_exit=1 expected=reject
+FAIL generation binding mismatch
+FAIL early eof
+wrong_uid client_exit=1 server_exit=1 expected=reject
+FAIL wrong uid 1000
+FAIL Broken pipe (os error 32)
+wrong_noise_key client_exit=1 server_exit=1 expected=reject
+FAIL Noise refusal
+FAIL early eof

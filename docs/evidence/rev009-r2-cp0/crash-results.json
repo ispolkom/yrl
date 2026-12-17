@@ -1,0 +1,60 @@
+{
+  "status": "PASS",
+  "model_only": true,
+  "cases": [
+    {
+      "point": "before_fence",
+      "fence_mode": "OPEN",
+      "latest_state": "G",
+      "serving": "G",
+      "expected": "G",
+      "pass": true,
+      "observed_event_exists": false
+    },
+    {
+      "point": "after_fence",
+      "fence_mode": "CLOSED",
+      "latest_state": "G",
+      "serving": null,
+      "expected": null,
+      "pass": true,
+      "observed_event_exists": false
+    },
+    {
+      "point": "after_ex",
+      "fence_mode": "CLOSED",
+      "latest_state": "G",
+      "serving": null,
+      "expected": null,
+      "pass": true,
+      "observed_event_exists": false
+    },
+    {
+      "point": "during_state_write",
+      "fence_mode": "CLOSED",
+      "latest_state": "G",
+      "serving": null,
+      "expected": null,
+      "pass": true,
+      "observed_event_exists": false
+    },
+    {
+      "point": "before_reopen",
+      "fence_mode": "CLOSED",
+      "latest_state": "H",
+      "serving": null,
+      "expected": null,
+      "pass": true,
+      "observed_event_exists": false
+    },
+    {
+      "point": "after_reopen_before_observed",
+      "fence_mode": "OPEN",
+      "latest_state": "H",
+      "serving": "H",
+      "expected": "H",
+      "pass": true,
+      "observed_event_exists": false
+    }
+  ]
+}

@@ -1,0 +1,15 @@
+{
+  "status": "PASS",
+  "cases": {
+    "valid_pair": "SERVING",
+    "truncated_latest": "CLOSED",
+    "missing_fence": "CLOSED",
+    "same_seq_conflict": "CLOSED",
+    "stale_fence": "CLOSED",
+    "closed_fence": "CLOSED",
+    "unknown_schema": "CLOSED",
+    "oversize": "CLOSED",
+    "duplicate_key": "CLOSED"
+  },
+  "whole_state_root_rollback": "NOT DETECTED by this format; R4"
+}

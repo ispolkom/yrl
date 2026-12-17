@@ -1,0 +1,22 @@
+{
+  "source_commit": "6d060d4bd2d3b08e419753205e6a056ac48faf39",
+  "product_code_changed": false,
+  "vm": "disposable Debian 12.15 QCOW2 overlay",
+  "vm_shut_down": true,
+  "prototype_binary_sha256": "9122d89f8ffb796469462a205445f3c158beb6c6244131e39020f24abaa34d0f",
+  "json_runs": {
+    "gate-results-final.json": "PASS",
+    "deadline-results.json": "PASS",
+    "bench-results.json": "PASS",
+    "fd-results.json": "PASS",
+    "crash-results.json": "PASS",
+    "state-results.json": "PASS",
+    "phase-results.json": "PASS"
+  },
+  "ipc_positive": 1,
+  "ipc_expected_refusals": 7,
+  "cgroup_basic": "PASS",
+  "real_yrl_integrated_gate": "NOT RUN",
+  "real_audit_handoff": "NOT RUN",
+  "full_rev009": "FAIL"
+}

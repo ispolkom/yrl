@@ -1,0 +1,10 @@
+[package]
+name = "cp0-ipc-bind"
+version = "0.1.0"
+edition = "2021"
+[workspace]
+[dependencies]
+yrl = { path = "../../../../crates/yrl", default-features = false }
+tokio = { version = "1", features = ["full"] }
+hex = "0.4"
+anyhow = "1"

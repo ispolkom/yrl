@@ -1,0 +1,92 @@
+{
+  "status": "PASS",
+  "model_only": true,
+  "phase_boundary_cases": [
+    {
+      "crash_after": "SERVING_G",
+      "serving": "G",
+      "action": "none",
+      "pass": true
+    },
+    {
+      "crash_after": "FENCE_CLOSED",
+      "serving": null,
+      "action": "hold_closed_and_reconcile",
+      "pass": true
+    },
+    {
+      "crash_after": "PREPARED",
+      "serving": null,
+      "action": "hold_closed_and_reconcile",
+      "pass": true
+    },
+    {
+      "crash_after": "CLOSED",
+      "serving": null,
+      "action": "hold_closed_and_reconcile",
+      "pass": true
+    },
+    {
+      "crash_after": "OLD_STOPPED",
+      "serving": null,
+      "action": "hold_closed_and_reconcile",
+      "pass": true
+    },
+    {
+      "crash_after": "AUDIT_H",
+      "serving": null,
+      "action": "hold_closed_and_reconcile",
+      "pass": true
+    },
+    {
+      "crash_after": "STARTING",
+      "serving": null,
+      "action": "hold_closed_and_reconcile",
+      "pass": true
+    },
+    {
+      "crash_after": "READY",
+      "serving": null,
+      "action": "hold_closed_and_reconcile",
+      "pass": true
+    },
+    {
+      "crash_after": "COMMITTING",
+      "serving": null,
+      "action": "hold_closed_and_reconcile",
+      "pass": true
+    },
+    {
+      "crash_after": "SERVING_H_FENCED",
+      "serving": null,
+      "action": "hold_closed_and_reconcile",
+      "pass": true
+    },
+    {
+      "crash_after": "SERVING_H_OPEN",
+      "serving": "H",
+      "action": "append_serving_observed",
+      "pass": true
+    },
+    {
+      "crash_after": "OBSERVED",
+      "serving": "H",
+      "action": "none",
+      "pass": true
+    },
+    {
+      "crash_after": "audit_lost",
+      "serving": null,
+      "action": "hold_closed_and_reconcile",
+      "pass": true
+    },
+    {
+      "crash_after": "peer_lost",
+      "serving": null,
+      "action": "hold_closed_and_reconcile",
+      "pass": true
+    }
+  ],
+  "declared_wait_graph_acyclic": true,
+  "real_audit_and_lock_implementation": "NOT RUN"
+}

@@ -1,0 +1,35 @@
+{
+  "status": "PASS",
+  "state_read": {
+    "samples": 10000,
+    "p50_us": 15.956,
+    "p95_us": 17.563,
+    "p99_us": 24.096,
+    "max_us": 202.171
+  },
+  "sequential_permit": {
+    "samples": 10000,
+    "p50_us": 56.102,
+    "p95_us": 62.982,
+    "p99_us": 133.222,
+    "max_us": 7526.799
+  },
+  "parallel_permit": {
+    "samples": 20000,
+    "p50_us": 54.576,
+    "p95_us": 61.956,
+    "p99_us": 228.215,
+    "max_us": 35770.507
+  },
+  "sequential_cpu_ms": 592.653911,
+  "state_read_cpu_ms": 167.988798,
+  "parallel_cpu_ms": 1188.32916,
+  "parallel_wall_ms": 618.901991,
+  "parallel_peak_rss_kib_per_worker": [
+    12856,
+    12872,
+    12856,
+    12884
+  ],
+  "parent_peak_rss_kib": 16208
+}

@@ -1,0 +1,4 @@
+parent_exited_child_alive_before_kill=true
+child_pid=899
+cgroup_populated_before=1
+cgroup_populated_after=0

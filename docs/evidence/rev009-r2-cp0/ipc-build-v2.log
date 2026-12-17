@@ -1,0 +1,54 @@
+warning: variable does not need to be mutable
+    --> /mnt/ssd480/projects/yrl/crates/yrl/src/client.rs:1605:17
+     |
+1605 |             let mut payload = zeroize::Zeroizing::new(phrase.to_vec());
+     |                 ----^^^^^^^
+     |                 |
+     |                 help: remove this `mut`
+     |
+     = note: `#[warn(unused_mut)]` (part of `#[warn(unused)]`) on by default
+
+warning: variable does not need to be mutable
+   --> /mnt/ssd480/projects/yrl/crates/yrl/src/release.rs:271:9
+    |
+271 |     let mut minimum_root = 0;
+    |         ----^^^^^^^^^^^^
+    |         |
+    |         help: remove this `mut`
+
+warning: type `Header` is more private than the item `parse`
+  --> /mnt/ssd480/projects/yrl/crates/yrl/src/udp.rs:97:1
+   |
+97 | pub fn parse(p: &[u8]) -> Option<(u64, Header, &[u8])> {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ function `parse` is reachable at visibility `pub`
+   |
+note: but type `Header` is only usable at visibility `pub(self)`
+  --> /mnt/ssd480/projects/yrl/crates/yrl/src/udp.rs:76:1
+   |
+76 | struct Header {
+   | ^^^^^^^^^^^^^
+   = note: `#[warn(private_interfaces)]` on by default
+
+warning: `yrl` (lib) generated 3 warnings (run `cargo fix --lib -p yrl` to apply 2 suggestions)
+   Compiling cp0-ipc-bind v0.1.0 (/mnt/ssd480/projects/yrl/docs/evidence/rev009-r2-cp0/ipc-bind)
+error[E0505]: cannot move out of `frame.payload` because it is borrowed
+  --> src/main.rs:40:76
+   |
+34 |                 let frame=sec.open(&msg)?;
+   |                     ----- binding `frame` declared here
+35 |                 if frame.kind!=BIND {anyhow::bail!("wrong bind frame")}
+36 |                 let binding=std::str::from_utf8(&frame.payload)?;
+   |                                                 -------------- borrow of `frame.payload` occurs here
+...
+40 |                 session::write_msg(&mut stream,&sec.seal(&Frame::new(ACK,0,frame.payload))?).await?;
+   |                                                                            ^^^^^^^^^^^^^ move out of `frame.payload` occurs here
+41 |                 println!("PASS uid={} pid={} binding={}",cred.uid(),pid,binding);
+   |                                                                         ------- borrow later used here
+   |
+help: consider cloning the value if the performance cost is acceptable
+   |
+36 |                 let binding=std::str::from_utf8(&frame.payload.clone())?;
+   |                                                               ++++++++
+
+For more information about this error, try `rustc --explain E0505`.
+error: could not compile `cp0-ipc-bind` (bin "cp0-ipc-bind") due to 1 previous error

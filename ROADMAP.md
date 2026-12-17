@@ -1,5 +1,9 @@
 # YRL roadmap
 
+## REV-009-R2-CP0 (2026-12-17)
+
+The [CP0 specification](docs/REV009_R2_CP0_SPECIFICATION.md), [admission matrix](docs/REV009_R2_CP0_ADMISSION_MATRIX.md) and [isolated prototype report](docs/REV009_R2_CP0_PROTOTYPE_RESULTS.md) define a canonical dual-slot activation state, T/generation-bound pre-fence, bounded writer wait, IPC binding and Audit/recovery contracts. Disposable Debian 12 prototypes passed limited Linux gate/cgroup/state and cross-UID YRL Noise checks, while falsifying unconditional writer progress and self-asserted process image identity. Real five-service admission coverage, Audit handoff, signed compatibility and dual-slot coordinator recovery are NOT RUN. CP0 remains **INCOMPLETE** until independent review and those critical prototypes; do not move to CP1 or product code yet. Full REV-009 remains **FAIL**.
+
 ## REV-009-R2 architecture review V2 (2026-12-17)
 
 The [independent architecture review](docs/REV009_R2_V2_INDEPENDENT_ARCHITECTURE_REVIEW.md) selects the transaction coordinator plus mandatory service generation gate as the direction for staged prototypes; systemd remains the stop/start executor. It gives a durable serving-state schema, cross-process admission barrier, lock/Audit/boot recovery order, operation loss policy and fault matrix. The architecture is **INCOMPLETE** for one-step implementation until cross-UID IPC generation binding, full side-effect/cgroup coverage, signed compatibility claims and coordinator bootstrap are proven. Next checkpoints are CP0 specification/threat review, CP1 preserved red reproduction, CP2 state/boot fence, CP3 runtime gate, CP4 updater/Audit handoff and CP5 installed independent regression. No product code or existing evidence changed. Full REV-009 remains **FAIL**; no production update or merge is authorized by this review.

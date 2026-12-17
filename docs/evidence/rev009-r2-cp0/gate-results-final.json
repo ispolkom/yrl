@@ -1,0 +1,53 @@
+{
+  "status": "PASS",
+  "iterations": [
+    {
+      "fence_write_ms": 101.413538,
+      "exclusive_after_fence_ms": 118.879054,
+      "writer_total_ms": 220.292592,
+      "allowed_before_fence": 321,
+      "refused_after_fence": 2207,
+      "post_publish_new_admissions": 0,
+      "all_children_exited": true
+    },
+    {
+      "fence_write_ms": 159.551734,
+      "exclusive_after_fence_ms": 60.47976,
+      "writer_total_ms": 220.031494,
+      "allowed_before_fence": 390,
+      "refused_after_fence": 2526,
+      "post_publish_new_admissions": 0,
+      "all_children_exited": true
+    },
+    {
+      "fence_write_ms": 118.196785,
+      "exclusive_after_fence_ms": 102.279405,
+      "writer_total_ms": 220.47619,
+      "allowed_before_fence": 193,
+      "refused_after_fence": 2633,
+      "post_publish_new_admissions": 0,
+      "all_children_exited": true
+    },
+    {
+      "fence_write_ms": 96.397294,
+      "exclusive_after_fence_ms": 123.830785,
+      "writer_total_ms": 220.228079,
+      "allowed_before_fence": 128,
+      "refused_after_fence": 1995,
+      "post_publish_new_admissions": 0,
+      "all_children_exited": true
+    },
+    {
+      "fence_write_ms": 99.591377,
+      "exclusive_after_fence_ms": 120.75972,
+      "writer_total_ms": 220.351097,
+      "allowed_before_fence": 353,
+      "refused_after_fence": 2433,
+      "post_publish_new_admissions": 0,
+      "all_children_exited": true
+    }
+  ],
+  "writer_total_median_ms": 220.292592,
+  "fork_inherited_fd_blocks_writer": true,
+  "killed_owner_releases_lock": true
+}
