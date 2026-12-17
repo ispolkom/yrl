@@ -526,6 +526,32 @@ mod resource_tests {
     use super::*;
     use crate::resources::{ResourceLimits, ResourceManager};
 
+    #[tokio::test]
+    async fn bulk_encoding_reservation_does_not_block_interactive_margin() {
+        use std::{future::Future, task::{Context, Waker}};
+        let link = Link::new(80);
+        // This is the entire bulk allowance: 80 minus the 10-byte interactive reserve.
+        let bulk_encoding = {
+            let mut s = link.st.lock().unwrap();
+            assert!(s.has_room(70, 70, 80));
+            s.reserved = 70;
+            QueueReservation { link: &link, len: 70 }
+        };
+        let bulk_frame = Frame::new(crate::filewire::FILE_END, 0, vec![]);
+        let mut bulk_waiting = Box::pin(link.push(&bulk_frame));
+        assert!(bulk_waiting.as_mut().poll(&mut Context::from_waker(Waker::noop())).is_pending());
+        let interactive = Frame::new(crate::wire::PING, 0, vec![0; 5]);
+        tokio::time::timeout(Duration::from_secs(2), link.push(&interactive)).await.unwrap().unwrap();
+
+        // Abandoning the in-flight reservation wakes the next bulk submitter.
+        drop(bulk_encoding);
+        tokio::time::timeout(Duration::from_secs(2), bulk_waiting).await.unwrap().unwrap();
+        let mut cursor = 0;
+        assert!(matches!(link.next_action(&mut cursor, false), Action::Send(0, _, Priority::Interactive)));
+        assert!(matches!(link.next_action(&mut cursor, false), Action::Send(1, _, Priority::Bulk)));
+        assert_eq!(link.unconfirmed(), (2, 15));
+    }
+
     #[test]
     fn in_flight_encoder_occupies_window_and_releases_an_abandoned_reservation() {
         let link = Link::new(5);
