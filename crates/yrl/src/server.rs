@@ -231,11 +231,23 @@ pub async fn serve_udp(sock: Arc<tokio::net::UdpSocket>, me: KeyPair, mut cfg: S
     }
 }
 
+async fn run_password_job<T: Send + 'static>(
+    slots: &Arc<Semaphore>,
+    job: impl FnOnce() -> T + Send + 'static,
+) -> Option<T> {
+    let slot = slots.clone().acquire_owned().await.ok()?;
+    tokio::task::spawn_blocking(move || {
+        // Cancellation of the async waiter cannot stop an already running
+        // blocking job. The worker must own the slot for its full lifetime.
+        let _slot = slot;
+        job()
+    }).await.ok()
+}
+
 /// one password check; an unknown login is checked against a dummy hash so it costs the same
 async fn check_password(cfg: &ServerConfig, login: Vec<u8>, password: zeroize::Zeroizing<Vec<u8>>) -> Option<(Vec<String>, Option<String>)> {
-    let _slot = cfg.hash_slots.acquire().await.ok()?;
     let path = cfg.dir.join("users");
-    let res = tokio::task::spawn_blocking(move || {
+    run_password_job(&cfg.hash_slots, move || {
         let user = read_users(&path).into_iter().find(|u| u.login.as_bytes() == login.as_slice());
         let ok = match &user {
             Some(u) => verify_hash(&u.phc, &password),
@@ -245,11 +257,39 @@ async fn check_password(cfg: &ServerConfig, login: Vec<u8>, password: zeroize::Z
             }
         };
         if ok { user.map(|u| (u.rights, u.os_user)) } else { None }
-    })
-    .await;
-    res.ok().flatten()
+    }).await.flatten()
 }
 
+
+#[cfg(test)]
+mod password_resource_tests {
+    use super::*;
+    use tokio::sync::oneshot;
+
+    #[tokio::test]
+    async fn cancelling_waiter_keeps_slot_until_blocking_job_finishes() {
+        let slots = Arc::new(Semaphore::new(1));
+        let (started, running) = oneshot::channel();
+        let (finish, held) = oneshot::channel::<()>();
+        let task_slots = slots.clone();
+        let task = tokio::spawn(async move {
+            run_password_job(&task_slots, move || {
+                started.send(()).unwrap();
+                // A synthetic blocking job, independent of crypto or I/O.
+                let _ = held.blocking_recv();
+            }).await
+        });
+        tokio::time::timeout(Duration::from_secs(2), running).await.unwrap().unwrap();
+        task.abort();
+        assert!(task.await.unwrap_err().is_cancelled());
+        let available_while_running = slots.available_permits();
+        finish.send(()).unwrap();
+        assert_eq!(available_while_running, 0, "running blocking job must retain its quota");
+        let slot = tokio::time::timeout(Duration::from_secs(2), slots.acquire()).await.unwrap().unwrap();
+        drop(slot);
+        assert_eq!(slots.available_permits(), 1);
+    }
+}
 
 /// A session outlives the connections that carry it.
 pub struct SessionEntry {
