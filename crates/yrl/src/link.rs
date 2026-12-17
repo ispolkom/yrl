@@ -585,6 +585,37 @@ mod resource_tests {
     }
 
     #[tokio::test]
+    async fn split_duplex_preserves_vectored_frames_without_holding_a_turn_on_backpressure() {
+        use std::{future::Future, task::{Context, Waker}};
+        use tokio::io::AsyncReadExt;
+        let manager = Arc::new(ResourceManager::new(ResourceLimits {
+            network_write_quantum: 4096,
+            ..ResourceLimits::default()
+        }).unwrap());
+        let outbound = manager.try_network_connection(b"first-key", "first",).unwrap();
+        let other = manager.try_network_connection(b"other-key", "other",).unwrap();
+        let flow = outbound.flow();
+        let (stream, mut peer) = tokio::io::duplex(64);
+        let (_rd, mut wr) = tokio::io::split(stream);
+        assert!(wr.is_write_vectored());
+        let ciphertext = vec![0x51; 8200];
+        let mut pending = Box::pin(write_network_msg(&mut wr, &ciphertext, Some(&flow), false));
+        assert!(pending.as_mut().poll(&mut Context::from_waker(Waker::noop())).is_pending());
+        let other_flow = other.flow();
+        let granted = tokio::time::timeout(Duration::from_secs(2), other_flow.turn(true))
+            .await.expect("a blocked writer must not retain the dispatch turn").unwrap();
+        drop(granted);
+        let mut received = vec![0; ciphertext.len() + 2];
+        let (sent, read) = tokio::time::timeout(Duration::from_secs(2), async {
+            tokio::join!(pending, peer.read_exact(&mut received))
+        }).await.unwrap();
+        sent.unwrap();
+        read.unwrap();
+        assert_eq!(&received[..2], &8200u16.to_be_bytes());
+        assert_eq!(&received[2..], ciphertext.as_slice());
+    }
+
+    #[tokio::test]
     async fn network_prefix_and_ciphertext_share_the_same_logical_quanta() {
         use std::{io, pin::Pin, task::{Context, Poll}};
         struct PartialWriter {
