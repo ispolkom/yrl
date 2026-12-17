@@ -811,10 +811,19 @@ impl Client {
     }
 
     pub async fn ping(&self, payload: &[u8], timeout: Duration) -> Result<Vec<u8>> {
-        self.send(&Frame::new(wire::PING, 0, payload.to_vec())).await?;
-        match tokio::time::timeout(timeout, self.pongs.lock().await.recv()).await {
-            Ok(Some(f)) => Ok(f.payload),
-            _ => bail!("no pong"),
+        let result = tokio::time::timeout(timeout, async {
+            // Serialize the entire request, not just receipt of a pong.
+            // Waiting for another caller and Link backpressure share the deadline.
+            let mut replies = self.pongs.lock().await;
+            self.send(&Frame::new(wire::PING, 0, payload.to_vec())).await?;
+            match replies.recv().await {
+                Some(frame) => Ok(frame.payload),
+                None => bail!("no pong"),
+            }
+        }).await;
+        match result {
+            Ok(reply) => reply,
+            Err(_) => bail!("no pong"),
         }
     }
 
@@ -1560,6 +1569,31 @@ mod directory_budget_tests {
             lost: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             diagnostics,
         }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn ping_deadline_also_bounds_waiting_for_the_previous_ping() {
+        let client = local_exec_fixture();
+        let receiver = client.pongs.lock().await;
+        let began = tokio::time::Instant::now();
+        let result = tokio::time::timeout(
+            Duration::from_secs(1), client.ping(b"fixture", Duration::from_millis(10)),
+        ).await.expect("ping must honor its own deadline while waiting for the local receiver");
+        assert!(result.is_err());
+        assert_eq!(began.elapsed(), Duration::from_millis(10));
+        assert_eq!(client.link.unconfirmed().0, 0, "a waiting ping was not sent after its deadline");
+        drop(receiver);
+    }
+
+    #[tokio::test]
+    async fn ping_still_receives_a_local_pong_before_deadline() {
+        let client = local_exec_fixture();
+        let mut ping = Box::pin(client.ping(b"fixture", Duration::from_secs(2)));
+        let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
+        assert!(std::future::Future::poll(ping.as_mut(), &mut cx).is_pending());
+        assert_eq!(client.link.unconfirmed().0, 1);
+        client.pong_tx.try_send(Frame::new(wire::PONG, 0, b"fixture".to_vec())).unwrap();
+        assert_eq!(ping.await.unwrap(), b"fixture");
     }
 
     #[tokio::test]
