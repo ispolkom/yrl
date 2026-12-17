@@ -496,6 +496,24 @@ mod seal_parts_tests {
     }
 
     #[tokio::test]
+    async fn framed_ciphertext_reader_preserves_u16_ceiling_and_reports_truncation() {
+        let n = u16::MAX as usize;
+        let mut wire = u16::MAX.to_be_bytes().to_vec();
+        wire.extend_from_slice(&vec![0xff; n]);
+        wire.extend_from_slice(&[0, 5, 0x31]);
+        let mut source = wire.as_slice();
+        let mut buf = Vec::new();
+        read_msg_into(&mut source, &mut buf).await.unwrap();
+        assert_eq!(buf.len(), n);
+        assert!(buf.iter().all(|&b| b == 0xff));
+        let capacity = buf.capacity();
+        let err = read_msg_into(&mut source, &mut buf).await.unwrap_err();
+        assert_eq!(err.kind(), std::io::ErrorKind::UnexpectedEof);
+        assert_eq!(buf, [0x31, 0, 0, 0, 0]);
+        assert_eq!(buf.capacity(), capacity);
+    }
+
+    #[tokio::test]
     async fn framed_ciphertext_reader_reuses_capacity_without_exposing_old_bytes() {
         let mut wire = 4096u16.to_be_bytes().to_vec();
         wire.extend_from_slice(&vec![0x51; 4096]);
