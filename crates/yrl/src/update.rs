@@ -253,42 +253,59 @@ fn release_dir(root: &Path, n: u64) -> PathBuf {
     root.join("releases").join(format!("{n:020}"))
 }
 
-fn copy_file(from: &Path, to: &Path, mode: u32) -> Result<()> {
-    let m = fs::symlink_metadata(from)?;
-    if !m.is_file() || m.nlink() != 1 {
-        bail!("unsafe update artifact")
+fn copy_exact(source: impl Read, dest: &mut impl Write, len: u64) -> Result<()> {
+    let mut limited = source.take(len);
+    if std::io::copy(&mut limited, dest)? != len
+        || std::io::copy(&mut limited.into_inner().take(1), &mut std::io::sink())? != 0
+    {
+        bail!("artifact changed while staging");
+    }
+    Ok(())
+}
+
+fn copy_file(from: &Path, to: &Path, expected: Option<u64>) -> Result<()> {
+    let source = OpenOptions::new().read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC | libc::O_NONBLOCK)
+        .open(from)?;
+    let meta = source.metadata()?;
+    if !meta.is_file() || meta.nlink() != 1 {
+        bail!("unsafe update artifact");
+    }
+    let len = meta.len();
+    if expected.is_some_and(|size| size != len) {
+        bail!("artifact changed while staging");
+    }
+    // Only bundle artifacts, not metadata, can retain executable bits.
+    let mode = if expected.is_some() && meta.permissions().mode() & 0o111 != 0 {
+        0o755
+    } else {
+        0o644
     };
-    let b = fs::read(from)?;
-    if b.len() as u64 != m.len() {
-        bail!("artifact changed while staging")
-    };
-    let mut f = OpenOptions::new()
+    let mut dest = OpenOptions::new()
         .create_new(true)
         .write(true)
         .mode(mode)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC)
         .open(to)?;
-    f.write_all(&b)?;
-    f.sync_all()?;
-    Ok(())
+    let result = copy_exact(source, &mut dest, len).and_then(|_| dest.sync_all().map_err(Into::into));
+    if result.is_err() {
+        drop(dest);
+        let _ = fs::remove_file(to);
+    }
+    result
 }
 fn stage_bundle(bundle: &Path, stage: &Path, m: &crate::release::Manifest) -> Result<()> {
     fs::create_dir(stage)?;
     fs::set_permissions(stage, fs::Permissions::from_mode(0o755))?;
     let art = stage.join("artifacts");
     fs::create_dir(&art)?;
-    for (path, _, _) in &m.files {
-        let source = bundle.join("artifacts").join(path);
-        let executable = fs::symlink_metadata(&source)?.permissions().mode() & 0o111 != 0;
-        copy_file(
-            &source,
-            &art.join(path),
-            if executable { 0o755 } else { 0o644 },
-        )?;
+    for (path, size, _) in &m.files {
+        copy_file(&bundle.join("artifacts").join(path), &art.join(path), Some(*size))?;
     }
     let meta = stage.join("metadata");
     fs::create_dir(&meta)?;
     for name in ["manifest.txt", "manifest.sig", "delegation.txt"] {
-        copy_file(&bundle.join(name), &meta.join(name), 0o644)?;
+        copy_file(&bundle.join(name), &meta.join(name), None)?;
     }
     File::open(&art)?.sync_all()?;
     File::open(&meta)?.sync_all()?;
@@ -683,6 +700,39 @@ fn finish_rollback(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn exact_stage_copy_rejects_short_or_growing_input_without_writing_extra_bytes() {
+        let data = vec![b'X'; 192 * 1024];
+        let mut copied = Vec::new();
+        copy_exact(&data[..], &mut copied, data.len() as u64).unwrap();
+        assert_eq!(copied, data);
+        copied.clear();
+        assert!(copy_exact(&data[..], &mut copied, data.len() as u64 + 1).is_err());
+        assert_eq!(copied, data);
+        copied.clear();
+        assert!(copy_exact(&data[..], &mut copied, 4096).is_err());
+        assert_eq!(copied, data[..4096]);
+    }
+
+    #[test]
+    fn stage_copy_checks_artifact_length_and_preserves_existing_destination() {
+        let d = tempfile::tempdir().unwrap();
+        let source = d.path().join("source");
+        fs::write(&source, b"synthetic release bytes").unwrap();
+        fs::set_permissions(&source, fs::Permissions::from_mode(0o755)).unwrap();
+        let size = fs::metadata(&source).unwrap().len();
+        let artifact = d.path().join("artifact");
+        assert!(copy_file(&source, &artifact, Some(size + 1)).is_err());
+        assert!(!artifact.exists());
+        copy_file(&source, &artifact, Some(size)).unwrap();
+        assert_ne!(fs::metadata(&artifact).unwrap().permissions().mode() & 0o111, 0);
+        let meta = d.path().join("meta");
+        copy_file(&source, &meta, None).unwrap();
+        assert_eq!(fs::metadata(&meta).unwrap().permissions().mode() & 0o111, 0);
+        assert!(copy_file(&source, &artifact, Some(size)).is_err());
+        assert_eq!(fs::read(artifact).unwrap(), b"synthetic release bytes");
+    }
 
     #[test]
     fn r66_rollback_pointer_never_lowers_the_trusted_high_water_mark() {
