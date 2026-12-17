@@ -521,9 +521,8 @@ async fn write_network_msg<W: AsyncWrite + Unpin>(w: &mut W, data: &[u8], networ
     if data.is_empty() || data.len() > u16::MAX as usize {
         return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, "bad message length"));
     }
-    let mut out = (data.len() as u16).to_be_bytes().to_vec();
-    out.extend_from_slice(data);
-    network.write_all(w, &out, interactive).await?;
+    let prefix = (data.len() as u16).to_be_bytes();
+    network.write_length_prefixed(w, &prefix, data, interactive).await?;
     w.flush().await
 }
 
@@ -592,6 +591,9 @@ mod resource_tests {
             offered: Vec<usize>,
             bytes: Vec<u8>,
             flushed: bool,
+            vectored: bool,
+            vectored_calls: usize,
+            zero_vectored: bool,
         }
         impl AsyncWrite for PartialWriter {
             fn poll_write(
@@ -600,6 +602,21 @@ mod resource_tests {
                 self.offered.push(bytes.len());
                 let n = 3.min(bytes.len());
                 self.bytes.extend_from_slice(&bytes[..n]);
+                Poll::Ready(Ok(n))
+            }
+            fn is_write_vectored(&self) -> bool { self.vectored }
+
+            fn poll_write_vectored(
+                mut self: Pin<&mut Self>, _cx: &mut Context<'_>, parts: &[io::IoSlice<'_>],
+            ) -> Poll<io::Result<usize>> {
+                let offered = parts.iter().map(|p| p.len()).sum::<usize>();
+                self.offered.push(offered);
+                self.vectored_calls += 1;
+                if self.zero_vectored { return Poll::Ready(Ok(0)); }
+                // Exercise both a prefix-only partial write and the boundary to data.
+                let cap = if self.vectored_calls == 1 { 1 } else { 3 };
+                let n = cap.min(offered);
+                self.bytes.extend(parts.iter().flat_map(|p| p.iter().copied()).take(n));
                 Poll::Ready(Ok(n))
             }
             fn poll_flush(mut self: Pin<&mut Self>, _cx: &mut Context<'_>) -> Poll<io::Result<()>> {
@@ -617,14 +634,39 @@ mod resource_tests {
         }).unwrap());
         let route = manager.try_network_connection(b"test-key", "test-account").unwrap();
         let data = vec![0x5a; 8200];
-        let mut writer = PartialWriter { offered: Vec::new(), bytes: Vec::new(), flushed: false };
-        write_network_msg(&mut writer, &data, Some(&route.flow()), true).await.unwrap();
-        assert_eq!(&writer.bytes[..2], &8200u16.to_be_bytes());
-        assert_eq!(&writer.bytes[2..], &data);
-        assert!(writer.flushed);
-        // The two-byte prefix is included in the first 4096-byte quantum.
-        assert_eq!(writer.offered[0], 4096);
-        assert_eq!(writer.offered.iter().filter(|&&n| n == 4096).count(), 2);
+        for vectored in [false, true] {
+            let mut writer = PartialWriter { offered: Vec::new(), bytes: Vec::new(), flushed: false,
+                vectored, vectored_calls: 0, zero_vectored: false };
+            write_network_msg(&mut writer, &data, Some(&route.flow()), true).await.unwrap();
+            assert_eq!(&writer.bytes[..2], &8200u16.to_be_bytes());
+            assert_eq!(&writer.bytes[2..], &data);
+            assert!(writer.flushed);
+            // The two-byte prefix is included in the first 4096-byte quantum.
+            assert_eq!(writer.offered[0], 4096);
+            assert_eq!(writer.offered.iter().filter(|&&n| n == 4096).count(), 2);
+            assert_eq!(writer.vectored_calls, if vectored { 2 } else { 0 });
+        }
+
+        let mut stalled = PartialWriter { offered: Vec::new(), bytes: Vec::new(), flushed: false,
+            vectored: true, vectored_calls: 0, zero_vectored: true };
+        let error = write_network_msg(&mut stalled, &data, Some(&route.flow()), true).await.unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::WriteZero);
+        assert!(stalled.bytes.is_empty());
+        assert!(!stalled.flushed);
+
+        for quantum in [1, 2] {
+            let manager = Arc::new(ResourceManager::new(ResourceLimits {
+                network_write_quantum: quantum,
+                ..ResourceLimits::default()
+            }).unwrap());
+            let route = manager.try_network_connection(b"test-key", "test-account").unwrap();
+            let mut writer = PartialWriter { offered: Vec::new(), bytes: Vec::new(), flushed: false,
+                vectored: true, vectored_calls: 0, zero_vectored: false };
+            write_network_msg(&mut writer, &[7; 4], Some(&route.flow()), false).await.unwrap();
+            assert_eq!(writer.bytes, [0, 4, 7, 7, 7, 7]);
+            assert_eq!(writer.offered, vec![quantum; 6 / quantum]);
+            assert_eq!(writer.vectored_calls, 0);
+        }
     }
 
     #[tokio::test]

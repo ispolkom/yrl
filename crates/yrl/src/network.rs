@@ -128,6 +128,46 @@ impl NetworkFlow {
         Ok(())
     }
 
+    /// Write a length-prefixed message without copying the ciphertext when
+    /// the writer supports scatter/gather. The prefix occupies bytes in the
+    /// first quantum, exactly as with a contiguous frame.
+    pub(crate) async fn write_length_prefixed<W: AsyncWrite + Unpin>(
+        &self, w: &mut W, prefix: &[u8; 2], data: &[u8], interactive: bool,
+    ) -> std::io::Result<()> {
+        let quantum = self.scheduler.quantum;
+        if !w.is_write_vectored() || quantum <= prefix.len() {
+            let mut out = Vec::with_capacity(prefix.len() + data.len());
+            out.extend_from_slice(prefix);
+            out.extend_from_slice(data);
+            return self.write_all(w, &out, interactive).await;
+        }
+        let first = (quantum - prefix.len()).min(data.len());
+        let (mut front, rest) = data.split_at(first);
+        let mut head = prefix.as_slice();
+        let turn = self.turn(interactive).await.map_err(|_| std::io::Error::new(std::io::ErrorKind::BrokenPipe, "network scheduler closed"))?;
+        drop(turn);
+        while !head.is_empty() && !front.is_empty() {
+            use std::io::IoSlice;
+            let n = w.write_vectored(&[IoSlice::new(head), IoSlice::new(front)]).await?;
+            if n == 0 {
+                return Err(std::io::ErrorKind::WriteZero.into());
+            }
+            if n < head.len() {
+                head = &head[n..];
+            } else {
+                front = &front[n - head.len()..];
+                head = &[];
+            }
+        }
+        if !head.is_empty() {
+            w.write_all(head).await?;
+        }
+        if !front.is_empty() {
+            w.write_all(front).await?;
+        }
+        self.write_all(w, rest, interactive).await
+    }
+
     /// Charge already-read bytes through the same fair queue. This makes sustained inbound work
     /// yield between quanta and lets TCP/UDP backpressure propagate without holding a turn while an
     /// idle or slow peer is awaited.
