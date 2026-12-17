@@ -1,0 +1,109 @@
+{
+  "negative_controls": {
+    "audit_wait_under_ex": "DETECTED",
+    "child_wait_under_ex": "DETECTED",
+    "keylife_without_transaction": "DETECTED",
+    "ledger_before_ex": "DETECTED",
+    "stop_wait_under_ex": "DETECTED",
+    "transaction_after_sh": "DETECTED"
+  },
+  "positive_schedule": [
+    [
+      "updater",
+      "acquire",
+      "transaction"
+    ],
+    [
+      "service",
+      "acquire",
+      "gate_sh"
+    ],
+    [
+      "service",
+      "wait",
+      "child_exit"
+    ],
+    [
+      "service",
+      "release",
+      "gate_sh"
+    ],
+    [
+      "updater",
+      "acquire",
+      "gate_ex"
+    ],
+    [
+      "updater",
+      "acquire",
+      "ledger"
+    ],
+    [
+      "updater",
+      "release",
+      "ledger"
+    ],
+    [
+      "updater",
+      "release",
+      "gate_ex"
+    ],
+    [
+      "updater",
+      "wait",
+      "audit_ack"
+    ],
+    [
+      "updater",
+      "wait",
+      "service_stop"
+    ],
+    [
+      "updater",
+      "wait",
+      "child_exit"
+    ],
+    [
+      "updater",
+      "release",
+      "transaction"
+    ],
+    [
+      "recovery",
+      "acquire",
+      "transaction"
+    ],
+    [
+      "recovery",
+      "wait",
+      "audit_ack"
+    ],
+    [
+      "recovery",
+      "release",
+      "transaction"
+    ],
+    [
+      "keylife",
+      "acquire",
+      "transaction"
+    ],
+    [
+      "keylife",
+      "acquire",
+      "offline"
+    ],
+    [
+      "keylife",
+      "release",
+      "offline"
+    ],
+    [
+      "keylife",
+      "release",
+      "transaction"
+    ]
+  ],
+  "scope": "executable ownership model, not kernel lock or product process",
+  "status": "PASS"
+}

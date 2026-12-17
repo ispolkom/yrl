@@ -4,6 +4,8 @@
 
 **Уточнение CP0.1:** нижеследующие правила проверки являются обязательными; исходный CP0 parser их не выполнял. Результаты и пределы проверки приведены в [корректирующей ревизии](REV009_R2_CP0_1_CORRECTIVE_REVIEW.md). CP0 остаётся **INCOMPLETE** до независимой приёмки.
 
+**Уточнение CP0.2:** правила `YRL-ACTIVATION-1` ниже сохранены как исторический CP0/CP0.1 проект; они **не пригодны** для нескольких последовательных обновлений и не являются форматом product data. Новый изолированный кандидат `YRL-ACTIVATION-2` и инварианты переходов описаны в §8; см. [CP0.2 corrective review](REV009_R2_CP0_2_CORRECTIVE_REVIEW.md). Смешивать magic версий либо молча читать V1 как V2 запрещено.
+
 ## 1. Модель угроз и объекты
 
 Канонический каталог будущей реализации — `/var/lib/yrl-activation`, root:`yrl-serving`, mode `0750`; группа даёт пяти системным UID только чтение. В нём находятся `activation.lock` (стабильный inode, `0640`), `state.0`, `state.1` и `fence` (`0640`), root-owned. Службы не могут создавать, менять или удалять их. У всех чтений `O_NOFOLLOW|O_CLOEXEC`; проверяются владелец, mode, regular file, `nlink=1`, родительский каталог и предел размера. `activation.lock` никогда не заменяется; его удаление/подмена означает отказ и ручное восстановление. Root writer сериализуется отдельным каноническим transaction mutex; ни CLI-параметр `LEDGER`, ни `/opt/yrl/current` не меняют эти пути. Группа/права существуют **только в будущем дизайне**, штатные units сейчас не менялись.
@@ -69,3 +71,27 @@ Critical event `YRL-ACTIVATION-EVENT-1` содержит ровно `event` ∈ 
 ## 7. Критерии CP0
 
 См. [протокол прототипов](REV009_R2_CP0_PROTOTYPE_RESULTS.md). **PASS** означает только указанное свойство прототипа; **FAIL** — опровергнутое предположение; **BLOCKED** — недоступная среда; **NOT RUN** — неиспытанное поведение. CP0 не принят до независимого рассмотрения. К CP1 и продуктовой реализации по этой спецификации не переходить.
+
+## 8. CP0.2: непрерывность транзакции и Audit floor (экспериментальный кандидат)
+
+Новый state envelope сохраняет канонический JSON, checksum, ограничения 4096/4200 bytes и чередование slot по паритету `seq`, но использует magic **`YRL-ACTIVATION-2`**. Старый magic отвергается. Верхний объект состоит ровно из 20 ключей: `allowed_start`, `audit_floor_seq`, `audit_floor_sha256`, `audit_ready_seq`, `audit_tail_sha256`, `data_format`, `epoch`, `ledger_sha256`, `max_release`, `metadata_expiry`, `outcome`, `phase`, `seq`, `serving`, `source`, `target`, `time_floor`, `transaction_id`, `trust_sha256`. Типы, u64 границы и nested generation из §2 сохраняются. `outcome` ∈ `bootstrap|pending|forward|rollback`. `audit_floor_seq` — долговечный монотонный журналный максимум (0 при bootstrap), `audit_floor_sha256=null` только при 0; при одинаковом seq digest неизменен. Пара `audit_ready_seq`/`audit_tail_sha256` относится **только к текущей транзакции** и может сбрасываться в `SERVING→PREPARED` с новым T. ACK seq не превышает floor; при равенстве seq digests совпадают. При увеличении floor его digest должен быть сверён с реальным Audit, чего один state parser доказать не может.
+
+Значения `SERVING` при bootstrap: T/source/target/ACK `null`, `outcome=bootstrap`, `serving=allowed_start=G`. После успешного commit: T/source/target заданы, `outcome=forward`, `serving=allowed_start=target`, ACK задан. Закрытая подготовка: `outcome=pending`, `serving=null`; `PREPARED`/`CLOSED` не имеют `allowed_start` и transaction ACK; `OLD_STOPPED` имеет `allowed_start=target`, ACK ещё нет; с `AUDIT_H` ACK задан. `RECOVERY_REQUIRED` остаётся CLOSED и сохраняет уже полученный ACK/floor/allowed_start; произвольная потеря ACK в рамках того же T запрещена. Rollback G возможен только из раннего CLOSED до запуска H при независимом witness остановки/отсутствия H side effect, с тем же T, `outcome=rollback`, `serving=allowed_start=source`, старым epoch. Без witness admission остаётся CLOSED.
+
+Инварианты каждого соседнего state (`seq` строго +1) задаются таблицей. `I` — неизменно; `A` — изменение разрешено только с внешней проверкой; `R` — обязано измениться; `M` — монотонно; `Z` — разрешённый сброс. Не перечисленное поле неизменно.
+
+| Ребро | T/source/target/trust | epoch | serving/allowed_start | ledger SHA | Audit floor | transaction ACK | outcome |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| bootstrap `SERVING→SERVING` | I | I | I | I | M | I | I |
+| `SERVING→PREPARED` | новый T **R**, source=старое serving, target новый, trust I | I | serving→null, allowed→null **R** | A: проверенный intent ledger | M | Z: `null` | `pending` **R** |
+| `PREPARED→CLOSED` | I | I | I | I | M | I | I |
+| `CLOSED→OLD_STOPPED` | I | I | allowed=target **R** | I | M | I | I |
+| `OLD_STOPPED→AUDIT_H` | I | I | I | I | M + внешняя Audit сверка | ACK **R** | I |
+| `AUDIT_H→STARTING→READY→COMMITTING` | I | I | I | I | M | ACK monotonic | I |
+| `COMMITTING→SERVING(H)` | **I, включая T и source** | +1 **R** | serving=allowed=target **R** | A: проверенный commit ledger | M | ACK сохранён | `forward` **R** |
+| любая закрытая фаза→`RECOVERY_REQUIRED` и разрешённое возобновление | I | I | сохранение уже установленного allowed | I | M | сохранение полученного ACK | `pending` I |
+| ранний `CLOSED→SERVING(G)` rollback | I | I | serving=allowed=source **R** | I | M | ACK остаётся null | `rollback` **R**, внешний witness |
+
+`max_release`, `time_floor`, `metadata_expiry` и Audit floor монотонны на **каждом** ребре; `data_format` фиксирован без отдельной миграции. Сохранённые ACK seq/digest согласуются с floor. Для `OPEN` нужны совпадение fence с текущим `SERVING`, обе полные последовательные state записи и внешние verified `ledger_sha256`, `trust_sha256`, Audit floor; отсутствие любого witness даёт CLOSED. Локальный parser не может доказать подлинность ledger/Audit/trust или свидетельство безопасного rollback, а общий root rollback остаётся R4. Полный набор claim и миграция V1→V2 — предмет независимой ревизии; продуктовых данных этого формата сейчас нет.
+
+Audit recovery различает «не записано», «записано без доставленного ACK», «ACK доставлен, но не сохранён coordinator» и «ACK сохранён». Идемпотентный ключ `(T,event,state_seq)`, canonical digest и journal sequence должны сохраняться при повторе после crash. Coordinator не ждёт Audit ACK, остановки служб или дочерних процессов под EX/ledger lock. Конкурирующие updater/recovery/keylife сначала сериализуются transaction mutex. Экспериментальная SQLite модель CP0.2 проверяет эти правила только на уровне собственных процессов и не подменяет YRL Audit journal.

@@ -1,0 +1,10 @@
+test_audit_reset_and_rollback_protection (__main__.Continuity.test_audit_reset_and_rollback_protection) ... ok
+test_bootstrap_and_100_updates (__main__.Continuity.test_bootstrap_and_100_updates) ... ok
+test_external_witness_and_missing_slot (__main__.Continuity.test_external_witness_and_missing_slot) ... ok
+test_f05_f06_and_edge_mutations (__main__.Continuity.test_f05_f06_and_edge_mutations) ... ok
+test_recovery_edges_and_field_matrix (__main__.Continuity.test_recovery_edges_and_field_matrix) ... ok
+
+----------------------------------------------------------------------
+Ran 5 tests in 0.152s
+
+OK

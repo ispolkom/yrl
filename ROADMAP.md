@@ -1,5 +1,9 @@
 # YRL roadmap
 
+## REV-009-R2-CP0.2 (2026-12-17)
+
+[CP0.2 corrective review](docs/REV009_R2_CP0_2_CORRECTIVE_REVIEW.md) reproduces the transaction/source continuity defects, second-update Audit floor conflict, missing ACK-loss case and vacuous lock-order test. The proposed isolated V2 activation format and edge checks passed 100 successive updates plus state/recovery field mutations (6/6 in Python and `-O`); SQLite process-restart Audit model, resource ownership negative controls and nonempty gate load also passed in the guest. The next independent gate must review V2 schema and verify actual authenticated Audit ACK, ledger/trust/Audit witnesses, rollback safety and integrated locks before authorizing CP1. CP0 **INCOMPLETE**, CP1 **NOT RUN**, REV-009 **FAIL**. No product format or protocol changed.
+
 ## REV-009-R2-CP0.1 (2026-12-17)
 
 [Corrective review](docs/REV009_R2_CP0_1_CORRECTIVE_REVIEW.md) independently reproduced the CP0 gate measurement defect and three false `SERVING` parser results. A separate bounded admission probe and stricter activation parser passed isolated Debian VM checks, including 16/16 normal and optimized Python tests. The readiness/OPEN cycle is removed in the specification via a CLOSED-phase prepare binding; Audit, attestation, signed-claim and coordinator-slot experiments remain scoped models or temporary-process probes. Next gate is independent CP0.1 review of the format and actual cross-UID prepare IPC, Audit ACK/replay, root/unit/cgroup attestation, full signed claims and power-cut slot recovery. CP0 **INCOMPLETE**, CP1 **NOT RUN**, full REV-009 **FAIL**; no product change or production update.

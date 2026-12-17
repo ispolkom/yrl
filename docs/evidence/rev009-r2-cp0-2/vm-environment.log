@@ -1,0 +1,19 @@
+PRETTY_NAME="Debian GNU/Linux 12 (bookworm)"
+NAME="Debian GNU/Linux"
+VERSION_ID="12"
+VERSION="12 (bookworm)"
+VERSION_CODENAME=bookworm
+ID=debian
+HOME_URL="https://www.debian.org/"
+SUPPORT_URL="https://www.debian.org/support"
+BUG_REPORT_URL="https://bugs.debian.org/"
+Linux yrl-test-02 6.1.0-58-cloud-amd64 #1 SMP PREEMPT_DYNAMIC Debian 6.1.194-1 (2026-12-07) x86_64 GNU/Linux
+2
+               total        used        free      shared  buff/cache   available
+Mem:           1.9Gi       218Mi       1.7Gi       432Ki       104Mi       1.7Gi
+Swap:             0B          0B          0B
+inactive
+inactive
+inactive
+inactive
+inactive

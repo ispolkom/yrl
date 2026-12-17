@@ -1,0 +1,23 @@
+test_audit_reset_and_rollback_protection (__main__.Continuity.test_audit_reset_and_rollback_protection) ... ERROR
+test_bootstrap_and_100_updates (__main__.Continuity.test_bootstrap_and_100_updates) ... ok
+test_external_witness_and_missing_slot (__main__.Continuity.test_external_witness_and_missing_slot) ... ok
+test_f05_f06_and_edge_mutations (__main__.Continuity.test_f05_f06_and_edge_mutations) ... ok
+
+======================================================================
+ERROR: test_audit_reset_and_rollback_protection (__main__.Continuity.test_audit_reset_and_rollback_protection)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/cp02/rev009-r2-cp0-2/prototypes/test_activation_state_v2.py", line 77, in test_audit_reset_and_rollback_protection
+    new_attempt=update(rollback,3)[0];m.pair(rollback,new_attempt)
+                                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/tmp/cp02/rev009-r2-cp0-2/prototypes/activation_state_v2.py", line 112, in pair
+    need(a['serving']==b['source'] and b['epoch']==a['epoch'] and b['transaction_id']!=a['transaction_id'],'new transaction')
+  File "/tmp/cp02/rev009-r2-cp0-2/prototypes/activation_state_v2.py", line 26, in need
+    if not ok:raise Invalid(why)
+              ^^^^^^^^^^^^^^^^^^
+activation_state_v2.Invalid: new transaction
+
+----------------------------------------------------------------------
+Ran 4 tests in 0.096s
+
+FAILED (errors=1)

@@ -1,0 +1,56 @@
+{
+  "scenarios": {
+    "ack_lost": {
+      "after_events": 1,
+      "after_saved_ack": 1,
+      "before_events": 1,
+      "before_saved_ack": 0,
+      "digest": "39cd40fd387c46d513850e9132f32628f403780f4204e2a477256c56dba32271",
+      "first_exit": 72,
+      "restart_exit": 0,
+      "seq": 1
+    },
+    "after_write": {
+      "after_events": 1,
+      "after_saved_ack": 1,
+      "before_events": 1,
+      "before_saved_ack": 0,
+      "digest": "39cd40fd387c46d513850e9132f32628f403780f4204e2a477256c56dba32271",
+      "first_exit": 71,
+      "restart_exit": 0,
+      "seq": 1
+    },
+    "before_write": {
+      "after_events": 1,
+      "after_saved_ack": 1,
+      "before_events": 0,
+      "before_saved_ack": 0,
+      "digest": "39cd40fd387c46d513850e9132f32628f403780f4204e2a477256c56dba32271",
+      "first_exit": 70,
+      "restart_exit": 0,
+      "seq": 1
+    },
+    "delivered": {
+      "after_events": 1,
+      "after_saved_ack": 1,
+      "before_events": 1,
+      "before_saved_ack": 0,
+      "digest": "39cd40fd387c46d513850e9132f32628f403780f4204e2a477256c56dba32271",
+      "first_exit": 73,
+      "restart_exit": 0,
+      "seq": 1
+    },
+    "saved": {
+      "after_events": 1,
+      "after_saved_ack": 1,
+      "before_events": 1,
+      "before_saved_ack": 1,
+      "digest": "39cd40fd387c46d513850e9132f32628f403780f4204e2a477256c56dba32271",
+      "first_exit": 0,
+      "restart_exit": 0,
+      "seq": 1
+    }
+  },
+  "scope": "separate actual Python processes with SQLite FULL; not YRL Audit journal or authenticated ACK",
+  "status": "PASS"
+}

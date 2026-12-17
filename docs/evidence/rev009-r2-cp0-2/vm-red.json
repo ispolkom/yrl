@@ -1,0 +1,23 @@
+{
+  "f05_changed_T_verdict": "SERVING",
+  "f06_changed_source_verdict": "SERVING",
+  "f07_second_update": "Invalid: audit floor",
+  "f08_ack_loss_early_return": [
+    {
+      "line": 33,
+      "text": "if not ack:return None"
+    }
+  ],
+  "f09_empty_lock_model": [
+    {
+      "line": 46,
+      "text": "held=[]"
+    },
+    {
+      "line": 48,
+      "text": "check(not held,'lock held during '+action)"
+    }
+  ],
+  "load_guard_requires_processed_requests": false,
+  "source_head": "9ec1f0b6c196d7254f1e26cc82ca163050ff8ab2"
+}
