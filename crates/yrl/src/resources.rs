@@ -249,8 +249,10 @@ impl ResourceManager {
             account: account.to_string(),
             link: LinkBudget {
                 total: self.link_total.clone(),
-                key: self.key_memory(key),
-                account: self.account_memory(account),
+                principal: Arc::new(PrincipalPools {
+                    key: self.key_memory(key),
+                    account: self.account_memory(account),
+                }),
             },
         })
     }
@@ -391,12 +393,19 @@ impl Drop for NetworkConnectionPermit {
 #[derive(Clone)]
 pub struct LinkBudget {
     total: Arc<MemoryPool>,
+    principal: Arc<PrincipalPools>,
+}
+
+struct PrincipalPools {
     key: Arc<MemoryPool>,
     account: Arc<MemoryPool>,
 }
 
 pub struct LinkMemoryPermit {
     _permits: Vec<OwnedSemaphorePermit>,
+    // The manager indexes the outer pools with weak pointers, while the
+    // semaphore permits alone own only the inner semaphores.
+    _principal: Arc<PrincipalPools>,
 }
 
 struct MemoryPool {
@@ -425,7 +434,7 @@ impl LinkBudget {
         let mut permits = Vec::with_capacity(if interactive { 3 } else { 6 });
         if !interactive {
             permits.push(
-                self.key
+                self.principal.key
                     .non_interactive
                     .clone()
                     .acquire_many_owned(n)
@@ -433,7 +442,7 @@ impl LinkBudget {
                     .map_err(|_| ())?,
             );
             permits.push(
-                self.account
+                self.principal.account
                     .non_interactive
                     .clone()
                     .acquire_many_owned(n)
@@ -450,7 +459,7 @@ impl LinkBudget {
             );
         }
         permits.push(
-            self.key
+            self.principal.key
                 .all
                 .clone()
                 .acquire_many_owned(n)
@@ -458,7 +467,7 @@ impl LinkBudget {
                 .map_err(|_| ())?,
         );
         permits.push(
-            self.account
+            self.principal.account
                 .all
                 .clone()
                 .acquire_many_owned(n)
@@ -473,6 +482,30 @@ impl LinkBudget {
                 .await
                 .map_err(|_| ())?,
         );
-        Ok(LinkMemoryPermit { _permits: permits })
+        Ok(LinkMemoryPermit { _permits: permits, _principal: self.principal.clone() })
+    }
+}
+
+#[cfg(test)]
+mod link_pool_lifetime_tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn link_memory_charge_keeps_principal_pool_owners_alive() {
+        let manager = Arc::new(ResourceManager::default());
+        let session = manager.try_session(b"test-device", "test-account", 1, 1, 1).unwrap();
+        let budget = session.link_budget();
+        let key = Arc::downgrade(&budget.principal.key);
+        let account = Arc::downgrade(&budget.principal.account);
+        let charge = budget.reserve(4096, false).await.unwrap();
+        drop(budget);
+        drop(session);
+        assert!(key.upgrade().is_some(), "charge must keep the original key pool owner alive");
+        assert!(account.upgrade().is_some(), "charge must keep the original account pool owner alive");
+        assert_eq!(manager.usage().link_bytes, 4096);
+        drop(charge);
+        assert!(key.upgrade().is_none());
+        assert!(account.upgrade().is_none());
+        assert_eq!(manager.usage().link_bytes, 0);
     }
 }
