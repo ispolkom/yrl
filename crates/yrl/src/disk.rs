@@ -6,7 +6,7 @@
 use crate::identity::Target;
 use std::collections::{HashMap, HashSet};
 use std::ffi::{CString, OsStr, OsString};
-use std::io::{BufRead, BufReader, Read, Write};
+use std::io::{BufRead, BufReader, BufWriter, Read, Write};
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
@@ -635,9 +635,10 @@ fn persist(
         let mut rows: Vec<_> = records.values().collect();
         rows.sort_by_key(|r| r.token);
 
+        let mut writer = BufWriter::with_capacity(64 * 1024, &mut f);
         for r in rows {
             writeln!(
-                f,
+                writer,
                 "{} {} {} {} {} {} {}",
                 hex::encode(r.token),
                 hex::encode(&r.key),
@@ -649,6 +650,8 @@ fn persist(
             )?;
         }
 
+        writer.flush()?;
+        drop(writer);
         f.sync_all()?;
         std::fs::rename(&tmp, path)?;
 
