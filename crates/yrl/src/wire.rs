@@ -67,27 +67,37 @@ pub struct ExecReq {
     pub argv: Vec<Vec<u8>>,
 }
 
-impl ExecReq {
-    pub fn encode(&self) -> Result<Vec<u8>, WireError> {
-        if self.argv.is_empty() || self.argv.len() > MAX_ARGS {
+pub(crate) fn encode_exec_args<'a>(
+    request_id: u64,
+    timeout_ms: u32,
+    argv: impl ExactSizeIterator<Item = &'a [u8]> + Clone,
+) -> Result<Vec<u8>, WireError> {
+    let count = argv.len();
+    if count == 0 || count > MAX_ARGS {
+        return Err(WireError::TooLarge);
+    }
+    let size = argv.clone().try_fold(14usize, |size, arg| {
+        if arg.len() > MAX_ARG_LEN || size + 2 + arg.len() > MAX_FRAME - FRAME_HEADER_LEN {
             return Err(WireError::TooLarge);
         }
-        let size = self.argv.iter().try_fold(14usize, |size, arg| {
-            if arg.len() > MAX_ARG_LEN || size + 2 + arg.len() > MAX_FRAME - FRAME_HEADER_LEN {
-                return Err(WireError::TooLarge);
-            }
-            Ok(size + 2 + arg.len())
-        })?;
-        let mut v = Vec::with_capacity(size);
-        v.extend_from_slice(&self.request_id.to_be_bytes());
-        v.extend_from_slice(&self.timeout_ms.to_be_bytes());
-        v.extend_from_slice(&(self.argv.len() as u16).to_be_bytes());
-        for a in &self.argv {
-            v.extend_from_slice(&(a.len() as u16).to_be_bytes());
-            v.extend_from_slice(a);
-        }
-        Ok(v)
+        Ok(size + 2 + arg.len())
+    })?;
+    let mut v = Vec::with_capacity(size);
+    v.extend_from_slice(&request_id.to_be_bytes());
+    v.extend_from_slice(&timeout_ms.to_be_bytes());
+    v.extend_from_slice(&(count as u16).to_be_bytes());
+    for a in argv {
+        v.extend_from_slice(&(a.len() as u16).to_be_bytes());
+        v.extend_from_slice(a);
     }
+    Ok(v)
+}
+
+impl ExecReq {
+    pub fn encode(&self) -> Result<Vec<u8>, WireError> {
+        encode_exec_args(self.request_id, self.timeout_ms, self.argv.iter().map(Vec::as_slice))
+    }
+
     pub fn decode(b: &[u8]) -> Result<ExecReq, WireError> {
         if b.len() < 14 {
             return Err(WireError::Short);
@@ -258,6 +268,18 @@ pub fn decode_resize(b: &[u8]) -> Result<(u64, u16, u16), WireError> {
 #[cfg(test)]
 mod link_wire_size_tests {
     use super::*;
+
+    #[test]
+    fn borrowed_exec_encoding_matches_the_existing_bytes_and_limits() {
+        let argv = [b"a".as_slice(), b"b".as_slice()];
+        let bytes = encode_exec_args(1, 2, argv.iter().copied()).unwrap();
+        assert_eq!(bytes, [0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 2, 0, 2, 0, 1, b'a', 0, 1, b'b']);
+        let decoded = ExecReq::decode(&bytes).unwrap();
+        assert_eq!(decoded.encode().unwrap(), bytes);
+        let chunk = [7u8; MAX_ARG_LEN];
+        let over = [chunk.as_slice(); 17];
+        assert_eq!(encode_exec_args(1, 2, over.iter().copied()), Err(WireError::TooLarge));
+    }
 
     #[test]
     fn admitted_length_matches_the_unchanged_frame_bytes() {

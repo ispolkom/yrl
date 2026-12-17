@@ -4,7 +4,7 @@ use crate::crypto_profile::{Context as CryptoContext, Policy as CryptoPolicy, Pr
 use crate::key_types::KeyPair;
 use crate::link;
 use crate::session::{client_handshake_context, read_msg, write_msg, Secure, REKEY_EVERY};
-use crate::wire::{self, split_id, with_id, ExecReq, Frame};
+use crate::wire::{self, split_id, with_id, Frame};
 use anyhow::{bail, Result};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex as StdMutex};
@@ -829,8 +829,8 @@ impl Client {
     /// executes the command again; Executor returns the retained state instead.
     /// A concurrent local waiter for the same ID is refused rather than replaced.
     pub async fn exec_with_id(&self, id: u64, argv: &[&[u8]], timeout_ms: u32, wait: Duration) -> Result<ExecResult> {
-        let req = ExecReq { request_id: id, timeout_ms, argv: argv.iter().map(|a| a.to_vec()).collect() };
-        let request = req.encode().map_err(|e| anyhow::anyhow!("{e:?}"))?;
+        let request = wire::encode_exec_args(id, timeout_ms, argv.iter().copied())
+            .map_err(|e| anyhow::anyhow!("{e:?}"))?;
         let (tx, mut rx) = mpsc::channel(256);
         let pending = PendingReply::register(&self.waiting, id, tx).await?;
         self.send(&Frame::new(wire::EXEC_REQ, 0, request)).await?;
