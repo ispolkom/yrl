@@ -250,3 +250,29 @@ pub fn decode_resize(b: &[u8]) -> Result<(u64, u16, u16), WireError> {
     }
     Ok((u64::from_be_bytes(b[..8].try_into().unwrap()), rows, cols))
 }
+
+#[cfg(test)]
+mod link_wire_size_tests {
+    use super::*;
+
+    #[test]
+    fn admitted_length_matches_the_unchanged_frame_bytes() {
+        let f = Frame::new(STDOUT, 0x0102_0304, vec![0, 0x7f, 0xff]);
+        let golden = [3, 1, 2, 3, 4, 0, 0x7f, 0xff];
+        assert_eq!(f.encoded_len(), Ok(golden.len()));
+        assert_eq!(f.encode().unwrap(), golden);
+        assert_eq!(Frame::decode(&golden), Ok(f));
+        assert_eq!(Frame::new(PING, 0, vec![]).encoded_len(), Ok(5));
+    }
+
+    #[test]
+    fn admitted_frame_size_accepts_the_exact_limit_but_not_one_more_byte() {
+        let max = Frame::new(STDOUT, 1, vec![7; MAX_FRAME - 5]);
+        assert_eq!(max.encoded_len(), Ok(MAX_FRAME));
+        assert_eq!(Frame::decode(&max.encode().unwrap()), Ok(max));
+        let over = Frame::new(STDOUT, 1, vec![7; MAX_FRAME - 4]);
+        assert_eq!(over.encoded_len(), Err(WireError::TooLarge));
+        assert_eq!(over.encode(), Err(WireError::TooLarge));
+        assert_eq!(Frame::decode(&vec![0; MAX_FRAME + 1]), Err(WireError::TooLarge));
+    }
+}
