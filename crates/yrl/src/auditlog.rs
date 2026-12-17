@@ -452,13 +452,18 @@ pub(crate) fn make_signed_head(journal: Journal, seq: u64, hash: &Hash, key: &im
 
 pub fn parse_head(b: &[u8], journal: Journal, key: &impl Verify) -> Option<(u64, Hash)> {
     let t = std::str::from_utf8(b).ok()?;
-    let f: Vec<&str> = t.split_whitespace().collect();
-    if f.len() != 4 || f[0] != journal.file() {
+    let mut fields = t.split_whitespace();
+    if fields.next()? != journal.file() {
         return None;
     }
-    let seq: u64 = f[1].parse().ok()?;
-    let hash: Hash = hex::decode(f[2]).ok()?.try_into().ok()?;
-    let sig = hex::decode(f[3]).ok()?;
+    let seq: u64 = fields.next()?.parse().ok()?;
+    let hash = fields.next()?;
+    let signature = fields.next()?;
+    if hash.len() != 64 || signature.len() > MAX_FIELD * 2 || fields.next().is_some() {
+        return None;
+    }
+    let hash: Hash = hex::decode(hash).ok()?.try_into().ok()?;
+    let sig = hex::decode(signature).ok()?;
     key.verify_bytes(&checkpoint_message(journal, seq, &hash), &sig).ok()?;
     Some((seq, hash))
 }
@@ -486,7 +491,7 @@ pub(crate) fn verify_file(
     observe: impl FnMut(u64, Hash),
 ) -> Result<Report> {
     let file = crate::auditsegments::open_optional_file(path)?;
-    let head = crate::auditsegments::read_optional_file(head_path)?;
+    let head = crate::auditsegments::read_optional_head(head_path)?;
     match file {
         Some(file) => verify_reader_observing(BufReader::new(file), journal, key, head.as_deref(), observe)
             .with_context(|| format!("reading Audit file {}", path.display())),

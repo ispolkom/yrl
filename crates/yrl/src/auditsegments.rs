@@ -302,6 +302,21 @@ pub(crate) fn read_optional_file(path: &Path) -> Result<Option<Vec<u8>>> {
     Ok(Some(bytes))
 }
 
+// A signed checkpoint's signature is also a bounded record field. Allow
+// the hex representation plus sequence, journal, hash, and whitespace.
+const HEAD_FILE_LIMIT: usize = 2 * crate::auditlog::MAX_FIELD + 256;
+
+pub(crate) fn read_optional_head(path: &Path) -> Result<Option<Vec<u8>>> {
+    let Some(file) = open_optional_file(path)? else { return Ok(None) };
+    let mut bytes = Vec::new();
+    file.take((HEAD_FILE_LIMIT + 1) as u64).read_to_end(&mut bytes)
+        .with_context(|| format!("reading Audit head {}", path.display()))?;
+    if bytes.len() > HEAD_FILE_LIMIT {
+        bail!("oversized Audit head: {}", path.display());
+    }
+    Ok(Some(bytes))
+}
+
 pub fn safe_regular(path: &Path) -> Result<()> {
     let m = fs::symlink_metadata(path)?;
     if !m.is_file() || m.nlink() != 1 {
@@ -522,7 +537,7 @@ fn verify_archived_log(
     let mut reader = BufReader::new(DigestReader { inner: file, digest: blake3::Hasher::new() });
     let sought = point.and_then(|p| p.seq);
     let mut observed = None;
-    let report = match read_optional_file(head_path) {
+    let report = match read_optional_head(head_path) {
         Ok(head) => Ok(crate::auditlog::verify_reader_observing(&mut reader, seal.journal, key, head.as_deref(), |seq, hash| {
             if sought == Some(seq) {
                 observed = Some(hash);
@@ -634,6 +649,17 @@ pub fn verify_chain(dir: &Path, external: Option<&TrustAnchor>) -> Result<ChainR
 mod journal_read_diagnostic_tests {
     use super::*;
     use crate::{audit::AuditService, auditexport, auditlog};
+
+    #[test]
+    fn head_file_bounds_are_checked_separately_from_log_frames() {
+        let temp = tempfile::tempdir().unwrap();
+        let head = temp.path().join("test.head");
+        assert!(read_optional_head(&head).unwrap().is_none());
+        std::fs::write(&head, vec![b'X'; HEAD_FILE_LIMIT]).unwrap();
+        assert_eq!(read_optional_head(&head).unwrap().unwrap().len(), HEAD_FILE_LIMIT);
+        std::fs::OpenOptions::new().append(true).open(&head).unwrap().write_all(b"X").unwrap();
+        assert!(read_optional_head(&head).unwrap_err().to_string().contains("oversized Audit head"));
+    }
 
     #[test]
     fn audit_atomic_writer_cleans_only_its_failed_staging_file() {
