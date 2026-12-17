@@ -580,6 +580,35 @@ mod resource_tests {
     }
 
     #[tokio::test]
+    async fn replay_reuses_encoded_frame_and_keeps_one_charge_until_last_owner() {
+        let resources = Arc::new(ResourceManager::default());
+        let session = resources.try_session(b"device", "account", 1, 1, 1).unwrap();
+        let link = Link::new_budgeted(DEFAULT_WINDOW, session.link_budget());
+        let frame = Frame::new(crate::filewire::FILE_DATA, 9, vec![7; 4096]);
+        let encoded = frame.encode().unwrap();
+        link.push(&frame).await.unwrap();
+
+        let mut first_cursor = 0;
+        let Action::Send(0, original, Priority::Bulk) = link.next_action(&mut first_cursor, false) else {
+            panic!("expected original frame");
+        };
+        let mut replay_cursor = 0;
+        let Action::Send(0, replay, Priority::Bulk) = link.next_action(&mut replay_cursor, false) else {
+            panic!("expected unacknowledged frame");
+        };
+        assert_eq!((first_cursor, replay_cursor), (1, 1));
+        assert!(Arc::ptr_eq(&original, &replay));
+        assert_eq!(replay.bytes, encoded);
+        assert_eq!(resources.usage().link_bytes, encoded.len());
+        link.on_ack(1).unwrap();
+        assert_eq!(link.unconfirmed(), (0, 0));
+        drop(original);
+        assert_eq!(resources.usage().link_bytes, encoded.len());
+        drop(replay);
+        assert_eq!(resources.usage().link_bytes, 0);
+    }
+
+    #[tokio::test]
     async fn bulk_encoding_reservation_does_not_block_interactive_margin() {
         use std::{future::Future, task::{Context, Waker}};
         let link = Link::new(80);
