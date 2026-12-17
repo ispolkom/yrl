@@ -526,6 +526,59 @@ mod resource_tests {
     use super::*;
     use crate::resources::{ResourceLimits, ResourceManager};
 
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn concurrent_mixed_producers_preserve_window_and_release_all_charges() {
+        let manager = Arc::new(ResourceManager::default());
+        let session = manager.try_session(b"test-key", "test-account", 1, 1, 1).unwrap();
+        let window = 32 * 1024;
+        let link = Link::new_budgeted(window, session.link_budget());
+        let mut producers = tokio::task::JoinSet::new();
+        const PRODUCERS: usize = 4;
+        const PER_PRODUCER: usize = 80;
+        for stream in 0..PRODUCERS {
+            let tx = link.clone();
+            producers.spawn(async move {
+                // A fixed priority per stream permits checking its FIFO order.
+                let kind = if stream % 2 == 0 { crate::wire::PING } else { crate::filewire::FILE_DATA };
+                for order in 0..PER_PRODUCER {
+                    let mut payload = vec![0; 4096 + (order % 3) * 1024];
+                    payload[0] = order as u8;
+                    tx.push(&Frame::new(kind, stream as u32, payload)).await.unwrap();
+                }
+            });
+        }
+        let mut cursor = 0;
+        let mut next = [0; PRODUCERS];
+        tokio::time::timeout(Duration::from_secs(8), async {
+            while next.iter().sum::<usize>() < PRODUCERS * PER_PRODUCER {
+                let ready = link.wake.notified();
+                tokio::pin!(ready);
+                ready.as_mut().enable();
+                match link.next_action(&mut cursor, false) {
+                    Action::Send(seq, frame, _) => {
+                        let decoded = Frame::decode(&frame.bytes).unwrap();
+                        let stream = decoded.stream as usize;
+                        assert_eq!(decoded.payload[0] as usize, next[stream]);
+                        next[stream] += 1;
+                        let s = link.st.lock().unwrap();
+                        assert!(s.bytes + s.reserved <= window);
+                        drop(s);
+                        link.on_ack(seq + 1).unwrap();
+                    }
+                    Action::Idle => ready.await,
+                    _ => panic!("unexpected action in local queue fixture"),
+                }
+            }
+            while let Some(done) = producers.join_next().await {
+                done.unwrap();
+            }
+        }).await.unwrap();
+        assert_eq!(next, [PER_PRODUCER; PRODUCERS]);
+        assert_eq!(link.unconfirmed(), (0, 0));
+        assert_eq!(link.st.lock().unwrap().reserved, 0);
+        assert_eq!(manager.usage().link_bytes, 0);
+    }
+
     #[tokio::test]
     async fn bulk_encoding_reservation_does_not_block_interactive_margin() {
         use std::{future::Future, task::{Context, Waker}};
