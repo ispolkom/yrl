@@ -46,16 +46,13 @@ fn r65_signed_release_binds_the_complete_component_set_and_delegation() {
         yrl::release::verify_release(&artifacts, &manifest, &signature, &delegation, &trust, 500)
             .unwrap();
     assert_eq!(verified.number, 42);
-    std::fs::write(artifacts.join("yrld"), b"other release").unwrap();
-    assert!(yrl::release::verify_release(
-        &artifacts,
-        &manifest,
-        &signature,
-        &delegation,
-        &trust,
-        500
-    )
-    .is_err());
+    for changed in [b"DAEMON".as_slice(), b"other release".as_slice()] {
+        std::fs::write(artifacts.join("yrld"), changed).unwrap();
+        let err = yrl::release::verify_release(
+            &artifacts, &manifest, &signature, &delegation, &trust, 500,
+        ).unwrap_err();
+        assert!(err.to_string().contains("artifact mismatch: yrld"));
+    }
 }
 
 #[test]

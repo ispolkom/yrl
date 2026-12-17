@@ -3,7 +3,7 @@ use anyhow::{bail, Context, Result};
 use ed25519_dalek::{Signature, Signer, SigningKey, Verifier, VerifyingKey};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, File, OpenOptions};
-use std::io::Write;
+use std::io::{self, Read, Write};
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Component, Path};
 use zeroize::Zeroizing;
@@ -569,6 +569,30 @@ fn validate_rel(s: &str) -> Result<()> {
     Ok(())
 }
 
+fn open_artifact(path: &Path) -> Result<(File, fs::Metadata)> {
+    let file = OpenOptions::new().read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC | libc::O_NONBLOCK)
+        .open(path)?;
+    let meta = file.metadata()?;
+    if !meta.is_file() || meta.nlink() != 1 {
+        bail!("unsafe release artifact {}", path.display());
+    }
+    Ok((file, meta))
+}
+
+/// Hash exactly the promised extent and reject a short or longer stream.
+/// Probe at most one byte past the promised extent even if it is growing.
+fn digest_artifact(input: impl Read, size: u64) -> Result<[u8; 32]> {
+    let mut digest = blake3::Hasher::new();
+    let mut limited = input.take(size);
+    if io::copy(&mut limited, &mut digest)? != size
+        || io::copy(&mut limited.into_inner().take(1), &mut io::sink())? != 0
+    {
+        bail!("artifact size changed while reading");
+    }
+    Ok(*digest.finalize().as_bytes())
+}
+
 pub fn create_manifest(
     artifacts: &Path,
     number: u64,
@@ -602,17 +626,15 @@ pub fn create_manifest(
     let mut files = Vec::new();
     for e in fs::read_dir(artifacts)? {
         let e = e?;
-        let m = fs::symlink_metadata(e.path())?;
-        if !m.is_file() || m.nlink() != 1 {
-            bail!("release artifacts must be regular single-link files");
-        }
         let name = e
             .file_name()
             .into_string()
             .map_err(|_| anyhow::anyhow!("non-UTF8 artifact"))?;
         validate_rel(&name)?;
-        let bytes = fs::read(e.path())?;
-        files.push((name, m.len(), *blake3::hash(&bytes).as_bytes()));
+        let (file, meta) = open_artifact(&e.path())?;
+        let size = meta.len();
+        let digest = digest_artifact(file, size).with_context(|| format!("hashing release artifact: {name}"))?;
+        files.push((name, size, digest));
     }
     files.sort_by(|a, b| a.0.cmp(&b.0));
     if files.is_empty() {
@@ -702,10 +724,43 @@ pub fn verify_release(
     }
     for (path, size, hash) in &m.files {
         let p = artifacts.join(path);
-        let meta = fs::symlink_metadata(&p)?;
-        if meta.len() != *size || *blake3::hash(&fs::read(&p)?).as_bytes() != *hash {
+        let (file, meta) = open_artifact(&p)?;
+        if meta.len() != *size
+            || digest_artifact(file, *size).with_context(|| format!("hashing release artifact: {path}"))? != *hash
+        {
             bail!("release artifact mismatch: {path}");
         }
     }
     Ok(m)
+}
+
+#[cfg(test)]
+mod artifact_digest_tests {
+    use super::*;
+
+    #[test]
+    fn exact_artifact_digest_matches_batch_hash_and_refuses_short_input() {
+        let bytes = vec![87u8; 235_137];
+        assert_eq!(digest_artifact(&bytes[..], bytes.len() as u64).unwrap(), *blake3::hash(&bytes).as_bytes());
+        assert_eq!(digest_artifact(&[][..], 0).unwrap(), *blake3::hash(b"").as_bytes());
+        assert!(digest_artifact(&bytes[..], bytes.len() as u64 + 1).is_err());
+    }
+
+    #[test]
+    fn oversized_artifact_stops_at_first_extra_byte() {
+        struct Growing { got: usize, promised: usize }
+        impl Read for Growing {
+            fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
+                assert!(out.len() <= 128 * 1024, "unbounded read buffer");
+                self.got += out.len();
+                assert!(self.got <= self.promised + 1, "read more than the detection byte");
+                out.fill(87);
+                Ok(out.len())
+            }
+        }
+        let mut reader = Growing { got: 0, promised: 235_137 };
+        let expected = reader.promised as u64;
+        assert!(digest_artifact(&mut reader, expected).is_err());
+        assert_eq!(reader.got as u64, expected + 1);
+    }
 }
