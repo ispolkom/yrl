@@ -475,6 +475,60 @@ mod tests {
 
 
     #[test]
+    fn operation_journal_preserves_legacy_rows_and_completed_result() {
+        let d = tempfile::tempdir().unwrap();
+        let path = d.path().join("operations");
+        let account = hex::encode("fixture");
+        let digest = hex::encode([0x12; 32]);
+        let out = |id, state, suffix| format!("51 {account} {id} {KIND_EXEC} {digest} {} 42{suffix}", state as u8);
+        let legacy = out(1, State::Accepted, "");
+        let terminal = out(2, State::Completed, " -17");
+        let with_missing = out(3, State::Accepted, " -");
+        let mut f = std::fs::OpenOptions::new().create_new(true).write(true).mode(0o600).open(&path).unwrap();
+        write!(f, "{legacy}\r\n{terminal}\n{with_missing}").unwrap();
+        drop(f);
+        let got = read(&path).unwrap();
+        let k = |id| (vec![0x51], "fixture".into(), id);
+        assert_eq!(got.len(), 3);
+        assert_eq!(got[&k(1)].result, None);
+        assert_eq!(got[&k(2)].result, Some(-17));
+        assert_eq!(got[&k(3)].result, None);
+        std::fs::write(&path, format!("{legacy}\n{legacy}\n")).unwrap();
+        assert_eq!(read(&path).err().unwrap().to_string(), "duplicate operation record");
+        std::fs::write(&path, format!("{terminal} 42\n")).unwrap();
+        assert!(read(&path).is_err());
+    }
+
+    #[test]
+    #[ignore = "standalone RSS measurement; run explicitly in an isolated cloud environment"]
+    fn synthetic_opjournal_reader_peak_rss() {
+        let d = tempfile::tempdir().unwrap();
+        let path = d.path().join("operations");
+        let records = 100_000u64;
+        let key = hex::encode([0x51; 32]);
+        let digest = hex::encode([0x12; 32]);
+        let account = hex::encode("fixture");
+        {
+            let f = std::fs::OpenOptions::new().create_new(true).write(true).mode(0o600).open(&path).unwrap();
+            let mut writer = std::io::BufWriter::new(f);
+            for id in 0..records {
+                writeln!(writer, "{key} {account} {id} {KIND_EXEC} {digest} {} 42 -", State::Accepted as u8).unwrap();
+            }
+            writer.flush().unwrap();
+        }
+        let size = std::fs::metadata(&path).unwrap().len();
+        let started = std::time::Instant::now();
+        let got = read(&path).unwrap();
+        let time = started.elapsed();
+        assert_eq!(got.len(), records as usize);
+        assert!(got.contains_key(&(vec![0x51; 32], "fixture".into(), records-1)));
+        let mut stats = std::mem::MaybeUninit::<libc::rusage>::uninit();
+        assert_eq!(unsafe { libc::getrusage(libc::RUSAGE_SELF, stats.as_mut_ptr()) }, 0);
+        let stats = unsafe { stats.assume_init() };
+        println!("journal_bytes={size} records={records} maxrss_kib={} parse_ns={}", stats.ru_maxrss, time.as_nanos());
+    }
+
+    #[test]
     #[ignore = "standalone operation journal write measurement; Linux /proc receipts"]
     fn synthetic_opjournal_write_syscalls() {
         fn syscw() -> u64 {
