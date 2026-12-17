@@ -1,12 +1,11 @@
 #!/usr/bin/env python3
 """Validate the exact six-binary Linux preview input before packaging."""
-import hashlib
 import json
 import pathlib
 import re
 import sys
 
-from build_manifest import NAMED_ROLES
+from build_manifest import NAMED_ROLES, sha256 as digest
 
 NAMES = ("yrl", "yrld", "yrl-relay", "yrl-audit", "yrl-release", "yrl-update")
 HEX64 = re.compile(r"[0-9a-f]{64}\Z")
@@ -16,10 +15,6 @@ COMMIT = re.compile(r"[0-9a-f]{40}\Z")
 def require(condition, message):
     if not condition:
         raise ValueError(message)
-
-
-def digest(path):
-    return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
 def validate(release):

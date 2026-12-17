@@ -1,5 +1,7 @@
 """Package input checks must also run when Python assertions are disabled."""
 import copy
+import hashlib
+import io
 import json
 import pathlib
 import subprocess
@@ -7,7 +9,7 @@ import sys
 import tempfile
 import unittest
 
-from verify_deb_release import NAMES, validate
+from verify_deb_release import NAMES, digest, validate
 from build_manifest import NAMED_ROLES
 
 
@@ -72,6 +74,27 @@ class DebReleaseTests(unittest.TestCase):
             path.write_text(json.dumps(item))
             with self.subTest(field=field), self.assertRaisesRegex(ValueError, field):
                 validate(self.root)
+
+    def test_artifact_digest_uses_bounded_reads(self):
+        chunk = b"YRL synthetic release" * (64 * 1024)
+        blob = chunk + b"\x00tail"
+
+        class Bounded(io.BytesIO):
+            def read(self, size=-1):
+                if not 0 <= size <= 1024 * 1024:
+                    raise AssertionError("digest did not bound its reader")
+                return super().read(size)
+
+        class Artifact:
+            def open(self, mode):
+                if mode != "rb":
+                    raise AssertionError("digest must read binary")
+                return Bounded(blob)
+
+            def read_bytes(self):
+                raise AssertionError("digest tried to read entire artifact")
+
+        self.assertEqual(digest(Artifact()), hashlib.sha256(blob).hexdigest())
 
     def test_artifact_tampering_rejected(self):
         (self.root / "artifacts" / "yrld").write_bytes(b"tampered")
