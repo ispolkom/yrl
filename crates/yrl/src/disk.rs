@@ -682,6 +682,60 @@ mod tests {
     }
 
     #[test]
+    fn ledger_read_keeps_existing_record_and_line_ending_rules() {
+        let d = tempfile::tempdir().unwrap();
+        let ledger = d.path().join("ledger");
+        let p = vec![b'x'; 4095];
+        let first = format!("{} 00 616c696365 1 17 42 {}", hex::encode([1; 16]), hex::encode(&p));
+        let second = format!("{} 11 626f62 2 23 43 2f66696c65", hex::encode([2; 16]));
+        let mut f = std::fs::OpenOptions::new().create_new(true).write(true).mode(0o600).open(&ledger).unwrap();
+        write!(f, "{first}\r\n{second}").unwrap();
+        drop(f);
+        let got = read_ledger(&ledger).unwrap();
+        assert_eq!(got.len(), 2);
+        assert_eq!(got[&[1; 16]].path, p);
+        assert_eq!(got[&[2; 16]].account, "bob");
+
+        std::fs::write(&ledger, format!("{first}\n{first}\n")).unwrap();
+        let error = read_ledger(&ledger).err().unwrap();
+        assert_eq!(error.to_string(), "duplicate disk reservation");
+        std::fs::write(&ledger, format!("{first}\n\n")).unwrap();
+        assert!(read_ledger(&ledger).is_err());
+        let mut invalid_utf8 = format!("{first}\n").into_bytes();
+        invalid_utf8.push(0xff);
+        std::fs::write(&ledger, invalid_utf8).unwrap();
+        assert!(read_ledger(&ledger).is_err());
+    }
+
+    #[test]
+    #[ignore = "standalone RSS measurement; run explicitly in an isolated cloud environment"]
+    fn synthetic_disk_ledger_reader_peak_rss() {
+        let d = tempfile::tempdir().unwrap();
+        let ledger = d.path().join("ledger");
+        let row_count = 65_536u64;
+        let path_hex = hex::encode(vec![b'x'; 512]);
+        {
+            let f = std::fs::OpenOptions::new().create_new(true).write(true).mode(0o600).open(&ledger).unwrap();
+            let mut writer = std::io::BufWriter::new(f);
+            for row in 0..row_count {
+                writeln!(writer, "{row:032x} 00 616c696365 1 17 42 {path_hex}").unwrap();
+            }
+            writer.flush().unwrap();
+        }
+        let size = std::fs::metadata(&ledger).unwrap().len();
+        let started = std::time::Instant::now();
+        let got = read_ledger(&ledger).unwrap();
+        let time = started.elapsed();
+        assert_eq!(got.len(), row_count as usize);
+        assert!(got.contains_key(&(row_count as u128 - 1).to_be_bytes()));
+        // Linux reports KiB. Only this test is run in this process.
+        let mut stats = std::mem::MaybeUninit::<libc::rusage>::uninit();
+        assert_eq!(unsafe { libc::getrusage(libc::RUSAGE_SELF, stats.as_mut_ptr()) }, 0);
+        let stats = unsafe { stats.assume_init() };
+        println!("ledger_bytes={size} records={row_count} maxrss_kib={} parse_ns={}", stats.ru_maxrss, time.as_nanos());
+    }
+
+    #[test]
     fn rev004_new_reservation_requires_durable_ledger() {
         let d = tempfile::tempdir().unwrap();
 
