@@ -753,25 +753,40 @@ async fn handle(
 
 // ---------------------------------------------------------------- the part that reports
 
+type AuditConnection = (
+    Secure,
+    tokio::net::unix::OwnedReadHalf,
+    tokio::net::unix::OwnedWriteHalf,
+);
+
+type AuditConnectionCache = tokio::sync::Mutex<Option<AuditConnection>>;
+
+/// An exchange owns the stream until its response has been checked. Dropping
+/// this value (including async cancellation) closes the stream before another
+/// exchange can acquire the cache; an unfinished response is never reused.
+struct ConnectionExchange<'a, T> {
+    connection: Option<T>,
+    cache: tokio::sync::MutexGuard<'a, Option<T>>,
+}
+
+impl<'a, T> ConnectionExchange<'a, T> {
+    fn take(mut cache: tokio::sync::MutexGuard<'a, Option<T>>) -> Self {
+        let connection = cache.take();
+        Self { connection, cache }
+    }
+
+    fn keep(mut self) {
+        *self.cache = self.connection.take();
+    }
+}
+
 pub struct AuditClient {
     socket: PathBuf,
     key: KeyPair,
     audit_public: Vec<u8>,
-    conn: tokio::sync::Mutex<
-        Option<(
-            Secure,
-            tokio::net::unix::OwnedReadHalf,
-            tokio::net::unix::OwnedWriteHalf,
-        )>,
-    >,
+    conn: AuditConnectionCache,
     /// Critical records never wait behind the bounded ordinary-event backlog.
-    critical_conn: tokio::sync::Mutex<
-        Option<(
-            Secure,
-            tokio::net::unix::OwnedReadHalf,
-            tokio::net::unix::OwnedWriteHalf,
-        )>,
-    >,
+    critical_conn: AuditConnectionCache,
     /// events that could not be delivered while the audit process was away
     lost: AtomicU64,
     timeout: Duration,
@@ -792,19 +807,12 @@ impl AuditClient {
         })
     }
 
-    async fn send_once_on(
+    async fn begin_exchange<'a>(
         &self,
-        conn: &tokio::sync::Mutex<
-            Option<(
-                Secure,
-                tokio::net::unix::OwnedReadHalf,
-                tokio::net::unix::OwnedWriteHalf,
-            )>,
-        >,
-        ev: &Event,
-    ) -> Result<u64> {
-        let mut g = conn.lock().await;
-        if g.is_none() {
+        cache: &'a AuditConnectionCache,
+    ) -> Result<ConnectionExchange<'a, AuditConnection>> {
+        let mut exchange = ConnectionExchange::take(cache.lock().await);
+        if exchange.connection.is_none() {
             let mut s =
                 tokio::time::timeout(self.timeout, UnixStream::connect(&self.socket)).await??;
             let sec = tokio::time::timeout(
@@ -813,9 +821,14 @@ impl AuditClient {
             )
             .await??;
             let (r, w) = s.into_split();
-            *g = Some((sec, r, w));
+            exchange.connection = Some((sec, r, w));
         }
-        let (sec, rd, wr) = g.as_mut().unwrap();
+        Ok(exchange)
+    }
+
+    async fn send_once_on(&self, cache: &AuditConnectionCache, ev: &Event) -> Result<u64> {
+        let mut exchange = self.begin_exchange(cache).await?;
+        let (sec, rd, wr) = exchange.connection.as_mut().expect("exchange has a connection");
         let r: Result<u64> = async {
             tokio::time::timeout(
                 self.timeout,
@@ -833,8 +846,8 @@ impl AuditClient {
             Ok(u64::from_be_bytes(f.payload[..8].try_into().unwrap()))
         }
         .await;
-        if r.is_err() {
-            *g = None; // the next attempt starts a new connection
+        if r.is_ok() {
+            exchange.keep();
         }
         r
     }
@@ -881,19 +894,8 @@ impl AuditClient {
 
     /// Fetches a signed checkpoint over the authenticated local Noise channel.
     pub async fn fetch_anchor(&self) -> Result<Vec<u8>> {
-        let mut g = self.critical_conn.lock().await;
-        if g.is_none() {
-            let mut s =
-                tokio::time::timeout(self.timeout, UnixStream::connect(&self.socket)).await??;
-            let sec = tokio::time::timeout(
-                self.timeout,
-                client_handshake(&mut s, &self.key, &self.audit_public, REKEY_EVERY),
-            )
-            .await??;
-            let (r, w) = s.into_split();
-            *g = Some((sec, r, w));
-        }
-        let (sec, rd, wr) = g.as_mut().unwrap();
+        let mut exchange = self.begin_exchange(&self.critical_conn).await?;
+        let (sec, rd, wr) = exchange.connection.as_mut().expect("exchange has a connection");
         let result: Result<Vec<u8>> = async {
             tokio::time::timeout(
                 self.timeout,
@@ -907,26 +909,15 @@ impl AuditClient {
             Ok(f.payload)
         }
         .await;
-        if result.is_err() {
-            *g = None;
+        if result.is_ok() {
+            exchange.keep();
         }
         result
     }
 
     pub async fn sign_export_digest(&self, digest: [u8; 32]) -> Result<Vec<u8>> {
-        let mut g = self.critical_conn.lock().await;
-        if g.is_none() {
-            let mut s =
-                tokio::time::timeout(self.timeout, UnixStream::connect(&self.socket)).await??;
-            let sec = tokio::time::timeout(
-                self.timeout,
-                client_handshake(&mut s, &self.key, &self.audit_public, REKEY_EVERY),
-            )
-            .await??;
-            let (r, w) = s.into_split();
-            *g = Some((sec, r, w));
-        }
-        let (sec, rd, wr) = g.as_mut().unwrap();
+        let mut exchange = self.begin_exchange(&self.critical_conn).await?;
+        let (sec, rd, wr) = exchange.connection.as_mut().expect("exchange has a connection");
         let result: Result<Vec<u8>> = async {
             tokio::time::timeout(
                 self.timeout,
@@ -943,8 +934,8 @@ impl AuditClient {
             Ok(f.payload)
         }
         .await;
-        if result.is_err() {
-            *g = None;
+        if result.is_ok() {
+            exchange.keep();
         }
         result
     }
@@ -967,6 +958,34 @@ pub fn exists(dir: &Path) -> bool {
 #[cfg(test)]
 mod overload_tests {
     use super::*;
+
+    #[tokio::test]
+    async fn audit_exchange_closes_on_cancellation_and_reuses_only_completed_work() {
+        struct Probe(Arc<AtomicU64>);
+        impl Drop for Probe {
+            fn drop(&mut self) {
+                self.0.fetch_add(1, SeqCst);
+            }
+        }
+
+        let dropped = Arc::new(AtomicU64::new(0));
+        let cache = Arc::new(tokio::sync::Mutex::new(Some(Probe(dropped.clone()))));
+        // A successful exchange can return the same resource for reuse.
+        ConnectionExchange::take(cache.lock().await).keep();
+        assert_eq!(dropped.load(SeqCst), 0);
+        let (began, running) = tokio::sync::oneshot::channel();
+        let working_cache = cache.clone();
+        let task = tokio::spawn(async move {
+            let _unfinished = ConnectionExchange::take(working_cache.lock().await);
+            began.send(()).unwrap();
+            std::future::pending::<()>().await;
+        });
+        tokio::time::timeout(Duration::from_secs(2), running).await.unwrap().unwrap();
+        task.abort();
+        assert!(task.await.unwrap_err().is_cancelled());
+        assert!(cache.lock().await.is_none());
+        assert_eq!(dropped.load(SeqCst), 1);
+    }
 
     #[test]
     fn failed_checkpoint_publication_closes_all_direct_mutation_paths() {
