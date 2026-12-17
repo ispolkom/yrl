@@ -1479,10 +1479,91 @@ fn decode_directory_batch(bytes: &[u8], remaining: usize) -> Result<Vec<crate::f
     crate::fswire::decode_entries(bytes).map_err(|e| anyhow::anyhow!("{e:?}"))
 }
 
+struct PendingDirectoryCall {
+    waiting: Arc<Mutex<HashMap<u64, mpsc::Sender<Frame>>>>,
+    id: u64,
+    runtime: tokio::runtime::Handle,
+    armed: bool,
+}
+
+impl PendingDirectoryCall {
+    async fn register(
+        waiting: &Arc<Mutex<HashMap<u64, mpsc::Sender<Frame>>>>,
+        id: u64,
+        tx: mpsc::Sender<Frame>,
+    ) -> Self {
+        let runtime = tokio::runtime::Handle::current();
+        waiting.lock().await.insert(id, tx);
+        Self { waiting: waiting.clone(), id, runtime, armed: true }
+    }
+
+    async fn finish(mut self) {
+        self.waiting.lock().await.remove(&self.id);
+        self.armed = false;
+    }
+
+    fn remove(&self) -> bool {
+        if let Ok(mut waiting) = self.waiting.try_lock() {
+            waiting.remove(&self.id);
+            true
+        } else {
+            false
+        }
+    }
+}
+
+impl Drop for PendingDirectoryCall {
+    fn drop(&mut self) {
+        if self.armed && !self.remove() {
+            let waiting = self.waiting.clone();
+            let id = self.id;
+            // Captured at registration so cleanup does not rely on the
+            // cancelling caller still being on a runtime thread.
+            self.runtime.spawn(async move { waiting.lock().await.remove(&id); });
+        }
+    }
+}
+
 #[cfg(test)]
 mod directory_budget_tests {
     use super::*;
     use crate::fswire::{encode_entries, DirEntry, Kind};
+
+    #[tokio::test]
+    async fn directory_waiter_is_removed_synchronously_without_contention() {
+        let waiting = Arc::new(Mutex::new(HashMap::new()));
+        let (tx, _rx) = mpsc::channel(1);
+        let guard = PendingDirectoryCall::register(&waiting, 4, tx).await;
+        assert!(waiting.lock().await.contains_key(&4));
+        drop(guard);
+        assert!(waiting.lock().await.is_empty());
+    }
+
+    #[tokio::test]
+    async fn cancelled_directory_waiter_is_removed_even_when_registry_is_busy() {
+        let waiting = Arc::new(Mutex::new(HashMap::new()));
+        let registry = waiting.clone();
+        let (entered, registered) = tokio::sync::oneshot::channel();
+        let task = tokio::spawn(async move {
+            let (tx, _rx) = mpsc::channel(1);
+            let _guard = PendingDirectoryCall::register(&registry, 7, tx).await;
+            entered.send(()).unwrap();
+            std::future::pending::<()>().await;
+        });
+        tokio::time::timeout(Duration::from_secs(2), registered).await.unwrap().unwrap();
+        let lock = waiting.lock().await;
+        assert!(lock.contains_key(&7));
+        task.abort();
+        assert!(task.await.unwrap_err().is_cancelled());
+        // The cancellation ran while the lock was held, forcing deferred cleanup.
+        assert!(lock.contains_key(&7));
+        drop(lock);
+        tokio::time::timeout(Duration::from_secs(2), async {
+            while waiting.lock().await.contains_key(&7) {
+                tokio::task::yield_now().await;
+            }
+        }).await.unwrap();
+    }
 
     #[test]
     fn directory_batch_admission_uses_the_remaining_entries() {
@@ -1509,7 +1590,7 @@ impl Client {
         let id = self.next_id.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         let req = FsReq { id, op, a: a.to_vec(), b: b.to_vec() }.encode().map_err(|e| anyhow::anyhow!("{e:?}"))?;
         let (tx, mut rx) = mpsc::channel(256);
-        self.waiting.lock().await.insert(id, tx);
+        let pending = PendingDirectoryCall::register(&self.waiting, id, tx).await;
         let r = async {
             self.send(&Frame::new(FS_REQ, 0, req)).await?;
             let mut all = Vec::new();
@@ -1529,7 +1610,7 @@ impl Client {
             }
         }
         .await;
-        self.waiting.lock().await.remove(&id);
+        pending.finish().await;
         r
     }
     async fn fs_call(&self, op: u8, a: &[u8], b: &[u8], wait: Duration) -> Result<Vec<crate::fswire::DirEntry>> {
