@@ -1098,12 +1098,21 @@ async fn read_pty_until(
     wait: Duration,
 ) -> Result<String> {
     let mut got = Vec::new();
+    let ascii_needle = needle.is_ascii();
     tokio::time::timeout(wait, async {
         loop {
             match next().await {
                 PtyEvent::Output(bytes) => {
+                    // Earlier ASCII bytes have already been checked. Keep
+                    // only enough overlap for a match straddling this chunk.
+                    // Lossy UTF-8 cannot turn a non-ASCII byte into ASCII.
+                    let start = if ascii_needle {
+                        got.len().saturating_sub(needle.len().saturating_sub(1))
+                    } else {
+                        0
+                    };
                     got.extend_from_slice(&bytes);
-                    if String::from_utf8_lossy(&got).contains(needle) {
+                    if String::from_utf8_lossy(&got[start..]).contains(needle) {
                         return Ok(String::from_utf8_lossy(&got).into_owned());
                     }
                 }
@@ -1125,6 +1134,47 @@ mod pty_diagnostic_tests {
     const OUTPUT: &str = "synthetic terminal output fixture";
     const NEEDLE: &str = "synthetic search input fixture";
     const PEER: &str = "synthetic remote error fixture";
+
+    #[tokio::test]
+    async fn pty_search_handles_split_markers_and_preserves_lossy_utf8() {
+        let cases = [
+            (vec![vec![0xff, b'A', b'B'], b"CD".to_vec()], "ABCD", "�ABCD"),
+            (vec![vec![b'a', 0xc3], vec![0xa9]], "é", "aé"),
+        ];
+        for (pieces, needle, expected) in cases {
+            let mut queue = pieces.into_iter().map(PtyEvent::Output);
+            let got = read_pty_until(
+                async || queue.next().unwrap(), needle, Duration::from_secs(2),
+            ).await.unwrap();
+            assert_eq!(got, expected);
+        }
+    }
+
+    #[tokio::test]
+    #[ignore = "synthetic PTY marker timing fixture"]
+    async fn pty_marker_search_timing() {
+        for run in 0..6 {
+            let mut chunks = 0;
+            let start = std::time::Instant::now();
+            let text = read_pty_until(
+                async || {
+                    chunks += 1;
+                    if chunks <= 2048 {
+                        PtyEvent::Output(vec![b'a'; 1024])
+                    } else {
+                        PtyEvent::Output(b"pty-ready".to_vec())
+                    }
+                },
+                "pty-ready",
+                Duration::from_secs(8),
+            ).await.unwrap();
+            assert_eq!(text.len(), 2048 * 1024 + 9);
+            assert!(text.ends_with("pty-ready"));
+            if run != 0 {
+                println!("pty marker run={run} elapsed_ns={}", start.elapsed().as_nanos());
+            }
+        }
+    }
 
     #[tokio::test]
     async fn pty_failures_do_not_format_stream_search_or_peer_text() {
