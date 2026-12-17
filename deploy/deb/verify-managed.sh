@@ -29,5 +29,7 @@ for service in audit broker executor firewall gatekeeper update; do
   pid=$(systemctl show "yrl-$service.service" --property=MainPID --value) || fail "cannot inspect yrl-$service.service"
   case "$pid" in ''|0) continue;; *[!0-9]*) fail "invalid yrl-$service MainPID";; esac
   [ -f "/proc/$pid/exe" ] || fail "missing yrl-$service executable"
-  cmp -s "/usr/lib/yrl/bootstrap/yrld" "/proc/$pid/exe" || fail "running yrl-$service differs from package"
+  expected=yrld
+  [ "$service" != update ] || expected=yrl-update
+  cmp -s "/usr/lib/yrl/bootstrap/$expected" "/proc/$pid/exe" || fail "running yrl-$service differs from package"
 done
