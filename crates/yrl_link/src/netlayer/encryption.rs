@@ -578,24 +578,37 @@ mod tests {
 
     #[test]
     fn test_session_establishment() {
-        use crate::core::NodeIdentity;
+        let (a_id, b_id, other_id) = (HashId([1; 32]), HashId([2; 32]), HashId([3; 32]));
+        let peer_a = PeerInfo::new(a_id, "127.0.0.1:9000");
+        let peer_b = PeerInfo::new(b_id, "127.0.0.1:9001");
+        let other_peer = PeerInfo::new(other_id, "127.0.0.1:9002");
 
-        let identity_a = NodeIdentity::new();
-        let identity_b = NodeIdentity::new();
+        let mut manager_a = EncryptionManager::new(a_id);
+        let mut manager_b = EncryptionManager::new(b_id);
+        let other = EncryptionManager::new(other_id);
 
-        let mut manager_a = EncryptionManager::new(identity_a.node_id());
-        let mut manager_b = EncryptionManager::new(identity_b.node_id());
+        // Give B a different session history: version counters are local.
+        manager_b
+            .handle_key_exchange(&other_peer, &other.local_keys.public)
+            .expect("B must establish its unrelated session");
 
-        let peer_a = PeerInfo::new(identity_a.node_id(), "127.0.0.1:9000");
-        let peer_b = PeerInfo::new(identity_b.node_id(), "127.0.0.1:9001");
+        let version_a = manager_a
+            .handle_key_exchange(&peer_b, &manager_b.local_keys.public)
+            .expect("A must establish a session with B");
+        let version_b = manager_b
+            .handle_key_exchange(&peer_a, &manager_a.local_keys.public)
+            .expect("B must establish a session with A");
 
-        // Exchange keys
-        manager_a.handle_key_exchange(&peer_b, &manager_b.local_keys.public);
-        manager_b.handle_key_exchange(&peer_a, &manager_a.local_keys.public);
-
-        // Both should have sessions
-        assert!(manager_a.has_session(&peer_b));
-        assert!(manager_b.has_session(&peer_a));
+        let session_a = manager_a.sessions.get(&b_id).expect("A must store B's session");
+        let session_b = manager_b.sessions.get(&a_id).expect("B must store A's session");
+        assert_eq!(version_a, session_a.version);
+        assert_eq!(version_b, session_b.version);
+        assert_ne!(version_a, version_b, "different local session histories");
+        // Use a boolean assertion so a failure does not print the key bytes.
+        assert!(
+            session_a.key.key == session_b.key.key,
+            "both peers must derive the same session key"
+        );
     }
 
     #[test]
