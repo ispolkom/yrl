@@ -5,8 +5,8 @@ use anyhow::{bail, Context, Result};
 use crate::auditsign::{Public, Purpose, Verify};
 use std::fs::{self, File, OpenOptions};
 use std::io::{BufRead, BufReader, Read, Write};
-use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
-use std::path::Path;
+use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
+use std::path::{Path, PathBuf};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Outcome {
@@ -99,12 +99,36 @@ fn copy_snapshot_file(input: impl Read, mut output: impl Write, expected: u64) -
     Ok(())
 }
 
-fn copy_snapshot(source: &Path, stage: &Path) -> Result<()> {
-    fs::create_dir(stage)?;
-    fs::set_permissions(stage, fs::Permissions::from_mode(0o700))?;
-    let out = stage.join("audit");
-    fs::create_dir(&out)?;
-    fs::set_permissions(&out, fs::Permissions::from_mode(0o700))?;
+struct OwnedAuditStage {
+    path: PathBuf,
+    published: bool,
+}
+
+impl OwnedAuditStage {
+    fn create(path: PathBuf) -> Result<Self> {
+        // Only a directory this call actually created may be cleaned up.
+        fs::DirBuilder::new().mode(0o700).create(&path)?;
+        Ok(Self { path, published: false })
+    }
+
+    fn publish_to(&mut self, destination: &Path) -> Result<()> {
+        fs::rename(&self.path, destination)?;
+        self.published = true;
+        Ok(())
+    }
+}
+
+impl Drop for OwnedAuditStage {
+    fn drop(&mut self) {
+        if !self.published {
+            let _ = fs::remove_dir_all(&self.path);
+        }
+    }
+}
+
+fn populate_snapshot(source: &Path, stage: &OwnedAuditStage) -> Result<()> {
+    let out = stage.path.join("audit");
+    fs::DirBuilder::new().mode(0o700).create(&out)?;
     fn copy_dir(
         src: &Path,
         dst: &Path,
@@ -296,22 +320,20 @@ where
     for attempt in 0..3u32 {
         let stage =
             destination.with_extension(format!("audit-export-{}-{attempt}", std::process::id()));
-        if stage.exists() {
-            bail!("Audit export staging path already exists");
-        }
+        let mut stage = OwnedAuditStage::create(stage).context("cannot reserve Audit export staging")?;
         let result = async {
-            copy_snapshot(source, &stage)?;
-            let (outcome, detail) = verify(&stage, None);
+            populate_snapshot(source, &stage)?;
+            let (outcome, detail) = verify(&stage.path, None);
             if matches!(outcome, Outcome::Damaged | Outcome::Unverifiable) {
                 bail!("inconsistent live snapshot: {detail}");
             }
-            write_ndjson(&stage)?;
-            let body = manifest(&stage)?;
+            write_ndjson(&stage.path)?;
+            let body = manifest(&stage.path)?;
             let auth = sign(*blake3::hash(&body).as_bytes()).await?;
-            auditsegments::atomic_write(&stage.join("manifest.txt"), &body, 0o600)?;
-            auditsegments::atomic_write(&stage.join("manifest.auth"), &auth, 0o600)?;
-            verify_export(&stage)?;
-            fs::rename(&stage, destination)?;
+            auditsegments::atomic_write(&stage.path.join("manifest.txt"), &body, 0o600)?;
+            auditsegments::atomic_write(&stage.path.join("manifest.auth"), &auth, 0o600)?;
+            verify_export(&stage.path)?;
+            stage.publish_to(destination)?;
             File::open(
                 destination
                     .parent()
@@ -324,10 +346,9 @@ where
         match result {
             Ok(()) => return Ok(()),
             Err(e) => {
-                let _ = fs::remove_dir_all(&stage);
                 // A definite refusal is not a racing snapshot. Repeating it
                 // would copy and parse the same potentially large journal.
-                if e.is::<crate::audit::AuditExportRefused>() || attempt == 2 {
+                if stage.published || e.is::<crate::audit::AuditExportRefused>() || attempt == 2 {
                     return Err(e);
                 }
             }
@@ -382,6 +403,53 @@ mod snapshot_diagnostic_tests {
         }).await.unwrap();
         assert_eq!(calls.get(), 2);
         verify_export_pinned(&dest, &svc.verifying_key()).unwrap();
+    }
+
+    #[tokio::test]
+    async fn audit_export_cancellation_removes_only_its_created_staging() {
+        let root = tempfile::tempdir().unwrap();
+        let state = root.path().join("state");
+        let dest = root.path().join("export");
+        let svc = AuditService::open(&state, 100).unwrap();
+        svc.seal().unwrap();
+        let stage = dest.with_extension(format!("audit-export-{}-0", std::process::id()));
+        let entered_signer = std::cell::Cell::new(false);
+        {
+            let pending = export_with_signer(&state, &dest, |_| {
+                entered_signer.set(true);
+                std::future::pending()
+            });
+            tokio::pin!(pending);
+            tokio::select! {
+                biased;
+                _ = &mut pending => panic!("fixture signer should be pending"),
+                _ = std::future::ready(()) => {}
+            }
+            assert!(entered_signer.get());
+            assert!(stage.join("events.ndjson").is_file());
+        }
+        assert!(!stage.exists());
+        assert!(!dest.exists());
+        assert!(state.join("audit/security.head").is_file());
+    }
+
+    #[tokio::test]
+    async fn audit_export_never_cleans_unowned_staging() {
+        let root = tempfile::tempdir().unwrap();
+        let state = root.path().join("state");
+        let dest = root.path().join("export");
+        let stage = dest.with_extension(format!("audit-export-{}-0", std::process::id()));
+        fs::create_dir(&stage).unwrap();
+        fs::write(stage.join("keep"), b"independent output").unwrap();
+        let refused = export_with_signer(&state, &dest, |_| {
+            panic!("a staging conflict must be rejected before attempting signing");
+            #[allow(unreachable_code)]
+            std::future::ready(Err(anyhow::anyhow!("unexpected signer call")))
+        }).await;
+        let error = refused.unwrap_err();
+        assert_eq!(error.downcast_ref::<std::io::Error>().unwrap().kind(), std::io::ErrorKind::AlreadyExists);
+        assert_eq!(fs::read(stage.join("keep")).unwrap(), b"independent output");
+        assert!(!dest.exists());
     }
 
     fn sample_audit_frame() -> Vec<u8> {
@@ -503,7 +571,8 @@ mod snapshot_diagnostic_tests {
         let svc = AuditService::open(&state, 100).unwrap();
         svc.append(Source::Executor, Event::new("exec", LEVEL_USER, RESULT_OK)).unwrap();
         svc.seal().unwrap();
-        copy_snapshot(&state, &stage).unwrap();
+        let reservation = OwnedAuditStage::create(stage.clone()).unwrap();
+        populate_snapshot(&state, &reservation).unwrap();
         write_ndjson(&stage).unwrap();
         let body = manifest(&stage).unwrap();
         let auth = svc.sign_export(blake3::hash(&body).as_bytes()).unwrap();
@@ -534,7 +603,8 @@ mod snapshot_diagnostic_tests {
         fs::write(state.join("audit/operator-copy.bak"), [0u8; 32]).unwrap();
         fs::write(state.join("audit/keys/operator-copy.bak"), [0u8; 32]).unwrap();
         let stage = root.path().join("snapshot");
-        copy_snapshot(&state, &stage).unwrap();
+        let reservation = OwnedAuditStage::create(stage.clone()).unwrap();
+        populate_snapshot(&state, &reservation).unwrap();
         assert!(!stage.join("audit/operator-copy.bak").exists(), "unexpected file crossed Audit export boundary");
         assert!(!stage.join("audit/keys/operator-copy.bak").exists(), "unexpected file crossed Audit export boundary");
         assert!(!stage.join("audit/sign.key").exists(), "Audit private key crossed export boundary");
