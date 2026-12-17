@@ -695,6 +695,36 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "standalone disk ledger persistence measurement; Linux /proc receipts"]
+    fn synthetic_disk_ledger_write_syscalls() {
+        fn syscw() -> u64 {
+            std::fs::read_to_string("/proc/self/io").unwrap().lines()
+                .find_map(|line| line.strip_prefix("syscw: "))
+                .unwrap().parse().unwrap()
+        }
+        let d = tempfile::tempdir().unwrap();
+        let ledger = d.path().join("ledger");
+        let records = (0..4096u128).map(|id| {
+            let token = id.to_be_bytes();
+            (token, Record {
+                token, key: vec![0x51; 32], account: "fixture".into(), uid: 1000,
+                size: 17, touched: 42, path: vec![b'x'; 512],
+            })
+        }).collect();
+        let count_before = syscw();
+        let start = std::time::Instant::now();
+        persist(&ledger, &records).unwrap();
+        let elapsed = start.elapsed().as_nanos();
+        let writes = syscw() - count_before;
+        let got = read_ledger(&ledger).unwrap();
+        assert_eq!(got.len(), records.len());
+        let serialized = std::fs::read(&ledger).unwrap();
+        let hex_digest = blake3::hash(&serialized).to_hex();
+        println!("ledger_bytes={} records={} write_calls={} persist_ns={} blake3={hex_digest}",
+            serialized.len(), records.len(), writes, elapsed);
+    }
+
+    #[test]
     fn ledger_read_keeps_existing_record_and_line_ending_rules() {
         let d = tempfile::tempdir().unwrap();
         let ledger = d.path().join("ledger");
