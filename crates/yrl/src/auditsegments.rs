@@ -478,6 +478,32 @@ impl<R: Read> Read for DigestReader<R> {
     }
 }
 
+fn open_archived_log(path: &Path) -> Result<File> {
+    let file = open_optional_file(path)?
+        .with_context(|| format!("missing Audit archive {}", path.display()))?;
+    if file.metadata()?.nlink() != 1 {
+        bail!("unsafe Audit archive {}", path.display());
+    }
+    Ok(file)
+}
+
+fn hash_log(file: File, path: &Path) -> Result<Hash> {
+    let mut hash = blake3::Hasher::new();
+    hash.update_reader(file)
+        .with_context(|| format!("hashing Audit log {}", path.display()))?;
+    Ok(*hash.finalize().as_bytes())
+}
+
+pub(crate) fn hash_active_log(path: &Path) -> Result<Hash> {
+    let file = open_optional_file(path)?
+        .with_context(|| format!("missing active Audit log {}", path.display()))?;
+    hash_log(file, path)
+}
+
+pub(crate) fn hash_archived_log(path: &Path) -> Result<Hash> {
+    hash_log(open_archived_log(path)?, path)
+}
+
 fn verify_archived_log(
     path: &Path,
     head_path: &Path,
@@ -485,11 +511,7 @@ fn verify_archived_log(
     key: &Public,
     point: Option<&AnchorPoint>,
 ) -> Result<()> {
-    let file = open_optional_file(path)?
-        .with_context(|| format!("missing Audit archive {}", path.display()))?;
-    if file.metadata()?.nlink() != 1 {
-        bail!("unsafe Audit archive {}", path.display());
-    }
+    let file = open_archived_log(path)?;
     let mut reader = BufReader::new(DigestReader { inner: file, digest: blake3::Hasher::new() });
     let sought = point.and_then(|p| p.seq);
     let mut observed = None;

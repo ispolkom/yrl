@@ -26,6 +26,8 @@ fn r61_rotation_has_signed_boundaries_and_a_fresh_active_segment() {
     let seal = std::fs::read(base.join("ordinary.00000000000000000000.seal")).unwrap();
     let decoded = SegmentSeal::decode(&seal, &svc.verifying_key()).unwrap();
     assert_eq!(decoded.journal, Journal::Ordinary);
+    let bytes = std::fs::read(base.join("ordinary.00000000000000000000.log")).unwrap();
+    assert_eq!(decoded.file_hash, *blake3::hash(&bytes).as_bytes());
     assert!(base.join("ordinary.log").exists());
 }
 

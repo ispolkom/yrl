@@ -306,7 +306,7 @@ impl AuditService {
             self.checkpoint_locked(g, journal)?;
         }
         let j = &g.journals[idx];
-        let bytes = std::fs::read(&j.path)?;
+        let file_hash = auditsegments::hash_active_log(&j.path)?;
         let seal = SegmentSeal {
             journal,
             generation: j.active.generation,
@@ -315,7 +315,7 @@ impl AuditService {
             records: j.next,
             last_seq: j.next - 1,
             last_hash: j.prev,
-            file_hash: *blake3::hash(&bytes).as_bytes(),
+            file_hash,
             previous_seal: j.active.previous_seal,
         };
         let pending = auditsegments::archived(&self.base, journal, seal.generation, "seal.pending");
@@ -445,8 +445,7 @@ fn finish_rotation(base: &Path, key: &Secret, seal: &SegmentSeal) -> Result<()> 
     if !archive_log.exists() {
         std::fs::rename(&live_log, &archive_log)?;
     }
-    auditsegments::safe_regular(&archive_log)?;
-    if *blake3::hash(&std::fs::read(&archive_log)?).as_bytes() != seal.file_hash {
+    if auditsegments::hash_archived_log(&archive_log)? != seal.file_hash {
         bail!("rotated Audit segment changed");
     }
     if live_head.exists() && !archive_head.exists() {
