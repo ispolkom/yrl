@@ -472,6 +472,36 @@ mod tests {
 
 
     #[test]
+    #[ignore = "standalone operation journal write measurement; Linux /proc receipts"]
+    fn synthetic_opjournal_write_syscalls() {
+        fn syscw() -> u64 {
+            std::fs::read_to_string("/proc/self/io").unwrap().lines()
+                .find_map(|line| line.strip_prefix("syscw: "))
+                .unwrap().parse().unwrap()
+        }
+        let d = tempfile::tempdir().unwrap();
+        let path = d.path().join("operations");
+        let records = (0..4096u64).map(|id| {
+            let r = Record {
+                key: vec![0x51; 32], account: "fixture".into(), id,
+                kind: KIND_EXEC, digest: [0x12; 32],
+                state: State::Accepted, updated: 42, result: None,
+            };
+            ((r.key.clone(), r.account.clone(), id), r)
+        }).collect();
+        let count_before = syscw();
+        let start = std::time::Instant::now();
+        persist(&path, &records).unwrap();
+        let duration = start.elapsed().as_nanos();
+        let writes = syscw() - count_before;
+        let got = read(&path).unwrap();
+        assert_eq!(got.len(), records.len());
+        let serialized = std::fs::read(&path).unwrap();
+        println!("journal_bytes={} records={} write_calls={} persist_ns={} blake3={}",
+            serialized.len(), records.len(), writes, duration, blake3::hash(&serialized).to_hex());
+    }
+
+    #[test]
     fn rev003_fault_blocks_all_further_admission() {
         let d = tempfile::tempdir().unwrap();
         let j = test_journal(d.path().join("operations"));
