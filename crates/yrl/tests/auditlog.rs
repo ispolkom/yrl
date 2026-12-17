@@ -442,3 +442,35 @@ fn a20_the_audit_process_itself_reports_only_its_own_things() {
     }
     assert!(s.append(Source::Audit, ev("audit_degraded", LEVEL_NONE)).is_ok() && s.append(Source::Audit, ev("repair", LEVEL_NONE)).is_ok());
 }
+
+#[test]
+fn report_compatibility_corpus_for_incremental_verification() {
+    let (dir, service) = svc(2);
+    fill(&service, 3);
+    let journal = Journal::Ordinary;
+    let bytes = std::fs::read(path(dir.path(), journal)).unwrap();
+    let head = std::fs::read(path(dir.path(), journal).with_extension("head")).unwrap();
+    let key = load_verifying_key(dir.path()).unwrap();
+    let framed = records(&bytes);
+    assert_eq!(framed.len(), 4);
+    let hash_of = |i: usize| <[u8; 32]>::try_from(&framed[i][framed[i].len() - 32..]).unwrap();
+    let healthy = verify(&bytes, journal, &key, Some(&head));
+    assert_eq!((healthy.records, healthy.checkpoints, healthy.unsealed), (4, 1, 1));
+    assert_eq!(healthy.last, Some((3, hash_of(3))));
+    assert_eq!(healthy.sealed, Some((1, hash_of(1))));
+    assert!(healthy.fault.is_none());
+
+    let interrupted = verify(&bytes[..bytes.len() - 1], journal, &key, Some(&head));
+    assert_eq!((interrupted.records, interrupted.checkpoints, interrupted.unsealed), (3, 1, 0));
+    assert_eq!(interrupted.last, Some((2, hash_of(2))));
+    assert_eq!(interrupted.fault, Some(Fault::DamagedTail));
+
+    let empty = verify(&[], journal, &key, None);
+    assert_eq!((empty.records, empty.checkpoints, empty.unsealed), (0, 0, 0));
+    assert!(empty.fault.is_none());
+    assert!(empty.last.is_none());
+    assert!(empty.sealed.is_none());
+
+    let missing = verify(&[], journal, &key, Some(&head));
+    assert_eq!(missing.fault, Some(Fault::Truncated { has: 0, should_have: 3 }));
+}
