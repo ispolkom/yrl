@@ -13,8 +13,8 @@ const INTERACTIVE_BURST: u8 = 8;
 
 #[derive(Default)]
 struct FlowWaiters {
-    interactive: VecDeque<oneshot::Sender<()>>,
-    normal: VecDeque<oneshot::Sender<()>>,
+    interactive: VecDeque<oneshot::Sender<NetworkTurn>>,
+    normal: VecDeque<oneshot::Sender<NetworkTurn>>,
 }
 
 #[derive(Default)]
@@ -42,7 +42,7 @@ impl FairNetwork {
         NetworkFlow { scheduler: self.clone(), id }
     }
 
-    fn enqueue(st: &mut State, id: u64, interactive: bool, tx: oneshot::Sender<()>) {
+    fn enqueue(st: &mut State, id: u64, interactive: bool, tx: oneshot::Sender<NetworkTurn>) {
         let waiters = st.waiters.entry(id).or_default();
         let queue = if interactive { &mut waiters.interactive } else { &mut waiters.normal };
         if queue.is_empty() {
@@ -59,37 +59,58 @@ impl FairNetwork {
         order.pop_front()
     }
 
-    fn grant_next(&self) {
-        let mut st = self.state.lock().unwrap();
+    fn grant_next(self: &Arc<Self>) {
         loop {
-            let interactive = !st.interactive.is_empty() && (st.normal.is_empty() || st.interactive_burst < INTERACTIVE_BURST);
-            let last = st.last_flow;
-            let id = if interactive {
-                Self::pop_flow(&mut st.interactive, last)
-            } else {
-                Self::pop_flow(&mut st.normal, last)
+            let (tx, previous_flow, previous_burst) = {
+                let mut st = self.state.lock().unwrap();
+                loop {
+                    let interactive = !st.interactive.is_empty()
+                        && (st.normal.is_empty() || st.interactive_burst < INTERACTIVE_BURST);
+                    let last = st.last_flow;
+                    let id = if interactive {
+                        Self::pop_flow(&mut st.interactive, last)
+                    } else {
+                        Self::pop_flow(&mut st.normal, last)
+                    };
+                    let Some(id) = id else {
+                        st.owned = false;
+                        st.interactive_burst = 0;
+                        return;
+                    };
+                    let Some((tx, requeue, empty)) = st.waiters.get_mut(&id).and_then(|waiters| {
+                        let queue = if interactive { &mut waiters.interactive } else { &mut waiters.normal };
+                        let tx = queue.pop_front()?;
+                        Some((tx, !queue.is_empty(), waiters.interactive.is_empty() && waiters.normal.is_empty()))
+                    }) else { continue };
+                    if requeue {
+                        if interactive { st.interactive.push_back(id) } else { st.normal.push_back(id) };
+                    }
+                    if empty { st.waiters.remove(&id); }
+                    let previous = (st.last_flow, st.interactive_burst);
+                    st.owned = true;
+                    st.last_flow = Some(id);
+                    st.interactive_burst = if interactive { st.interactive_burst.saturating_add(1) } else { 0 };
+                    break (tx, previous.0, previous.1);
+                }
             };
-            let Some(id) = id else {
-                st.owned = false;
-                st.interactive_burst = 0;
-                return;
-            };
-            let Some((tx, requeue, empty)) = st.waiters.get_mut(&id).and_then(|waiters| {
-                let queue = if interactive { &mut waiters.interactive } else { &mut waiters.normal };
-                let tx = queue.pop_front()?;
-                Some((tx, !queue.is_empty(), waiters.interactive.is_empty() && waiters.normal.is_empty()))
-            }) else { continue };
-            if requeue {
-                if interactive { st.interactive.push_back(id) } else { st.normal.push_back(id) };
+            // Publish the RAII token itself, outside the state lock. If its
+            // receiver disappears after publication, dropping the token
+            // advances the queue even if the future never polls again.
+            let turn = NetworkTurn { scheduler: Some(self.clone()) };
+            match tx.send(turn) {
+                Ok(()) => return,
+                Err(mut undelivered) => {
+                    // Nothing acquired this token. Skip the cancelled waiter
+                    // iteratively and do not consume its dispatch position.
+                    undelivered.scheduler.take();
+                    let mut st = self.state.lock().unwrap();
+                    st.last_flow = previous_flow;
+                    st.interactive_burst = previous_burst;
+                }
             }
-            if empty { st.waiters.remove(&id); }
-            if tx.send(()).is_err() { continue }
-            st.owned = true;
-            st.last_flow = Some(id);
-            if interactive { st.interactive_burst = st.interactive_burst.saturating_add(1) } else { st.interactive_burst = 0 }
-            return;
         }
     }
+
 }
 
 #[derive(Clone)]
@@ -113,8 +134,10 @@ impl NetworkFlow {
                 Some(rx)
             }
         };
-        if let Some(rx) = rx { rx.await.map_err(|_| ())? }
-        Ok(NetworkTurn { scheduler: self.scheduler.clone() })
+        if let Some(rx) = rx {
+            return rx.await.map_err(|_| ());
+        }
+        Ok(NetworkTurn { scheduler: Some(self.scheduler.clone()) })
     }
 
     pub async fn write_all<W: AsyncWrite + Unpin>(&self, w: &mut W, data: &[u8], interactive: bool) -> std::io::Result<()> {
@@ -181,18 +204,38 @@ impl NetworkFlow {
 }
 
 pub struct NetworkTurn {
-    scheduler: Arc<FairNetwork>,
+    scheduler: Option<Arc<FairNetwork>>,
 }
 
 impl Drop for NetworkTurn {
     fn drop(&mut self) {
-        self.scheduler.grant_next();
+        if let Some(scheduler) = self.scheduler.take() {
+            scheduler.grant_next();
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn cancelling_a_granted_but_unpolled_turn_restores_scheduler_capacity() {
+        use std::{future::Future, task::{Context, Waker}};
+        let scheduler = FairNetwork::new(1024);
+        let owner = scheduler.flow(1).turn(false).await.unwrap();
+        let second = scheduler.flow(2);
+        let mut queued = Box::pin(second.turn(false));
+        let mut cx = Context::from_waker(Waker::noop());
+        assert!(queued.as_mut().poll(&mut cx).is_pending());
+        drop(owner); // transfers the turn to the queued future
+        drop(queued); // no subsequent poll takes ownership from its mailbox
+        assert!(
+            tokio::time::timeout(std::time::Duration::from_millis(100), scheduler.flow(3).turn(false)).await
+                .is_ok_and(|r| r.is_ok()),
+            "cancelling the granted future must return scheduler capacity",
+        );
+    }
 
     #[tokio::test]
     async fn idle_capacity_is_immediate_and_waiting_flows_rotate() {
