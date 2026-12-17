@@ -415,17 +415,17 @@ where
         let mut idle_due = false;
         loop {
             let act = link.next_action(&mut cursor, idle_due);
-            let (kind, payload, interactive) = match act {
+            let (sealed, interactive) = match act {
                 Action::Stop => return End::Closed,
                 Action::Bad => return End::Protocol,
                 Action::Send(q, inner, priority) => {
-                    let mut p = Vec::with_capacity(SEQUENCE_LEN + inner.bytes.len());
-                    p.extend_from_slice(&q.to_be_bytes());
-                    p.extend_from_slice(&inner.bytes);
-                    (SEQ, p, priority == Priority::Interactive)
+                    (
+                        sec_w.seal_parts(SEQ, 0, &[&q.to_be_bytes(), &inner.bytes]),
+                        priority == Priority::Interactive,
+                    )
                 }
-                Action::Ack(n) => (ACK, n.to_be_bytes().to_vec(), true),
-                Action::Pong => (LINK_PONG, vec![], true),
+                Action::Ack(n) => (sec_w.seal(&env(ACK, n.to_be_bytes().to_vec())), true),
+                Action::Pong => (sec_w.seal(&env(LINK_PONG, vec![])), true),
                 Action::Idle => {
                     let ping_in = opt.ping_every.map(|p| p.saturating_sub(last_sent.elapsed()));
                     tokio::select! {
@@ -443,7 +443,7 @@ where
                 }
             };
             idle_due = false;
-            let Ok(m) = sec_w.seal(&env(kind, payload)) else { return End::Protocol };
+            let Ok(m) = sealed else { return End::Protocol };
             if write_network_msg(&mut wr, &m, network.as_ref(), interactive).await.is_err() {
                 return End::Io;
             }

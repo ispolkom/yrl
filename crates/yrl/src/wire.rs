@@ -49,6 +49,19 @@ impl Frame {
         v.extend_from_slice(&self.payload);
         Ok(v)
     }
+    /// Encode a frame directly from borrowed payload segments.
+    pub(crate) fn encode_parts(kind: u8, stream: u32, parts: &[&[u8]]) -> Result<Vec<u8>, WireError> {
+        let size = parts.iter().try_fold(FRAME_HEADER_LEN, |len, part| {
+            len.checked_add(part.len()).filter(|n| *n <= MAX_FRAME).ok_or(WireError::TooLarge)
+        })?;
+        let mut bytes = Vec::with_capacity(size);
+        bytes.push(kind);
+        bytes.extend_from_slice(&stream.to_be_bytes());
+        for part in parts {
+            bytes.extend_from_slice(part);
+        }
+        Ok(bytes)
+    }
     pub fn decode(b: &[u8]) -> Result<Frame, WireError> {
         if b.len() < 5 {
             return Err(WireError::Short);
@@ -268,6 +281,21 @@ pub fn decode_resize(b: &[u8]) -> Result<(u64, u16, u16), WireError> {
 #[cfg(test)]
 mod link_wire_size_tests {
     use super::*;
+
+    #[test]
+    fn fragmented_envelope_is_byte_identical_at_the_existing_limit() {
+        let seq = 0x0102_0304_0506_0708u64.to_be_bytes();
+        let data = vec![7; MAX_FRAME - FRAME_HEADER_LEN - seq.len()];
+        let mut payload = seq.to_vec();
+        payload.extend_from_slice(&data);
+        let reference = Frame::new(crate::link::SEQ, 0, payload).encode().unwrap();
+        assert_eq!(reference.len(), MAX_FRAME);
+        assert_eq!(Frame::encode_parts(crate::link::SEQ, 0, &[&seq, &data]).unwrap(), reference);
+        assert_eq!(
+            Frame::encode_parts(crate::link::SEQ, 0, &[&seq, &data, b"x"]),
+            Err(WireError::TooLarge),
+        );
+    }
 
     #[test]
     fn borrowed_exec_encoding_matches_the_existing_bytes_and_limits() {

@@ -76,7 +76,16 @@ impl Secure {
     pub fn profile(&self) -> crate::crypto_profile::ProfileId { self.profile }
     pub fn channel_binding(&self) -> &[u8; 32] { &self.channel_binding }
     pub fn seal(&self, f: &Frame) -> Result<Vec<u8>> {
-        let mut plain = f.encode().map_err(|e| anyhow::anyhow!("{e:?}"))?;
+        let plain = f.encode().map_err(|e| anyhow::anyhow!("{e:?}"))?;
+        self.seal_plaintext(f.kind, plain)
+    }
+
+    pub(crate) fn seal_parts(&self, kind: u8, stream: u32, parts: &[&[u8]]) -> Result<Vec<u8>> {
+        let plain = Frame::encode_parts(kind, stream, parts).map_err(|e| anyhow::anyhow!("{e:?}"))?;
+        self.seal_plaintext(kind, plain)
+    }
+
+    fn seal_plaintext(&self, kind: u8, mut plain: Vec<u8>) -> Result<Vec<u8>> {
         let mut out = vec![0u8; plain.len() + 16];
         let mut st = self.state.lock().unwrap();
         let sealed = match &mut *st {
@@ -87,7 +96,7 @@ impl Secure {
         // LOGIN is the protocol frame carrying a reusable credential in its plaintext
         // payload. Bulk frames remain retained by Link until ACK, so wiping this extra
         // encoded copy did not shorten their lifetime and made debug transfers an order slower.
-        if sensitive_frame(f.kind) {
+        if sensitive_frame(kind) {
             plain.zeroize();
         }
         let n = sealed?;
