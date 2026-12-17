@@ -34,6 +34,30 @@ The following changes will be made (nothing will be started):
 Firewall rules and ports remain untouched until you start the services yourself.
 TXT
   ask "Continue?"
+  for service in yrl-audit yrl-broker yrl-executor yrl-firewall yrl-gatekeeper yrl-update; do
+    pid=$(systemctl show "$service" --property=MainPID --value)
+    [ "$pid" = 0 ] || { echo "$service is running; refusing to replace its executable" >&2; exit 1; }
+  done
+  for u in "$HERE"/systemd/*; do
+    installed="/etc/systemd/system/${u##*/}"
+    if [ -e "$installed" ] || [ -L "$installed" ]; then
+      [ -f "$installed" ] && [ ! -L "$installed" ] && cmp -s "$u" "$installed" || {
+        echo "$installed is not an unmodified YRL-managed unit; refusing replacement" >&2; exit 1;
+      }
+    fi
+  done
+  if [ -e "$INSTALL/current" ] || [ -L "$INSTALL/current" ]; then
+    [ -L "$INSTALL/current" ] && [ "$(readlink "$INSTALL/current")" = 'releases/00000000000000000000/artifacts' ] || {
+      echo "another active generation exists; refusing bootstrap replacement" >&2; exit 1;
+    }
+  fi
+  for name in yrl yrld yrl-relay yrl-audit yrl-release yrl-update; do
+    if [ -e "$BOOT_RELEASE/$name" ] || [ -L "$BOOT_RELEASE/$name" ]; then
+      [ -f "$BOOT_RELEASE/$name" ] && [ ! -L "$BOOT_RELEASE/$name" ] && cmp -s "$SRC/$name" "$BOOT_RELEASE/$name" || {
+        echo "existing bootstrap $name differs from requested package" >&2; exit 1;
+      }
+    fi
+  done
   mkdir -p -m 0755 "$BOOT_RELEASE"
   for name in yrl yrld yrl-relay yrl-audit yrl-release yrl-update; do
     [ ! -e "$SRC/$name" ] || install -m 0755 -o root -g root "$SRC/$name" "$BOOT_RELEASE/$name"
@@ -88,8 +112,24 @@ stop)
   nft delete table inet yrl 2>/dev/null || true
   ;;
 remove)
-  systemctl stop yrl.target yrl-gatekeeper yrl-firewall yrl-executor yrl-broker yrl-audit
-  for service in yrl-gatekeeper yrl-firewall yrl-executor yrl-broker yrl-audit; do
+  managed_units=(yrl-audit.service yrl-broker.service yrl-executor.service yrl-firewall.service yrl-gatekeeper.service yrl-update.service yrl.target)
+  for unit in "${managed_units[@]}"; do
+    installed="/etc/systemd/system/$unit"
+    source="$HERE/systemd/$unit"
+    if [ -e "$installed" ] || [ -L "$installed" ]; then
+      [ -f "$installed" ] && [ ! -L "$installed" ] && cmp -s "$source" "$installed" || {
+        echo "$installed is not an unmodified YRL-managed unit; refusing removal" >&2
+        exit 1
+      }
+    fi
+  done
+  if [ -e /etc/tmpfiles.d/yrl.conf ] || [ -L /etc/tmpfiles.d/yrl.conf ]; then
+    [ -f /etc/tmpfiles.d/yrl.conf ] && [ ! -L /etc/tmpfiles.d/yrl.conf ] || {
+      echo "YRL tmpfiles configuration is not a regular file; refusing removal" >&2; exit 1;
+    }
+  fi
+  systemctl stop yrl.target yrl-gatekeeper yrl-firewall yrl-executor yrl-broker yrl-audit yrl-update
+  for service in yrl-gatekeeper yrl-firewall yrl-executor yrl-broker yrl-audit yrl-update; do
     [ "$(systemctl show "$service" --property=MainPID --value)" = 0 ] || {
       echo "$service is still running; refusing to remove its unit" >&2
       exit 1
@@ -97,7 +137,8 @@ remove)
   done
   systemctl disable yrl.target 2>/dev/null || true
   nft delete table inet yrl 2>/dev/null || true
-  rm -f /etc/systemd/system/yrl-*.service /etc/systemd/system/yrl.target /etc/tmpfiles.d/yrl.conf
+  for unit in "${managed_units[@]}"; do rm -f "/etc/systemd/system/$unit"; done
+  rm -f /etc/tmpfiles.d/yrl.conf
   systemctl daemon-reload
   rm -rf "$RUN"
   if [ "${2:-}" = "--purge" ]; then

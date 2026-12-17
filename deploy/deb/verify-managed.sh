@@ -25,11 +25,7 @@ for unit in /usr/share/yrl/systemd/*; do
   [ -f "/etc/systemd/system/$name" ] && [ ! -L "/etc/systemd/system/$name" ] || fail "missing or linked installed $name"
   cmp -s "$unit" "/etc/systemd/system/$name" || fail "installed $name differs from package"
 done
-for unit in /etc/systemd/system/yrl-*.service; do
-  [ -e "$unit" ] || continue
-  [ -f "/usr/share/yrl/systemd/${unit##*/}" ] || fail "unexpected installed ${unit##*/}"
-done
-for service in audit broker executor firewall gatekeeper; do
+for service in audit broker executor firewall gatekeeper update; do
   pid=$(systemctl show "yrl-$service.service" --property=MainPID --value) || fail "cannot inspect yrl-$service.service"
   case "$pid" in ''|0) continue;; *[!0-9]*) fail "invalid yrl-$service MainPID";; esac
   [ -f "/proc/$pid/exe" ] || fail "missing yrl-$service executable"

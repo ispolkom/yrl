@@ -1,0 +1,24 @@
+  ;;
+remove)
+  systemctl stop yrl.target yrl-gatekeeper yrl-firewall yrl-executor yrl-broker yrl-audit
+  for service in yrl-gatekeeper yrl-firewall yrl-executor yrl-broker yrl-audit; do
+    [ "$(systemctl show "$service" --property=MainPID --value)" = 0 ] || {
+      echo "$service is still running; refusing to remove its unit" >&2
+      exit 1
+    }
+  done
+  systemctl disable yrl.target 2>/dev/null || true
+  nft delete table inet yrl 2>/dev/null || true
+  rm -f /etc/systemd/system/yrl-*.service /etc/systemd/system/yrl.target /etc/tmpfiles.d/yrl.conf
+  systemctl daemon-reload
+  rm -rf "$RUN"
+  if [ "${2:-}" = "--purge" ]; then
+    ask "Delete ALL data and keys in $STATE, along with yrl-* users and groups?"
+    rm -rf "$STATE" /etc/yrl /var/lib/yrl-update "$INSTALL"
+    for u in yrl-gate yrl-fw yrl-audit yrl-broker; do userdel "$u" 2>/dev/null || true; done
+    for g in yrl-conf yrl-to-audit yrl-to-exec yrl-to-broker yrl-to-fw; do groupdel "$g" 2>/dev/null || true; done
+  fi
+  if [ "${2:-}" = "--purge" ]; then echo "removed; data deleted"; else echo "removed; data and keys remain in $STATE"; fi
+  ;;
+*)
+  sed -n '2,10p' "$0"
