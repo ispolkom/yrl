@@ -1,0 +1,20 @@
+test_bool_seq (__main__.StrictState.test_bool_seq) ... ok
+test_digest_formats (__main__.StrictState.test_digest_formats) ... ok
+test_envelope (__main__.StrictState.test_envelope) ... ok
+test_fence_binding (__main__.StrictState.test_fence_binding) ... ok
+test_field_set (__main__.StrictState.test_field_set) ... ok
+test_invalid_transition_relation (__main__.StrictState.test_invalid_transition_relation) ... ok
+test_monotonic_floors (__main__.StrictState.test_monotonic_floors) ... ok
+test_nested_generation (__main__.StrictState.test_nested_generation) ... ok
+test_nullable_and_phase (__main__.StrictState.test_nullable_and_phase) ... ok
+test_reverse_parity (__main__.StrictState.test_reverse_parity) ... ok
+test_sequence_and_transition (__main__.StrictState.test_sequence_and_transition) ... ok
+test_transaction (__main__.StrictState.test_transaction) ... ok
+test_u64_bounds (__main__.StrictState.test_u64_bounds) ... ok
+test_valid_bootstrap_pair (__main__.StrictState.test_valid_bootstrap_pair) ... ok
+test_valid_transition_edges (__main__.StrictState.test_valid_transition_edges) ... ok
+
+----------------------------------------------------------------------
+Ran 15 tests in 0.023s
+
+OK

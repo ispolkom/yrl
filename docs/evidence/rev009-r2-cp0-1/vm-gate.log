@@ -1,0 +1,22 @@
+{
+  "admissions": {
+    "before_closed": 100,
+    "closed_after_ex": 0,
+    "closed_before_ex": 0,
+    "continuous_closed_allowed": 0,
+    "continuous_closed_refused": 5438,
+    "opened_h": 100,
+    "raced_precheck_open_then_sh_closed": 0,
+    "while_ex": 0
+  },
+  "children_exit_codes": {
+    "holder": 0,
+    "load": 0,
+    "race": 0
+  },
+  "closed_hold_before_drain_ms": 105.775748,
+  "exclusive_wait_ms": 0.011593,
+  "fence_publish_ms": 146.243632,
+  "linearization": "mandatory fence read while holding SH; rename publishes CLOSED",
+  "status": "PASS"
+}

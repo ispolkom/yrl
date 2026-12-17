@@ -1,5 +1,9 @@
 # YRL roadmap
 
+## REV-009-R2-CP0.1 (2026-12-17)
+
+[Corrective review](docs/REV009_R2_CP0_1_CORRECTIVE_REVIEW.md) independently reproduced the CP0 gate measurement defect and three false `SERVING` parser results. A separate bounded admission probe and stricter activation parser passed isolated Debian VM checks, including 16/16 normal and optimized Python tests. The readiness/OPEN cycle is removed in the specification via a CLOSED-phase prepare binding; Audit, attestation, signed-claim and coordinator-slot experiments remain scoped models or temporary-process probes. Next gate is independent CP0.1 review of the format and actual cross-UID prepare IPC, Audit ACK/replay, root/unit/cgroup attestation, full signed claims and power-cut slot recovery. CP0 **INCOMPLETE**, CP1 **NOT RUN**, full REV-009 **FAIL**; no product change or production update.
+
 ## REV-009-R2-CP0 (2026-12-17)
 
 The [CP0 specification](docs/REV009_R2_CP0_SPECIFICATION.md), [admission matrix](docs/REV009_R2_CP0_ADMISSION_MATRIX.md) and [isolated prototype report](docs/REV009_R2_CP0_PROTOTYPE_RESULTS.md) define a canonical dual-slot activation state, T/generation-bound pre-fence, bounded writer wait, IPC binding and Audit/recovery contracts. Disposable Debian 12 prototypes passed limited Linux gate/cgroup/state and cross-UID YRL Noise checks, while falsifying unconditional writer progress and self-asserted process image identity. Real five-service admission coverage, Audit handoff, signed compatibility and dual-slot coordinator recovery are NOT RUN. CP0 remains **INCOMPLETE** until independent review and those critical prototypes; do not move to CP1 or product code yet. Full REV-009 remains **FAIL**.

@@ -1,0 +1,94 @@
+{
+  "f03_bootstrap": {
+    "cycle": false,
+    "open_after_all_ready": true,
+    "prepare_while_closed": [
+      {
+        "prepare_operations": [
+          "AUDIT_HANDOFF"
+        ],
+        "role": "Audit",
+        "user_operation_accepted": false
+      },
+      {
+        "prepare_operations": [
+          "READY"
+        ],
+        "role": "Broker",
+        "user_operation_accepted": false
+      },
+      {
+        "prepare_operations": [
+          "READY"
+        ],
+        "role": "Firewall",
+        "user_operation_accepted": false
+      },
+      {
+        "prepare_operations": [
+          "READY"
+        ],
+        "role": "Executor",
+        "user_operation_accepted": false
+      },
+      {
+        "prepare_operations": [
+          "READY"
+        ],
+        "role": "Gatekeeper",
+        "user_operation_accepted": false
+      }
+    ],
+    "scope": "pure state model; no YRL IPC frames",
+    "status": "PASS",
+    "wait_graph": [
+      "coordinator->Audit handoff ACK",
+      "coordinator->four service READY",
+      "coordinator->durable SERVING",
+      "coordinator->OPEN"
+    ]
+  },
+  "f04_audit": {
+    "ack_fail_blocks_transition": true,
+    "idempotent_recovery": true,
+    "journal_entries": 5,
+    "lock_order_model": "transaction mutex -> gate EX -> ledger; release EX/ledger before Audit ACK",
+    "ordered_events": [
+      "intent",
+      "closed",
+      "handoff",
+      "ready",
+      "serving_observed"
+    ],
+    "scope": "in-memory model; no real YRL Audit journal or ACK",
+    "status": "PASS"
+  },
+  "f04_coordinator_slots": {
+    "corrupt_or_missing_or_conflicting": "CLOSED",
+    "scope": "in-memory selector model; signatures, fsync, power loss and executable bootstrap not tested",
+    "status": "PASS",
+    "valid_slot": "B"
+  },
+  "f04_process": {
+    "boot_id": "60016792-1800-4fc6-8ad9-3f3a39ef2a7e",
+    "false_claims_rejected": [
+      "pid",
+      "start_time",
+      "boot_id",
+      "image_sha256"
+    ],
+    "image_sha256": "4add4bb89d8ca0e3b1bd861130ddd7ae0fd9617a8055de0a38c8d2ca1ac95723",
+    "pid": 479,
+    "scope": "real isolated guest process; root/cgroup/unit linkage and process-exit race not proven",
+    "start_time": 18323,
+    "status": "PASS"
+  },
+  "f04_signed_claims": {
+    "algorithm": "OpenSSL Ed25519",
+    "scope": "ephemeral lab keys; minimal claim subset, no product release manifest",
+    "status": "PASS",
+    "tamper_rejected": true,
+    "trusted_valid": true,
+    "untrusted_rejected": true
+  }
+}

@@ -1,0 +1,21 @@
+{
+  "gate_red_confirmed": true,
+  "gate_static_reproduction": {
+    "allowed_before_fence_source": [
+      "results.append({'fence_write_ms':(tstop-t0)/1e6,'exclusive_after_fence_ms':(tex-tstop)/1e6,'writer_total_ms':(tex-t0)/1e6,'allowed_before_fence':sum(x[0] for x in counts),'refused_after_fence':sum(x[1] for x in counts),'post_publish_new_admissions':post_publish_probe_allowed,'all_children_exited':all(not w.is_alive() for w in workers) and not holder.is_alive()})"
+    ],
+    "exclusive_lock_line": 84,
+    "post_publish_assignment_lines": [
+      87,
+      90
+    ]
+  },
+  "source_head": "287c2ad563f8ba70e6e41ea427be35f4b70301a2",
+  "state_actual": {
+    "boolean_older_seq": "SERVING",
+    "invalid_trust_digest": "SERVING",
+    "reversed_slot_parity": "SERVING"
+  },
+  "state_expected": "CLOSED",
+  "state_red_confirmed": true
+}
