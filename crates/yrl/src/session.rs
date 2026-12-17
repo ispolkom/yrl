@@ -441,3 +441,57 @@ mod hybrid_proof_tests {
         }
     }
 }
+
+#[cfg(test)]
+mod seal_parts_tests {
+    use super::*;
+    use crate::crypto_profile::{Context, Policy};
+
+    async fn exercise(policy: Policy) {
+        let expected = policy.minimum;
+        let initiator = crate::key_types::generate();
+        let responder = crate::key_types::generate();
+        let allowed = [Authorized { public: initiator.public.clone(), label: "fixture".into(), rights: vec![] }];
+        let (mut a, mut b) = tokio::io::duplex(16 * 1024);
+        let (client, server) = tokio::time::timeout(std::time::Duration::from_secs(8), async {
+            tokio::join!(
+                client_handshake_context(&mut a, &initiator, &responder.public, 2, Context::Executor, policy.clone()),
+                server_handshake_open_context(&mut b, &responder, &allowed, 2, false, Context::Executor, policy),
+            )
+        }).await.unwrap();
+        let client = client.unwrap();
+        let (server, _) = server.unwrap();
+        assert_eq!(client.profile(), expected);
+        assert_eq!(server.profile(), expected);
+        let bulk = vec![0x5a; MAX_FRAME - 13];
+        for i in 0u64..6 {
+            let seq = i.to_be_bytes();
+            let parts = [&seq[..], if i % 2 == 0 { bulk.as_slice() } else { b"fixture".as_slice() }];
+            let expected = Frame::new(crate::link::SEQ, 0, parts.concat());
+            let sent = if i % 2 == 0 {
+                client.seal_parts(crate::link::SEQ, 0, &parts).unwrap()
+            } else {
+                client.seal(&expected).unwrap()
+            };
+            assert_eq!(server.open(&sent).unwrap(), expected);
+
+            let reply = Frame::new(crate::wire::PONG, 0, seq.to_vec());
+            assert_eq!(client.open(&server.seal_parts(reply.kind, 0, &[&seq]).unwrap()).unwrap(), reply);
+            // The sixth exchange ends the third message-count period.
+            assert_eq!(client.sent.load(Ordering::SeqCst), (i + 1) % 2);
+            assert_eq!(server.received.load(Ordering::SeqCst), (i + 1) % 2);
+        }
+    }
+
+    #[tokio::test]
+    async fn fragments_interleave_with_frame_sealing_across_classical_rekey() {
+        exercise(Policy::default()).await;
+    }
+
+    #[cfg(feature = "pq-hybrid")]
+    #[tokio::test]
+    async fn fragments_interleave_with_frame_sealing_across_hybrid_rekey() {
+        let suite = crate::crypto_profile::HYBRID_X25519_MLKEM768;
+        exercise(Policy { minimum: suite, supported: vec![suite] }).await;
+    }
+}
