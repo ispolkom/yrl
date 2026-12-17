@@ -210,9 +210,16 @@ pub fn atomic_write(path: &Path, bytes: &[u8], mode: u32) -> Result<()> {
         .mode(mode)
         .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC)
         .open(&tmp)?;
-    f.write_all(bytes)?;
-    f.sync_all()?;
-    fs::rename(&tmp, path)?;
+    let published = (|| -> io::Result<()> {
+        f.write_all(bytes)?;
+        f.sync_all()?;
+        fs::rename(&tmp, path)
+    })();
+    if let Err(error) = published {
+        // Only this invocation's private staging file is eligible for cleanup.
+        let _ = fs::remove_file(&tmp);
+        return Err(error.into());
+    }
     File::open(path.parent().context("file without parent")?)?.sync_all()?;
     Ok(())
 }
@@ -627,6 +634,29 @@ pub fn verify_chain(dir: &Path, external: Option<&TrustAnchor>) -> Result<ChainR
 mod journal_read_diagnostic_tests {
     use super::*;
     use crate::{audit::AuditService, auditexport, auditlog};
+
+    #[test]
+    fn audit_atomic_writer_cleans_only_its_failed_staging_file() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("journal.head");
+        let stage = path.with_extension(format!("tmp-{}", std::process::id()));
+        std::fs::create_dir(&path).unwrap();
+
+        assert!(atomic_write(&path, b"synthetic publication", 0o600).is_err());
+        assert!(path.is_dir());
+        assert!(!stage.exists(), "writer must clean its failed staging file");
+
+        std::fs::remove_dir(&path).unwrap();
+        std::fs::write(&stage, b"other staging content").unwrap();
+        assert!(atomic_write(&path, b"synthetic publication", 0o600).is_err());
+        assert_eq!(std::fs::read(&stage).unwrap(), b"other staging content");
+        assert!(!path.exists());
+
+        std::fs::remove_file(&stage).unwrap();
+        atomic_write(&path, b"synthetic publication", 0o600).unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), b"synthetic publication");
+        assert!(!stage.exists());
+    }
 
     #[test]
     fn archived_digest_includes_suffix_after_structural_fault() {
