@@ -10,7 +10,13 @@ release=$(cd "$release" && pwd)
 [[ -f "$release/SHA256SUMS" ]] || { echo "missing release SHA256SUMS" >&2; exit 1; }
 (cd "$release/artifacts" && sha256sum -c "$release/SHA256SUMS")
 names=(yrl yrld yrl-relay yrl-audit yrl-release yrl-update)
+glibc_floor=2.36
 python3 "$root/tools/verify_deb_release.py" "$release"
+artifact_paths=()
+for name in "${names[@]}"; do
+  artifact_paths+=("$release/artifacts/$name")
+done
+python3 "$root/tools/check_glibc_floor.py" --floor "$glibc_floor" "${artifact_paths[@]}"
 features=$(python3 - "$release/capabilities/yrl.json" <<'PY'
 import json,sys
 print(','.join(json.load(open(sys.argv[1]))['compiled']['cargo_features']))
@@ -79,7 +85,7 @@ Section: net
 Priority: optional
 Architecture: amd64
 Maintainer: YRL preview packaging <noreply@localhost>
-Depends: libc6 (>= 2.36), libgcc-s1, nftables, systemd, passwd, bash, coreutils, gnupg
+Depends: libc6 (>= ${glibc_floor}), libgcc-s1, nftables, systemd, passwd, bash, coreutils, gnupg
 Description: YRL isolated server components for Debian 12 preview tests
  Installs five separate systemd services without starting or enabling them.
  Automatic in-place package upgrades and unsigned release activation are disabled.

@@ -10,6 +10,8 @@ on:
       - tools/test_build_001_matrix.py
       - tools/test_build_manifest.py
       - tools/build_manifest.py
+      - tools/check_glibc_floor.py
+      - tools/test_check_glibc_floor.py
       - .github/workflows/build-compat.yml
   pull_request:
   workflow_dispatch:
@@ -48,7 +50,7 @@ jobs:
       - name: Install Debian 12 build prerequisites
         run: |
           apt-get update
-          apt-get install -y --no-install-recommends ca-certificates curl git build-essential pkg-config python3
+          apt-get install -y --no-install-recommends ca-certificates curl git build-essential binutils pkg-config python3
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Trust the exact CI checkout inside the container
         run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
@@ -59,6 +61,8 @@ jobs:
       - name: Build and verify exact preview DEB
         run: |
           rustup default 1.96.0
+          python3 -m unittest discover -s tools -p 'test_check_glibc_floor.py'
+          python3 -O -m unittest discover -s tools -p 'test_check_glibc_floor.py'
           python3 -m unittest discover -s tools -p 'test_verify_deb_release.py'
           python3 -O -m unittest discover -s tools -p 'test_verify_deb_release.py'
           deploy/build-release.sh "$RUNNER_TEMP/yrl-release" legacy
