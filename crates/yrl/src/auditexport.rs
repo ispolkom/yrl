@@ -295,12 +295,80 @@ pub fn verify_export_pinned(dir: &Path, trusted: &Public) -> Result<()> {
     verify_export_inner(dir, Some(trusted))
 }
 
+// A valid writer emits at most 4096 Audit paths of known shape. One MiB
+// comfortably covers their manifest plus every currently supported signature
+// envelope. Keep these limits on the pinned, deliberately narrow reader.
+const PINNED_EXPORT_METADATA_MAX: u64 = 1024 * 1024;
+
+fn check_pinned_export_layout(dir: &Path) -> Result<()> {
+    fn walk(at: &Path, depth: usize, count: &mut usize, bytes: &mut u64) -> Result<()> {
+        for entry in fs::read_dir(at)? {
+            let entry = entry?;
+            let name = entry.file_name();
+            let name = name.to_str().context("unexpected Audit export path encoding")?;
+            let path = entry.path();
+            let meta = fs::symlink_metadata(&path)?;
+            if (depth == 0 && name == "audit") || (depth == 1 && name == "keys") {
+                if !meta.is_dir() {
+                    bail!("invalid Audit export directory");
+                }
+                walk(&path, depth + 1, count, bytes)?;
+                continue;
+            }
+
+            let root_file = depth == 0 && matches!(name, "manifest.txt" | "manifest.auth" | "events.ndjson");
+            if !root_file && (depth == 0 || !export_file(name, depth - 1)) {
+                bail!("unexpected file in pinned Audit export");
+            }
+            if !meta.is_file() || meta.nlink() != 1 {
+                bail!("unsafe file in pinned Audit export");
+            }
+            if !root_file {
+                *count += 1;
+                *bytes = bytes.checked_add(meta.len()).context("pinned Audit size overflow")?;
+                if *count > 4096 || *bytes > 8 << 30 {
+                    bail!("pinned Audit export limit exceeded");
+                }
+            }
+        }
+        Ok(())
+    }
+
+    if !fs::symlink_metadata(dir)?.is_dir() {
+        bail!("invalid Audit export root");
+    }
+    walk(dir, 0, &mut 0, &mut 0)
+}
+
+fn read_pinned_export_metadata(path: &Path) -> Result<Vec<u8>> {
+    let file = OpenOptions::new().read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC | libc::O_NONBLOCK)
+        .open(path)?;
+    let meta = file.metadata()?;
+    if !meta.is_file() || meta.nlink() != 1 || meta.len() > PINNED_EXPORT_METADATA_MAX {
+        bail!("invalid pinned Audit export metadata size or type");
+    }
+    let mut bytes = Vec::new();
+    file.take(PINNED_EXPORT_METADATA_MAX + 1).read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > PINNED_EXPORT_METADATA_MAX {
+        bail!("pinned Audit export metadata limit exceeded");
+    }
+    Ok(bytes)
+}
+
 fn verify_export_inner(dir: &Path, trusted: Option<&Public>) -> Result<()> {
-    let manifest = fs::read(dir.join("manifest.txt"))?;
+    if trusted.is_some() {
+        check_pinned_export_layout(dir)?;
+    }
+    let read_metadata = |name| -> Result<Vec<u8>> {
+        let path = dir.join(name);
+        if trusted.is_some() { read_pinned_export_metadata(&path) } else { Ok(fs::read(path)?) }
+    };
+    let manifest = read_metadata("manifest.txt")?;
     if manifest != self::manifest(dir)? {
         bail!("Audit export manifest does not match files");
     }
-    let auth = fs::read(dir.join("manifest.auth"))?;
+    let auth = read_metadata("manifest.auth")?;
     if auth.len() < 4 + 64 {
         bail!("invalid export authentication");
     }
@@ -637,6 +705,24 @@ mod snapshot_diagnostic_tests {
         assert_eq!(inventory(&stage).unwrap(), retained);
         assert_eq!(fs::read(stage.join("manifest.txt")).unwrap(), body);
         assert_eq!(fs::read(stage.join("manifest.auth")).unwrap(), auth);
+
+        let unrelated = stage.join("unrelated-fixture.txt");
+        fs::write(&unrelated, b"not part of an Audit export").unwrap();
+        let error = verify_export_pinned(&stage, &svc.verifying_key()).unwrap_err();
+        assert_eq!(error.to_string(), "unexpected file in pinned Audit export");
+        assert_eq!(fs::read(&unrelated).unwrap(), b"not part of an Audit export");
+        fs::remove_file(unrelated).unwrap();
+        assert_eq!(inventory(&stage).unwrap(), retained);
+    }
+
+    #[test]
+    fn pinned_export_reader_refuses_out_of_budget_metadata() {
+        let d = tempfile::tempdir().unwrap();
+        let path = d.path().join("manifest.txt");
+        let file = File::create(&path).unwrap();
+        file.set_len(PINNED_EXPORT_METADATA_MAX + 1).unwrap();
+        assert!(read_pinned_export_metadata(&path).is_err());
+        assert_eq!(file.metadata().unwrap().len(), PINNED_EXPORT_METADATA_MAX + 1);
     }
 
     #[test]
