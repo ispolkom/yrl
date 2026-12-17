@@ -47,12 +47,83 @@ struct Inner {
     broken: bool,
 }
 
+/// A future CP2 binding must be authenticated outside of owner IPC. Never
+/// construct this from an owner frame, UID, or the `current` symlink.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct OwnerGenerationBinding {
+    epoch: u64,
+    manifest_sha256: [u8; 32],
+}
+
+/// Local admission seam. OPEN is unavailable in the installed path until
+/// CP2 supplies the authoritative gate and a lifetime-bound permit.
+#[derive(Default)]
+struct OwnerAuditGate(Mutex<Option<OwnerGenerationBinding>>);
+
+struct OwnerAuditPermit<'a> {
+    _admission: std::sync::MutexGuard<'a, Option<OwnerGenerationBinding>>,
+}
+
+impl OwnerAuditGate {
+    fn run<T>(
+        &self,
+        bound: Option<OwnerGenerationBinding>,
+        work: impl FnOnce(&OwnerAuditPermit<'_>) -> Result<T>,
+    ) -> Result<T> {
+        let open = self.0.lock().map_err(|_| anyhow::anyhow!("Audit owner admission unavailable"))?;
+        if bound.is_none() || *open != bound {
+            bail!("Audit owner generation not admitted");
+        }
+        // The operation cannot call the mutating dispatcher without the
+        // typed lease that continues to own the lock.
+        work(&OwnerAuditPermit { _admission: open })
+    }
+}
+
+enum OwnerAuditRequest {
+    Anchor,
+    SignExport([u8; 32]),
+}
+
+impl OwnerAuditRequest {
+    fn from_authenticated_frame(source: Source, frame: &Frame) -> Option<Self> {
+        if source != Source::Owner {
+            return None;
+        }
+        match frame.kind {
+            AUDIT_ANCHOR_REQUEST if frame.payload.is_empty() => Some(Self::Anchor),
+            AUDIT_EXPORT_SIGN_REQUEST => {
+                Some(Self::SignExport(frame.payload.as_slice().try_into().ok()?))
+            }
+            _ => None,
+        }
+    }
+
+    fn perform(self, svc: &AuditService, bound: Option<OwnerGenerationBinding>) -> Result<Frame> {
+        svc.owner_gate.run(bound, |permit| self.mutate_under_gate(svc, permit))
+    }
+
+    fn mutate_under_gate(self, svc: &AuditService, _permit: &OwnerAuditPermit<'_>) -> Result<Frame> {
+        match self {
+            Self::Anchor => Ok(Frame::new(AUDIT_ANCHOR_RESPONSE, 0, svc.trust_anchor()?)),
+            Self::SignExport(digest) => Ok(Frame::new(AUDIT_EXPORT_SIGN_RESPONSE, 0, svc.sign_export(&digest)?)),
+        }
+    }
+
+    fn online(self, svc: &AuditService) -> Frame {
+        // This revision has no authoritative CP2 binding. Owner identity is
+        // necessary but is not a substitute; return the existing reject frame.
+        self.perform(svc, None).unwrap_or_else(|_| Frame::new(AUDIT_REJECT, 0, vec![]))
+    }
+}
+
 pub struct AuditService {
     key: Secret,
     every: u64,
     base: PathBuf,
     rotation: RotationPolicy,
     inner: Mutex<Inner>,
+    owner_gate: OwnerAuditGate,
     _lock: std::fs::File,
 }
 
@@ -165,6 +236,7 @@ impl AuditService {
                 seen: HashSet::new(),
                 broken: false,
             }),
+            owner_gate: OwnerAuditGate::default(),
             _lock: lock,
         });
         svc.append(Source::Audit, Event::new("start", LEVEL_NONE, RESULT_OK))?;
@@ -685,37 +757,15 @@ async fn handle(
     let (mut rd, mut wr) = stream.into_split();
     while let Ok(Ok(msg)) = tokio::time::timeout(IPC_IDLE_TIMEOUT, read_msg(&mut rd)).await {
         let Ok(f) = sec.open(&msg) else { break };
-        if f.kind == AUDIT_ANCHOR_REQUEST && f.payload.is_empty() && src == Source::Owner {
+        if matches!(f.kind, AUDIT_ANCHOR_REQUEST | AUDIT_EXPORT_SIGN_REQUEST) {
+            let Some(request) = OwnerAuditRequest::from_authenticated_frame(src, &f) else { break; };
             let svc = svc.clone();
-            let anchor = tokio::task::spawn_blocking(move || svc.trust_anchor())
+            // The admission guard belongs to the blocking job. Dropping its
+            // async waiter cannot let a running checkpoint outlive admission.
+            let out = tokio::task::spawn_blocking(move || request.online(&svc))
                 .await
-                .unwrap_or_else(|_| Err(anyhow::anyhow!("Audit anchor task failed")));
-            let out = match anchor {
-                Ok(a) => Frame::new(AUDIT_ANCHOR_RESPONSE, 0, a),
-                Err(_) => Frame::new(AUDIT_REJECT, 0, vec![]),
-            };
-            let Ok(m) = sec.seal(&out) else { break };
-            if !matches!(
-                tokio::time::timeout(IPC_WRITE_TIMEOUT, write_msg(&mut wr, &m)).await,
-                Ok(Ok(()))
-            ) {
-                break;
-            }
-            continue;
-        } else if f.kind == AUDIT_EXPORT_SIGN_REQUEST
-            && f.payload.len() == 32
-            && src == Source::Owner
-        {
-            let digest: [u8; 32] = f.payload.as_slice().try_into().unwrap();
-            let svc = svc.clone();
-            let signed = tokio::task::spawn_blocking(move || svc.sign_export(&digest))
-                .await
-                .unwrap_or_else(|_| Err(anyhow::anyhow!("Audit export-sign task failed")));
-            let out = match signed {
-                Ok(v) => Frame::new(AUDIT_EXPORT_SIGN_RESPONSE, 0, v),
-                Err(_) => Frame::new(AUDIT_REJECT, 0, vec![]),
-            };
-            let Ok(m) = sec.seal(&out) else { break };
+                .unwrap_or_else(|_| Frame::new(AUDIT_REJECT, 0, vec![]));
+            let Ok(m) = sec.seal(&out) else { break; };
             if !matches!(
                 tokio::time::timeout(IPC_WRITE_TIMEOUT, write_msg(&mut wr, &m)).await,
                 Ok(Ok(()))
@@ -958,6 +1008,139 @@ pub fn exists(dir: &Path) -> bool {
 #[cfg(test)]
 mod overload_tests {
     use super::*;
+
+    fn owner_generation() -> OwnerGenerationBinding {
+        OwnerGenerationBinding { epoch: 7, manifest_sha256: [0x11; 32] }
+    }
+
+    fn owner_requests() -> [OwnerAuditRequest; 2] {
+        [OwnerAuditRequest::Anchor, OwnerAuditRequest::SignExport([0x21; 32])]
+    }
+
+    fn owner_test_snapshot(dir: &Path) -> Vec<Option<Vec<u8>>> {
+        ["ordinary.log", "ordinary.head", "ordinary.active", "security.log", "security.head", "security.active"]
+            .iter()
+            .map(|name| match std::fs::read(dir.join("audit").join(name)) {
+                Ok(data) => Some(data),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+                Err(e) => panic!("cannot read synthetic Audit evidence: {e}"),
+            })
+            .collect()
+    }
+
+    fn owner_test_service(dir: &Path) -> Arc<AuditService> {
+        let svc = AuditService::open(dir, 100).unwrap();
+        svc.append(Source::Executor, Event::new("exec", LEVEL_NONE, RESULT_OK)).unwrap();
+        svc
+    }
+
+    #[test]
+    fn owner_fence_missing_and_mixed_generations_leave_exact_journals_unchanged() {
+        let d = tempfile::tempdir().unwrap();
+        let svc = owner_test_service(d.path());
+        let before = owner_test_snapshot(d.path());
+        let generation = owner_generation();
+
+        for frame in [
+            Frame::new(AUDIT_ANCHOR_REQUEST, 0, vec![]),
+            Frame::new(AUDIT_EXPORT_SIGN_REQUEST, 0, vec![0x21; 32]),
+        ] {
+            for source in [Source::Executor, Source::Gatekeeper, Source::Broker, Source::Firewall] {
+                assert!(OwnerAuditRequest::from_authenticated_frame(source, &frame).is_none());
+            }
+            let request = OwnerAuditRequest::from_authenticated_frame(Source::Owner, &frame).unwrap();
+            assert_eq!(request.online(&svc), Frame::new(AUDIT_REJECT, 0, vec![]));
+        }
+        assert!(OwnerAuditRequest::from_authenticated_frame(
+            Source::Owner, &Frame::new(AUDIT_EXPORT_SIGN_REQUEST, 0, vec![0x21; 31]),
+        ).is_none());
+        for request in owner_requests() {
+            assert!(request.perform(&svc, Some(generation)).is_err());
+        }
+        assert_eq!(owner_test_snapshot(d.path()), before);
+
+        *svc.owner_gate.0.lock().unwrap() = Some(generation);
+        for request in owner_requests() {
+            assert_eq!(request.online(&svc), Frame::new(AUDIT_REJECT, 0, vec![]));
+        }
+        for candidate in [
+            OwnerGenerationBinding { epoch: generation.epoch + 1, ..generation },
+            OwnerGenerationBinding { manifest_sha256: [0x44; 32], ..generation },
+        ] {
+            for request in owner_requests() {
+                assert!(request.perform(&svc, Some(candidate)).is_err());
+            }
+        }
+        assert_eq!(owner_test_snapshot(d.path()), before);
+    }
+
+    #[test]
+    fn owner_fence_matching_binding_allows_both_operations() {
+        for (request, response_type) in owner_requests()
+            .into_iter().zip([AUDIT_ANCHOR_RESPONSE, AUDIT_EXPORT_SIGN_RESPONSE])
+        {
+            let d = tempfile::tempdir().unwrap();
+            let svc = owner_test_service(d.path());
+            let before = owner_test_snapshot(d.path());
+            let generation = owner_generation();
+            *svc.owner_gate.0.lock().unwrap() = Some(generation);
+            let result = request.perform(&svc, Some(generation)).unwrap();
+            assert_eq!(result.kind, response_type);
+            assert!(!result.payload.is_empty());
+            let after = owner_test_snapshot(d.path());
+            for i in [0, 1, 3, 4] {
+                assert_ne!(before[i], after[i], "journal/checkpoint head {i}");
+            }
+            for i in [2, 5] {
+                assert_eq!(before[i], after[i], "active generation metadata {i}");
+            }
+        }
+    }
+
+    #[test]
+    fn owner_fence_waits_for_an_admitted_job_and_denies_writers_after_close() {
+        for request in owner_requests() {
+            let d = tempfile::tempdir().unwrap();
+            let svc = owner_test_service(d.path());
+            let generation = owner_generation();
+            *svc.owner_gate.0.lock().unwrap() = Some(generation);
+            let pre = owner_test_snapshot(d.path());
+
+            let timeout = Duration::from_secs(2);
+            let (admitted, entered) = std::sync::mpsc::channel();
+            let (proceed, released) = std::sync::mpsc::channel();
+            let (waiting, close_attempt) = std::sync::mpsc::channel();
+            std::thread::scope(|threads| {
+                let svc_ref = &svc;
+                let running = threads.spawn(move || svc_ref.owner_gate.run(Some(generation), |permit| {
+                    admitted.send(())?;
+                    released.recv_timeout(timeout)?;
+                    request.mutate_under_gate(svc_ref, permit)
+                }));
+                entered.recv_timeout(timeout).expect("owner job not admitted");
+                let svc_ref = &svc;
+                let closing = threads.spawn(move || {
+                    let busy = matches!(svc_ref.owner_gate.0.try_lock(), Err(std::sync::TryLockError::WouldBlock));
+                    let _ = waiting.send(busy);
+                    *svc_ref.owner_gate.0.lock().unwrap() = None;
+                });
+                let busy = close_attempt.recv_timeout(timeout);
+                let before_releasing = owner_test_snapshot(d.path());
+                let _ = proceed.send(());
+                assert!(running.join().unwrap().is_ok());
+                closing.join().unwrap();
+                assert!(busy.unwrap(), "close must wait for the in-flight owner job");
+                assert_eq!(before_releasing, pre);
+            });
+
+            let checkpoint = owner_test_snapshot(d.path());
+            assert_ne!(checkpoint, pre);
+            for request in owner_requests() {
+                assert!(request.perform(&svc, Some(generation)).is_err());
+            }
+            assert_eq!(owner_test_snapshot(d.path()), checkpoint);
+        }
+    }
 
     #[tokio::test]
     async fn audit_exchange_closes_on_cancellation_and_reuses_only_completed_work() {
