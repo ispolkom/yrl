@@ -24,15 +24,27 @@ enum TransportState {
 
 /// `[u16 length][bytes]`; a zero length is not allowed.
 pub async fn read_msg<R: AsyncRead + Unpin>(r: &mut R) -> std::io::Result<Vec<u8>> {
-    let mut l = [0u8; 2];
-    r.read_exact(&mut l).await?;
-    let n = u16::from_be_bytes(l) as usize;
+    let mut buf = Vec::new();
+    read_msg_into(r, &mut buf).await?;
+    Ok(buf)
+}
+
+/// Read one framed ciphertext into caller-owned storage. On an error the
+/// caller must discard the unfinished message and its current transport cursor.
+pub(crate) async fn read_msg_into<R: AsyncRead + Unpin>(r: &mut R, buf: &mut Vec<u8>) -> std::io::Result<()> {
+    buf.clear();
+    let mut len = [0u8; 2];
+    r.read_exact(&mut len).await?;
+    let n = u16::from_be_bytes(len) as usize;
     if n == 0 {
         return Err(std::io::Error::new(std::io::ErrorKind::InvalidData, "empty message"));
     }
-    let mut buf = vec![0u8; n];
-    r.read_exact(&mut buf).await?;
-    Ok(buf)
+    if buf.capacity() < n {
+        buf.reserve_exact(n);
+    }
+    buf.resize(n, 0);
+    r.read_exact(buf).await?;
+    Ok(())
 }
 
 pub async fn write_msg<W: AsyncWrite + Unpin>(w: &mut W, data: &[u8]) -> std::io::Result<()> {
@@ -481,6 +493,26 @@ mod seal_parts_tests {
             assert_eq!(client.sent.load(Ordering::SeqCst), (i + 1) % 2);
             assert_eq!(server.received.load(Ordering::SeqCst), (i + 1) % 2);
         }
+    }
+
+    #[tokio::test]
+    async fn framed_ciphertext_reader_reuses_capacity_without_exposing_old_bytes() {
+        let mut wire = 4096u16.to_be_bytes().to_vec();
+        wire.extend_from_slice(&vec![0x51; 4096]);
+        wire.extend_from_slice(&[0, 3, 0x11, 0x22, 0x33, 0, 0]);
+        let mut source = wire.as_slice();
+        let mut buf = Vec::new();
+        read_msg_into(&mut source, &mut buf).await.unwrap();
+        assert_eq!(buf.len(), 4096);
+        assert!(buf.iter().all(|&b| b == 0x51));
+        let capacity = buf.capacity();
+        let pointer = buf.as_ptr();
+        read_msg_into(&mut source, &mut buf).await.unwrap();
+        assert_eq!(buf, [0x11, 0x22, 0x33]);
+        assert_eq!(buf.as_ptr(), pointer);
+        assert_eq!(buf.capacity(), capacity);
+        assert_eq!(read_msg_into(&mut source, &mut buf).await.unwrap_err().kind(), std::io::ErrorKind::InvalidData);
+        assert!(buf.is_empty());
     }
 
     #[tokio::test]

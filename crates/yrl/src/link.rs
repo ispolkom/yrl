@@ -1,7 +1,7 @@
 //! The reliable session layer (docs/RESILIENCE.md): numbered frames that survive the loss of the connection under them.
 //! A `Link` belongs to a SESSION, not to a TCP connection. Frames pushed into it get a sequence number and are kept until the other side confirms them;
 //! a connection (`drive`) sends what the other side has not confirmed, and delivers what arrives exactly once and in order. A new connection continues where the old one stopped.
-use crate::session::{read_msg, write_msg, Secure};
+use crate::session::{write_msg, Secure};
 use crate::wire::Frame;
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
@@ -451,12 +451,13 @@ where
         }
     };
     let reader = async {
+        let mut msg = Vec::new();
         loop {
-            let msg = match tokio::time::timeout(opt.dead_after, read_msg(&mut rd)).await {
+            match tokio::time::timeout(opt.dead_after, crate::session::read_msg_into(&mut rd, &mut msg)).await {
                 Err(_) => return End::Dead,
                 Ok(Err(_)) => return End::Io,
-                Ok(Ok(m)) => m,
-            };
+                Ok(Ok(())) => {}
+            }
             let Ok(f) = sec.open(&msg) else { return End::Protocol };
             if let Some(network) = network.as_ref() {
                 let interactive = match f.kind {
