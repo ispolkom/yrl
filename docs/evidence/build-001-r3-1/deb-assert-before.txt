@@ -1,0 +1,8 @@
+19:    assert entry['artifact']['name']==name and entry['component_role'] in ('client','server','relay','audit','release-tool','update-tool')
+21:        assert entry[field]==base[field], f'{name}: mixed {field}'
+22:    assert entry['compiled']==base['compiled'], f'{name}: mixed feature closure'
+23:assert base['source_tree_clean'] is True, 'canonical DEB requires a clean source checkout'
+24:assert base['target']=='x86_64-unknown-linux-gnu', 'wrong Linux target'
+25:assert base['rustc'].startswith('rustc 1.96.0 '), 'wrong Rust toolchain'
+52:assert len(features) == len(set(features)), 'Cargo feature list contains duplicates'
+81:    assert template.count(marker) == 1, f'missing or repeated {marker}'

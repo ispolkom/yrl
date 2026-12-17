@@ -30,6 +30,8 @@ jobs:
         run: |
           rustup default 1.96.0
           python3 -m unittest discover -s tools -p 'test_build_*.py'
+          python3 -m unittest discover -s tools -p 'test_verify_deb_release.py'
+          python3 -O -m unittest discover -s tools -p 'test_verify_deb_release.py'
           python3 tools/build_001_matrix.py
       - name: Upload preview evidence
         if: always()
@@ -48,6 +50,8 @@ jobs:
       - name: Build and verify exact preview DEB
         run: |
           rustup default 1.96.0
+          python3 -m unittest discover -s tools -p 'test_verify_deb_release.py'
+          python3 -O -m unittest discover -s tools -p 'test_verify_deb_release.py'
           deploy/build-release.sh "$RUNNER_TEMP/yrl-release" legacy
           deploy/build-deb-preview.sh "$RUNNER_TEMP/yrl-deb" "$RUNNER_TEMP/yrl-release"
           (cd "$RUNNER_TEMP/yrl-deb" && sha256sum -c SHA256SUMS)

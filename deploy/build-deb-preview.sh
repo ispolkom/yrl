@@ -10,21 +10,7 @@ release=$(cd "$release" && pwd)
 [[ -f "$release/SHA256SUMS" ]] || { echo "missing release SHA256SUMS" >&2; exit 1; }
 (cd "$release/artifacts" && sha256sum -c "$release/SHA256SUMS")
 names=(yrl yrld yrl-relay yrl-audit yrl-release yrl-update)
-python3 - "$release" <<'PY'
-import json, pathlib, sys
-p=pathlib.Path(sys.argv[1]); names=('yrl','yrld','yrl-relay','yrl-audit','yrl-release','yrl-update')
-entries=[json.loads((p/'capabilities'/f'{name}.json').read_text()) for name in names]
-base=entries[0]
-for name, entry in zip(names,entries):
-    assert entry['artifact']['name']==name and entry['component_role'] in ('client','server','relay','audit','release-tool','update-tool')
-    for field in ('git_commit','source_tree_clean','yrl_version','target','rustc','cargo_lock_sha256'):
-        assert entry[field]==base[field], f'{name}: mixed {field}'
-    assert entry['compiled']==base['compiled'], f'{name}: mixed feature closure'
-assert base['source_tree_clean'] is True, 'canonical DEB requires a clean source checkout'
-assert base['target']=='x86_64-unknown-linux-gnu', 'wrong Linux target'
-assert base['rustc'].startswith('rustc 1.96.0 '), 'wrong Rust toolchain'
-print(base['git_commit'],base['yrl_version'],base['compiled']['cargo_features'])
-PY
+python3 "$root/tools/verify_deb_release.py" "$release"
 features=$(python3 - "$release/capabilities/yrl.json" <<'PY'
 import json,sys
 print(','.join(json.load(open(sys.argv[1]))['compiled']['cargo_features']))
@@ -49,7 +35,8 @@ done
 feature_fingerprint=$(python3 - "$release/capabilities/yrld.json" <<'PY'
 import hashlib, json, sys
 features = json.load(open(sys.argv[1]))['compiled']['cargo_features']
-assert len(features) == len(set(features)), 'Cargo feature list contains duplicates'
+if len(features) != len(set(features)):
+    raise ValueError('Cargo feature list contains duplicates')
 print(hashlib.sha256('\n'.join(sorted(features)).encode()).hexdigest()[:16])
 PY
 )
@@ -78,7 +65,8 @@ capabilities = json.loads(pathlib.Path(sys.argv[1]).read_text())
 auth = set(capabilities['compiled']['authentication'])
 template = pathlib.Path(sys.argv[2]).read_text()
 for marker, mechanism in (('@SUPPORTS_OPAQUE@', 'opaque-rfc9807'), ('@SUPPORTS_FIDO@', 'fido2')):
-    assert template.count(marker) == 1, f'missing or repeated {marker}'
+    if template.count(marker) != 1:
+        raise ValueError(f'missing or repeated {marker}')
     template = template.replace(marker, 'yes' if mechanism in auth else 'no')
 pathlib.Path(sys.argv[3]).write_text(template)
 PY
