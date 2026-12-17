@@ -1094,26 +1094,85 @@ impl Pty<'_> {
     }
     /// reads until `needle` shows up in the output (or the time is over); returns everything read so far
     pub async fn read_until(&mut self, needle: &str, wait: Duration) -> Result<String> {
-        let mut got = Vec::new();
-        let r = tokio::time::timeout(wait, async {
-            loop {
-                match self.next().await {
-                    PtyEvent::Output(b) => {
-                        got.extend_from_slice(&b);
-                        if String::from_utf8_lossy(&got).contains(needle) {
-                            return Ok(());
-                        }
+        read_pty_until(async || self.next().await, needle, wait).await
+    }
+}
+
+async fn read_pty_until(
+    mut next: impl AsyncFnMut() -> PtyEvent,
+    needle: &str,
+    wait: Duration,
+) -> Result<String> {
+    let mut got = Vec::new();
+    tokio::time::timeout(wait, async {
+        loop {
+            match next().await {
+                PtyEvent::Output(bytes) => {
+                    got.extend_from_slice(&bytes);
+                    if String::from_utf8_lossy(&got).contains(needle) {
+                        return Ok(String::from_utf8_lossy(&got).into_owned());
                     }
-                    other => return Err(anyhow::anyhow!("{other:?} while waiting for {needle:?}; got {:?}", String::from_utf8_lossy(&got))),
                 }
+                PtyEvent::Exit(status) => bail!("terminal exited ({status}) before the expected output"),
+                PtyEvent::Error(code, _) => bail!("terminal error ({code}) before the expected output"),
+                PtyEvent::Closed => bail!("terminal closed before the expected output"),
+                PtyEvent::SessionLost => bail!("terminal session lost before the expected output"),
             }
-        })
-        .await;
-        match r {
-            Ok(Ok(())) => Ok(String::from_utf8_lossy(&got).into_owned()),
-            Ok(Err(e)) => Err(e),
-            Err(_) => bail!("timed out waiting for {needle:?}; got {:?}", String::from_utf8_lossy(&got)),
         }
+    })
+    .await
+    .map_err(|_| anyhow::anyhow!("timed out waiting for expected terminal output"))?
+}
+
+#[cfg(test)]
+mod pty_diagnostic_tests {
+    use super::*;
+
+    const OUTPUT: &str = "synthetic terminal output fixture";
+    const NEEDLE: &str = "synthetic search input fixture";
+    const PEER: &str = "synthetic remote error fixture";
+
+    #[tokio::test]
+    async fn pty_failures_do_not_format_stream_search_or_peer_text() {
+        for end in [
+            PtyEvent::Closed,
+            PtyEvent::Exit(7),
+            PtyEvent::SessionLost,
+            PtyEvent::Error(9, PEER.into()),
+        ] {
+            let mut queue = [PtyEvent::Output(OUTPUT.as_bytes().to_vec()), end].into_iter();
+            let error = read_pty_until(async || queue.next().unwrap(), NEEDLE, Duration::from_secs(1))
+                .await.err().expect("expected terminal failure");
+            for diagnostic in [format!("{error}"), format!("{error:?}")] {
+                assert!(![OUTPUT, NEEDLE, PEER].iter().any(|marker| diagnostic.contains(marker)),
+                        "terminal error exposed synthetic test material");
+            }
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn pty_timeout_does_not_format_stream_or_search_text() {
+        let mut output = Some(PtyEvent::Output(OUTPUT.as_bytes().to_vec()));
+        let error = read_pty_until(async || {
+            match output.take() {
+                Some(event) => event,
+                None => std::future::pending().await,
+            }
+        }, NEEDLE, Duration::from_millis(100))
+            .await.err().expect("expected terminal timeout");
+        for diagnostic in [format!("{error}"), format!("{error:?}")] {
+            assert!(diagnostic.contains("timed out"));
+            assert!(![OUTPUT, NEEDLE].iter().any(|marker| diagnostic.contains(marker)),
+                    "terminal timeout exposed synthetic test material");
+        }
+    }
+
+    #[tokio::test]
+    async fn pty_success_preserves_output_across_chunks() {
+        let mut queue = [b"before ma".to_vec(), b"tch after".to_vec()].into_iter();
+        let output = read_pty_until(async || PtyEvent::Output(queue.next().unwrap()),
+                                    "match", Duration::from_secs(1)).await.unwrap();
+        assert!(output == "before match after");
     }
 }
 
