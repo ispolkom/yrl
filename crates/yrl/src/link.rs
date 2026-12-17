@@ -27,6 +27,9 @@ const ACK_DELAY: Duration = Duration::from_millis(20);
 /// Space that bulk/normal producers cannot consume, so one saturated file transfer cannot prevent
 /// control and interactive frames from entering the same globally bounded window.
 const MAX_INTERACTIVE_RESERVE: usize = 256 << 10;
+const SEQUENCE_LEN: usize = std::mem::size_of::<u64>();
+// A Link packet carries the encoded inner frame below an outer frame header and sequence.
+const MAX_LINK_FRAME: usize = crate::wire::MAX_FRAME - crate::wire::FRAME_HEADER_LEN - SEQUENCE_LEN;
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum End {
@@ -202,6 +205,9 @@ impl Link {
     /// queue a frame for the other side; waits while too much is unconfirmed
     pub async fn push(&self, f: &Frame) -> Result<(), LinkClosed> {
         let len = f.encoded_len().map_err(|_| LinkClosed)?;
+        if len > MAX_LINK_FRAME {
+            return Err(LinkClosed);
+        }
         let priority = priority(f);
         let reserve = (self.window / 8).min(MAX_INTERACTIVE_RESERVE);
         let limit = if priority == Priority::Interactive { self.window } else { self.window.saturating_sub(reserve) };
@@ -413,7 +419,7 @@ where
                 Action::Stop => return End::Closed,
                 Action::Bad => return End::Protocol,
                 Action::Send(q, inner, priority) => {
-                    let mut p = Vec::with_capacity(8 + inner.bytes.len());
+                    let mut p = Vec::with_capacity(SEQUENCE_LEN + inner.bytes.len());
                     p.extend_from_slice(&q.to_be_bytes());
                     p.extend_from_slice(&inner.bytes);
                     (SEQ, p, priority == Priority::Interactive)
@@ -577,6 +583,30 @@ mod resource_tests {
         assert_eq!(link.unconfirmed(), (0, 0));
         assert_eq!(link.st.lock().unwrap().reserved, 0);
         assert_eq!(manager.usage().link_bytes, 0);
+    }
+
+    #[tokio::test]
+    async fn link_admission_counts_the_outer_sequence_envelope() {
+        let manager = Arc::new(ResourceManager::default());
+        let session = manager.try_session(b"device", "account", 1, 1, 1).unwrap();
+        let link = Link::new_budgeted(DEFAULT_WINDOW, session.link_budget());
+        // Outer header (5), sequence (8), and inner header (5) all count.
+        let max_payload = crate::wire::MAX_FRAME - 18;
+        let over = Frame::new(crate::wire::STDOUT, 1, vec![7; max_payload + 1]);
+        assert!(over.encode().is_ok(), "the standalone frame format still accepts this size");
+        assert!(link.push(&over).await.is_err(), "Link refuses an inner frame that cannot fit its envelope");
+        assert_eq!(link.unconfirmed(), (0, 0));
+        assert_eq!(manager.usage().link_bytes, 0);
+
+        let frame = Frame::new(crate::wire::STDOUT, 1, vec![7; max_payload]);
+        link.push(&frame).await.unwrap();
+        let mut cursor = 0;
+        let Action::Send(seq, sent, _) = link.next_action(&mut cursor, false) else {
+            panic!("expected an admitted frame");
+        };
+        let mut payload = seq.to_be_bytes().to_vec();
+        payload.extend_from_slice(&sent.bytes);
+        assert_eq!(env(SEQ, payload).encode().unwrap().len(), crate::wire::MAX_FRAME);
     }
 
     #[tokio::test]

@@ -1,5 +1,6 @@
 //! Frames inside the encrypted channel: `[kind u8][stream u32][payload]`. Parsing is bounded: nothing is allocated from a declared length before it is checked.
 pub const MAX_FRAME: usize = 65_519;
+pub(crate) const FRAME_HEADER_LEN: usize = 5;
 pub const MAX_ARGS: usize = 256;
 pub const MAX_ARG_LEN: usize = 4096;
 
@@ -39,7 +40,7 @@ impl Frame {
         Frame { kind, stream, payload }
     }
     pub(crate) fn encoded_len(&self) -> Result<usize, WireError> {
-        5usize.checked_add(self.payload.len()).filter(|n| *n <= MAX_FRAME).ok_or(WireError::TooLarge)
+        FRAME_HEADER_LEN.checked_add(self.payload.len()).filter(|n| *n <= MAX_FRAME).ok_or(WireError::TooLarge)
     }
     pub fn encode(&self) -> Result<Vec<u8>, WireError> {
         let mut v = Vec::with_capacity(self.encoded_len()?);
