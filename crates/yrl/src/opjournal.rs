@@ -4,7 +4,7 @@
 //! were accepted/running when the process died become UNKNOWN on open and are never run again.
 use std::collections::HashMap;
 pub use crate::opstatus::{decode_status, encode_status, State, Status, KIND_EXEC, KIND_ROOT, KIND_SUDO};
-use std::io::{BufWriter, Read, Write};
+use std::io::{BufRead, BufReader, BufWriter, Write};
 use std::os::fd::AsRawFd;
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
@@ -322,7 +322,7 @@ fn acquire_ownership(path: &Path) -> anyhow::Result<std::fs::File> {
 }
 
 fn read(path: &Path) -> anyhow::Result<HashMap<RecordKey, Record>> {
-    let mut file = match std::fs::OpenOptions::new()
+    let file = match std::fs::OpenOptions::new()
         .read(true)
         .custom_flags(
             libc::O_NOFOLLOW | libc::O_CLOEXEC | libc::O_NONBLOCK
@@ -341,26 +341,39 @@ fn read(path: &Path) -> anyhow::Result<HashMap<RecordKey, Record>> {
     {
         anyhow::bail!("unsafe operation journal")
     }
-    let mut text = String::new();
-    file.read_to_string(&mut text)?;
+    let mut reader = BufReader::new(file);
+    let mut line = String::new();
     let mut records = HashMap::new();
-    for line in text.lines() {
-        let f: Vec<_> = line.split(' ').collect();
-        if !matches!(f.len(), 7 | 8) {
+    loop {
+        line.clear();
+        if reader.read_line(&mut line)? == 0 {
+            break;
+        }
+        let row = match line.strip_suffix('\n') {
+            Some(row) => row.strip_suffix('\r').unwrap_or(row),
+            None => &line,
+        };
+        let mut fields = row.split(' ');
+        let [Some(key), Some(account), Some(id), Some(kind), Some(digest), Some(state), Some(updated)] =
+            std::array::from_fn(|_| fields.next())
+        else {
+            anyhow::bail!("damaged operation journal")
+        };
+        let result_field = fields.next();
+        if fields.next().is_some() {
             anyhow::bail!("damaged operation journal")
         }
-        let key = hex::decode(f[0])?;
-        let account = String::from_utf8(hex::decode(f[1])?)?;
-        let id = f[2].parse()?;
-        let kind = f[3].parse()?;
-        let digest = hex::decode(f[4])?
+        let key = hex::decode(key)?;
+        let account = String::from_utf8(hex::decode(account)?)?;
+        let id = id.parse()?;
+        let kind = kind.parse()?;
+        let digest = hex::decode(digest)?
             .try_into()
             .map_err(|_| anyhow::anyhow!("bad operation digest"))?;
-        let state =
-            State::parse(f[5].parse()?).ok_or_else(|| anyhow::anyhow!("bad operation state"))?;
-        let updated = f[6].parse()?;
-        let result = match f.get(7) {
-            None | Some(&"-") => None,
+        let state = State::parse(state.parse()?).ok_or_else(|| anyhow::anyhow!("bad operation state"))?;
+        let updated = updated.parse()?;
+        let result = match result_field {
+            None | Some("-") => None,
             Some(v) => Some(v.parse()?),
         };
         let r = Record {
