@@ -34,3 +34,31 @@ fn r63_export_manifest_signature_is_domain_separated_and_bound_to_anchor() {
         .unwrap();
     assert_eq!(anchor.key, svc.verifying_key().to_bytes());
 }
+
+#[test]
+fn anchor_and_export_sign_seal_pending_audit_tail_but_do_not_append_twice() {
+    for use_export in [false, true] {
+        let d = tempfile::tempdir().unwrap();
+        let svc = AuditService::open(d.path(), 100).unwrap();
+        let log = d.path().join("audit/security.log");
+        let head = log.with_extension("head");
+        let checkpoint = || {
+            if use_export {
+                let digest = *blake3::hash(b"synthetic release evidence").as_bytes();
+                svc.sign_export(&digest).unwrap()
+            } else {
+                svc.trust_anchor().unwrap()
+            }
+        };
+        let before = std::fs::metadata(&log).unwrap().len();
+        let _ = checkpoint();
+        let after = std::fs::metadata(&log).unwrap().len();
+        let published_head = std::fs::read(&head).unwrap();
+        assert!(after > before);
+        assert!(!published_head.is_empty());
+
+        let _ = checkpoint();
+        assert_eq!(std::fs::metadata(&log).unwrap().len(), after);
+        assert_eq!(std::fs::read(&head).unwrap(), published_head);
+    }
+}

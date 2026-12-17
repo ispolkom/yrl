@@ -989,8 +989,11 @@ mod overload_tests {
 
     #[test]
     fn failed_checkpoint_publication_closes_all_direct_mutation_paths() {
-        let actions: [fn(&AuditService) -> Result<()>; 3] = [
-            |svc| svc.trust_anchor().map(|_| ()), AuditService::seal, AuditService::rotate_all,
+        let actions: [fn(&AuditService) -> Result<()>; 4] = [
+            |svc| svc.trust_anchor().map(|_| ()),
+            |svc| svc.sign_export(&[0xAA; 32]).map(|_| ()),
+            AuditService::seal,
+            AuditService::rotate_all,
         ];
         for (i, action) in actions.into_iter().enumerate() {
             let temp = tempfile::tempdir().unwrap();
@@ -1006,6 +1009,7 @@ mod overload_tests {
             assert!(svc.inner.lock().unwrap().broken, "mutation path {i} must close the journal");
             assert!(svc.append(Source::Audit, Event::new("repair", LEVEL_NONE, RESULT_OK)).is_err());
             assert!(svc.trust_anchor().is_err());
+            assert!(svc.sign_export(&[0xAA; 32]).is_err());
             assert!(svc.seal().is_err());
             assert!(svc.rotate_all().is_err());
             assert_eq!(std::fs::metadata(&path).unwrap().len(), after);
