@@ -802,7 +802,7 @@ impl Client {
         if !self.running.load(std::sync::atomic::Ordering::SeqCst) { bail!("authenticate the account before OPAQUE registration") }
         let id = self.request_id();
         let (tx, mut rx) = mpsc::channel(2);
-        self.waiting.lock().await.insert(id, tx);
+        let pending = PendingReply::register(&self.waiting, id, tx).await?;
         let (state, request) = crate::opaque_auth::registration_start(password)?;
         self.send(&Frame::new(wire::OPAQUE_REG_START, 0, with_id(id, &request))).await?;
         let response = tokio::time::timeout(timeout, rx.recv()).await.map_err(|_| anyhow::anyhow!("OPAQUE registration timed out"))?.ok_or_else(|| anyhow::anyhow!("session ended"))?;
@@ -812,7 +812,7 @@ impl Client {
         self.send(&Frame::new(wire::OPAQUE_REG_FINISH, 0, with_id(id, &upload))).await?;
         upload.zeroize();
         let done = tokio::time::timeout(timeout, rx.recv()).await.map_err(|_| anyhow::anyhow!("OPAQUE registration confirmation timed out"))?.ok_or_else(|| anyhow::anyhow!("session ended"))?;
-        self.waiting.lock().await.remove(&id);
+        pending.finish().await;
         if done.kind != wire::OPAQUE_REG_OK { bail!("OPAQUE registration was not committed") }
         Ok(())
     }
@@ -879,7 +879,7 @@ impl Client {
 
     pub async fn operation_status(&self, id: u64, wait: Duration) -> Result<crate::opstatus::Status> {
         let (tx, mut rx) = mpsc::channel(4);
-        self.waiting.lock().await.insert(id, tx);
+        let pending = PendingReply::register(&self.waiting, id, tx).await?;
         let r = async {
             self.send(&Frame::new(wire::OP_STATUS, 0, id.to_be_bytes().to_vec())).await?;
             match tokio::time::timeout(wait, rx.recv()).await {
@@ -893,7 +893,7 @@ impl Client {
                 _ => bail!("no operation status"),
             }
         }.await;
-        self.waiting.lock().await.remove(&id);
+        pending.finish().await;
         r
     }
 }
@@ -1479,7 +1479,7 @@ fn decode_directory_batch(bytes: &[u8], remaining: usize) -> Result<Vec<crate::f
     crate::fswire::decode_entries(bytes).map_err(|e| anyhow::anyhow!("{e:?}"))
 }
 
-struct PendingDirectoryCall {
+struct PendingReply {
     waiting: Arc<Mutex<HashMap<u64, mpsc::Sender<Frame>>>>,
     id: u64,
     owner: mpsc::WeakSender<Frame>,
@@ -1487,16 +1487,20 @@ struct PendingDirectoryCall {
     armed: bool,
 }
 
-impl PendingDirectoryCall {
+impl PendingReply {
     async fn register(
         waiting: &Arc<Mutex<HashMap<u64, mpsc::Sender<Frame>>>>,
         id: u64,
         tx: mpsc::Sender<Frame>,
-    ) -> Self {
+    ) -> Result<Self> {
+        use std::collections::hash_map::Entry;
         let runtime = tokio::runtime::Handle::current();
         let owner = tx.downgrade();
-        waiting.lock().await.insert(id, tx);
-        Self { waiting: waiting.clone(), id, owner, runtime, armed: true }
+        match waiting.lock().await.entry(id) {
+            Entry::Vacant(slot) => { slot.insert(tx); }
+            Entry::Occupied(_) => bail!("a reply is already pending for this request ID"),
+        }
+        Ok(Self { waiting: waiting.clone(), id, owner, runtime, armed: true })
     }
 
     async fn finish(mut self) {
@@ -1526,7 +1530,7 @@ impl PendingDirectoryCall {
     }
 }
 
-impl Drop for PendingDirectoryCall {
+impl Drop for PendingReply {
     fn drop(&mut self) {
         if self.armed && !self.remove() {
             let waiting = self.waiting.clone();
@@ -1548,20 +1552,22 @@ mod directory_budget_tests {
     async fn stale_waiter_guard_does_not_remove_a_replacement_for_the_same_id() {
         let waiting = Arc::new(Mutex::new(HashMap::new()));
         let (original, _rx) = mpsc::channel(1);
-        let old_guard = PendingDirectoryCall::register(&waiting, 4, original.clone()).await;
+        let old_guard = PendingReply::register(&waiting, 4, original.clone()).await.unwrap();
         let (replacement, _rx) = mpsc::channel(1);
-        let new_guard = PendingDirectoryCall::register(&waiting, 4, replacement.clone()).await;
+        let err = PendingReply::register(&waiting, 4, replacement.clone()).await.err().unwrap();
+        assert!(err.to_string().contains("already pending"));
+        assert!(waiting.lock().await.get(&4).unwrap().same_channel(&original));
+        // Simulate older call sites that can still replace a registry entry.
+        waiting.lock().await.insert(4, replacement.clone());
         drop(old_guard);
         assert!(waiting.lock().await.get(&4).unwrap().same_channel(&replacement));
-        new_guard.finish().await;
-        assert!(waiting.lock().await.is_empty());
     }
 
     #[tokio::test]
     async fn directory_waiter_is_removed_synchronously_without_contention() {
         let waiting = Arc::new(Mutex::new(HashMap::new()));
         let (tx, _rx) = mpsc::channel(1);
-        let guard = PendingDirectoryCall::register(&waiting, 4, tx).await;
+        let guard = PendingReply::register(&waiting, 4, tx).await.unwrap();
         assert!(waiting.lock().await.contains_key(&4));
         drop(guard);
         assert!(waiting.lock().await.is_empty());
@@ -1574,7 +1580,7 @@ mod directory_budget_tests {
         let (entered, registered) = tokio::sync::oneshot::channel();
         let task = tokio::spawn(async move {
             let (tx, _rx) = mpsc::channel(1);
-            let _guard = PendingDirectoryCall::register(&registry, 7, tx).await;
+            let _guard = PendingReply::register(&registry, 7, tx).await.unwrap();
             entered.send(()).unwrap();
             std::future::pending::<()>().await;
         });
@@ -1618,7 +1624,7 @@ impl Client {
         let id = self.next_id.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         let req = FsReq { id, op, a: a.to_vec(), b: b.to_vec() }.encode().map_err(|e| anyhow::anyhow!("{e:?}"))?;
         let (tx, mut rx) = mpsc::channel(256);
-        let pending = PendingDirectoryCall::register(&self.waiting, id, tx).await;
+        let pending = PendingReply::register(&self.waiting, id, tx).await?;
         let r = async {
             self.send(&Frame::new(FS_REQ, 0, req)).await?;
             let mut all = Vec::new();
