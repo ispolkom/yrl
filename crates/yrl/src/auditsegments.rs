@@ -273,8 +273,8 @@ pub fn append_deletion(
 
 /// An optional Audit file is absent only on NotFound. A readable regular
 /// descriptor is mandatory whenever the file exists.
-pub(crate) fn read_optional_file(path: &Path) -> Result<Option<Vec<u8>>> {
-    let mut file = match OpenOptions::new().read(true)
+pub(crate) fn open_optional_file(path: &Path) -> Result<Option<File>> {
+    let file = match OpenOptions::new().read(true)
         .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC | libc::O_NONBLOCK)
         .open(path)
     {
@@ -285,6 +285,11 @@ pub(crate) fn read_optional_file(path: &Path) -> Result<Option<Vec<u8>>> {
     if !file.metadata()?.is_file() {
         bail!("invalid Audit file type: {}", path.display());
     }
+    Ok(Some(file))
+}
+
+pub(crate) fn read_optional_file(path: &Path) -> Result<Option<Vec<u8>>> {
+    let Some(mut file) = open_optional_file(path)? else { return Ok(None) };
     let mut bytes = Vec::new();
     file.read_to_end(&mut bytes).with_context(|| format!("reading Audit file {}", path.display()))?;
     Ok(Some(bytes))

@@ -8,7 +8,7 @@
 use anyhow::{bail, Context, Result};
 use crate::auditsign::{Public, Purpose, Sign, Verify};
 use ed25519_dalek::SigningKey;
-use std::io::Write;
+use std::io::{self, BufReader, Read, Write};
 use std::path::Path;
 
 pub const MAGIC: &[u8; 4] = b"YAR1";
@@ -324,45 +324,77 @@ pub struct Report {
     pub fault: Option<Fault>,
 }
 
-/// reads a whole journal and checks everything: lengths, numbers, the chain, every checkpoint signature, and the signed head (if there is one)
+/// Verify a complete journal already in memory.
 pub fn verify(bytes: &[u8], journal: Journal, key: &impl Verify, head: Option<&[u8]>) -> Report {
+    verify_reader(bytes, journal, key, head).expect("a slice cannot fail to read")
+}
+
+/// Fill one bounded field. A short count means EOF, not an I/O failure.
+fn read_field(reader: &mut impl Read, mut dst: &mut [u8]) -> io::Result<usize> {
+    let len = dst.len();
+    while !dst.is_empty() {
+        match reader.read(dst) {
+            Ok(0) => break,
+            Ok(n) => dst = &mut dst[n..],
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+            Err(e) => return Err(e),
+        }
+    }
+    Ok(len - dst.len())
+}
+
+/// Verify a journal one frame at a time. Return read errors separately from
+/// verification faults; callers must not treat a failed read as an empty log.
+pub(crate) fn verify_reader(mut reader: impl Read, journal: Journal, key: &impl Verify, head: Option<&[u8]>) -> io::Result<Report> {
     let mut rep = Report { records: 0, checkpoints: 0, sealed: None, unsealed: 0, last: None, fault: None };
     let head_claim = match head {
         None => None,
         Some(h) => match parse_head(h, journal, key) {
             None => {
                 rep.fault = Some(Fault::BadHead);
-                return rep;
+                return Ok(rep);
             }
             Some(c) => Some(c),
         },
     };
     let mut hash_at_head: Option<Hash> = None;
-    let (mut at, mut prev, mut expect) = (0usize, [0u8; 32], 0u64);
+    let mut prev = [0u8; 32];
+    let mut expect = 0u64;
     let mut last_hash_before_cp: Option<(u64, Hash)> = None;
-    while at < bytes.len() {
-        if bytes.len() < at + 4 {
-            rep.fault = Some(Fault::DamagedTail);
-            return rep;
+    let mut len = [0; 4];
+    let mut frame = Vec::new();
+    loop {
+        match read_field(&mut reader, &mut len)? {
+            0 => break,
+            4 => {}
+            _ => {
+                rep.fault = Some(Fault::DamagedTail);
+                return Ok(rep);
+            }
         }
-        let n = u32::from_be_bytes(bytes[at..at + 4].try_into().unwrap()) as usize;
-        if n < 64 || n > MAX_RECORD || bytes.len() < at + 4 + n {
+        let n = u32::from_be_bytes(len) as usize;
+        if !(64..=MAX_RECORD).contains(&n) {
             rep.fault = Some(Fault::DamagedTail);
-            return rep;
+            return Ok(rep);
         }
-        let body = &bytes[at + 4..at + 4 + n - 64];
-        let (p, h) = (&bytes[at + 4 + n - 64..at + 4 + n - 32], &bytes[at + 4 + n - 32..at + 4 + n]);
+        frame.resize(n, 0);
+        if read_field(&mut reader, &mut frame)? != n {
+            rep.fault = Some(Fault::DamagedTail);
+            return Ok(rep);
+        }
+        let (body, hashes) = frame.split_at(n - 64);
+        let (p, h) = hashes.split_at(32);
         let Ok(rec) = Record::parse(body) else {
             rep.fault = Some(Fault::BrokenChain(expect));
-            return rep;
+            return Ok(rep);
         };
         if rec.seq != expect {
             rep.fault = Some(Fault::BadNumber(rec.seq));
-            return rep;
+            return Ok(rep);
         }
         if rec.journal != journal || p != prev || chain_hash(&prev, body).as_slice() != h {
             rep.fault = Some(Fault::BrokenChain(rec.seq));
-            return rep;
+            return Ok(rep);
         }
         if rec.kind == KIND_CHECKPOINT {
             let ok = last_hash_before_cp.is_some_and(|(s, lh)| {
@@ -370,7 +402,7 @@ pub fn verify(bytes: &[u8], journal: Journal, key: &impl Verify, head: Option<&[
             });
             if !ok {
                 rep.fault = Some(Fault::BadSignature(rec.seq));
-                return rep;
+                return Ok(rep);
             }
             rep.checkpoints += 1;
             rep.sealed = last_hash_before_cp;
@@ -386,7 +418,6 @@ pub fn verify(bytes: &[u8], journal: Journal, key: &impl Verify, head: Option<&[
         last_hash_before_cp = Some((rec.seq, prev));
         rep.last = Some((rec.seq, prev));
         expect += 1;
-        at += 4 + n;
     }
     if let Some((hs, hh)) = head_claim {
         // the log must still contain the record the head vouches for, with that very hash
@@ -396,7 +427,7 @@ pub fn verify(bytes: &[u8], journal: Journal, key: &impl Verify, head: Option<&[
             rep.fault = Some(Fault::BrokenChain(hs));
         }
     }
-    rep
+    Ok(rep)
 }
 
 /// `head` file: `journal seq hash signature`, signed like a checkpoint
@@ -434,9 +465,15 @@ pub fn load_verifying_key(dir: &Path) -> Result<Public> {
 /// verifies a journal of a directory with the public key written next to it
 pub fn verify_dir(dir: &Path, journal: Journal) -> Result<Report> {
     let key = load_verifying_key(dir)?;
-    let bytes = crate::auditsegments::read_optional_file(&dir.join("audit").join(format!("{}.log", journal.file())))?.unwrap_or_default();
-    let head = crate::auditsegments::read_optional_file(&dir.join("audit").join(format!("{}.head", journal.file())))?;
-    Ok(verify(&bytes, journal, &key, head.as_deref()))
+    let base = dir.join("audit");
+    let path = base.join(format!("{}.log", journal.file()));
+    let file = crate::auditsegments::open_optional_file(&path)?;
+    let head = crate::auditsegments::read_optional_file(&base.join(format!("{}.head", journal.file())))?;
+    match file {
+        Some(file) => verify_reader(BufReader::new(file), journal, &key, head.as_deref())
+            .with_context(|| format!("reading Audit file {}", path.display())),
+        None => Ok(verify(&[], journal, &key, head.as_deref())),
+    }
 }
 
 pub fn append_file(path: &Path, bytes: &[u8]) -> Result<()> {
@@ -445,4 +482,78 @@ pub fn append_file(path: &Path, bytes: &[u8]) -> Result<()> {
     f.write_all(bytes)?;
     f.sync_data()?;
     Ok(())
+}
+
+#[cfg(test)]
+mod reader_tests {
+    use super::*;
+    use std::io::ErrorKind;
+
+    struct Fragments<'a> {
+        remaining: &'a [u8],
+        eof_error: Option<ErrorKind>,
+        interrupted: bool,
+    }
+
+    impl Read for Fragments<'_> {
+        fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
+            assert!(out.len() <= MAX_RECORD, "unbounded frame read");
+            if std::mem::take(&mut self.interrupted) {
+                return Err(ErrorKind::Interrupted.into());
+            }
+            if self.remaining.is_empty() {
+                return self.eof_error.map_or(Ok(0), |kind| Err(kind.into()));
+            }
+            let n = out.len().min(3);
+            self.remaining.read(&mut out[..n])
+        }
+    }
+
+    #[test]
+    fn short_reads_keep_report_and_distinguish_io_from_incomplete_frame() {
+        let sk = SigningKey::from_bytes(&[39; 32]);
+        let key = sk.verifying_key();
+        let journal = Journal::Ordinary;
+        let rec = Record {
+            kind: KIND_EVENT, journal, source: Source::Audit, seq: 0, time: 0, flags: 0,
+            ev: Event::new("start", LEVEL_NONE, RESULT_OK), extra: Vec::new(),
+        };
+        let (bytes, hash) = frame(&rec, &[0; 32]).unwrap();
+        let full = verify_reader(Fragments {
+            remaining: &bytes, eof_error: None, interrupted: true,
+        }, journal, &key, None).unwrap();
+        assert_eq!(full.last, Some((0, hash)));
+        assert_eq!(full.records, 1);
+        assert!(full.fault.is_none());
+
+        // Cover partial length and partial body, and distinguish a fault after
+        // the final frame from clean EOF (which is required for verification).
+        for cut in [2, bytes.len() - 1, bytes.len()] {
+            let damaged = verify_reader(Fragments {
+                remaining: &bytes[..cut], eof_error: None, interrupted: false,
+            }, journal, &key, None).unwrap();
+            assert_eq!(damaged.fault, (cut != bytes.len()).then_some(Fault::DamagedTail));
+            let err = verify_reader(Fragments {
+                remaining: &bytes[..cut], eof_error: Some(ErrorKind::PermissionDenied), interrupted: false,
+            }, journal, &key, None).unwrap_err();
+            assert_eq!(err.kind(), ErrorKind::PermissionDenied);
+        }
+    }
+
+    #[test]
+    fn invalid_length_or_head_is_rejected_without_another_read() {
+        let key = SigningKey::from_bytes(&[39; 32]).verifying_key();
+        let journal = Journal::Ordinary;
+        for len in [63, MAX_RECORD as u32 + 1] {
+            let raw = len.to_be_bytes();
+            let rep = verify_reader(Fragments {
+                remaining: &raw, eof_error: Some(ErrorKind::Other), interrupted: false,
+            }, journal, &key, None).unwrap();
+            assert_eq!(rep.fault, Some(Fault::DamagedTail));
+        }
+        let rep = verify_reader(Fragments {
+            remaining: &[], eof_error: Some(ErrorKind::Other), interrupted: false,
+        }, journal, &key, Some(b"not a head")).unwrap();
+        assert_eq!(rep.fault, Some(Fault::BadHead));
+    }
 }
