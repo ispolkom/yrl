@@ -1563,6 +1563,26 @@ mod directory_budget_tests {
     }
 
     #[tokio::test]
+    async fn explicit_transfer_abort_is_queued_before_releasing_its_waiter() {
+        let client = local_exec_fixture();
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("not-opened");
+        let control = TransferControl::new(None);
+        let mut upload = Box::pin(client.put_file_claiming_controlled(
+            &target, b"test-path", 0o600, 0, [0; 32], Duration::from_secs(2), Some(&control),
+        ));
+        let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
+        assert!(std::future::Future::poll(upload.as_mut(), &mut cx).is_pending());
+        assert_eq!(client.pending_streams().await, 1);
+        assert_eq!(client.link.unconfirmed().0, 1);
+        control.cancel();
+        let result = tokio::time::timeout(Duration::from_secs(2), upload).await.unwrap();
+        assert_eq!(result.err().unwrap().to_string(), "transfer cancelled");
+        assert_eq!(client.link.unconfirmed().0, 2);
+        assert_eq!(client.pending_streams().await, 0);
+    }
+
+    #[tokio::test]
     async fn pty_waiter_follows_local_handle_and_failed_opens_leave_no_entry() {
         let client = Arc::new(local_exec_fixture());
         assert!(client.pty_open(0, 80, "test").await.is_err());
