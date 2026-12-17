@@ -102,7 +102,7 @@ impl FairNetwork {
                 Err(mut undelivered) => {
                     // Nothing acquired this token. Skip the cancelled waiter
                     // iteratively and do not consume its dispatch position.
-                    undelivered.scheduler.take();
+                    let _ = undelivered.scheduler.take();
                     let mut st = self.state.lock().unwrap();
                     st.last_flow = previous_flow;
                     st.interactive_burst = previous_burst;
@@ -218,6 +218,31 @@ impl Drop for NetworkTurn {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn cancellation_before_grant_does_not_consume_an_interactive_turn() {
+        use std::{future::Future, task::{Context, Waker}};
+        let scheduler = FairNetwork::new(1024);
+        let owner = scheduler.flow(1).turn(false).await.unwrap();
+        let skipped = scheduler.flow(2);
+        let live = scheduler.flow(3);
+        let mut skipped_wait = Box::pin(skipped.turn(true));
+        let mut live_wait = Box::pin(live.turn(true));
+        let mut cx = Context::from_waker(Waker::noop());
+        assert!(skipped_wait.as_mut().poll(&mut cx).is_pending());
+        assert!(live_wait.as_mut().poll(&mut cx).is_pending());
+        drop(skipped_wait);
+        drop(owner);
+        let turn = tokio::time::timeout(std::time::Duration::from_secs(1), live_wait)
+            .await.unwrap().unwrap();
+        {
+            let state = scheduler.state.lock().unwrap();
+            assert_eq!(state.last_flow, Some(3));
+            assert_eq!(state.interactive_burst, 1);
+        }
+        drop(turn);
+        assert!(!scheduler.state.lock().unwrap().owned);
+    }
 
     #[tokio::test]
     async fn cancelling_a_granted_but_unpolled_turn_restores_scheduler_capacity() {
