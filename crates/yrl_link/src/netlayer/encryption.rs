@@ -78,16 +78,21 @@ impl LocalX25519 {
         let shared_secret = secret.diffie_hellman(&remote_key);
 
         println!("[encryption] ECDH shared secret computed");
-        println!("[encryption] Shared: {}", hex::encode(&shared_secret.as_bytes()[..8]));
 
         shared_secret
     }
 }
 
 /// Session key derived from ECDH shared secret
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct SessionKey {
     key: [u8; 32],
+}
+
+impl std::fmt::Debug for SessionKey {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("SessionKey([REDACTED])")
+    }
 }
 
 /// Session with versioning to prevent replay attacks
@@ -144,9 +149,10 @@ impl Session {
         self.key.aes()
     }
 
-    /// Get key hash for logging (first 4 bytes)
+    /// Legacy diagnostic API. Raw key bytes must never be returned for logging.
+    /// Use the peer ID and local session version to correlate diagnostics.
     pub fn key_hash(&self) -> String {
-        hex::encode(&self.key.key[..4])
+        "[REDACTED]".to_owned()
     }
 }
 
@@ -173,8 +179,6 @@ impl SessionKey {
         let mut key = [0u8; 32];
         hk.expand(b"YANDI session key", &mut key)
             .expect("HKDF expansion should not fail");
-
-        println!("[encryption] Session key derived: {}", hex::encode(&key[..8]));
 
         Self { key }
     }
@@ -341,8 +345,8 @@ impl EncryptionManager {
         // Silent logging for heartbeat (check message type)
         let is_heartbeat = data.len() >= 1 && (data[0] == 0x01 || data[0] == 0x02);
         if !is_heartbeat {
-            println!("[encryption] Encrypted {} bytes for peer: {}, v={}, key={}",
-                     data.len(), hex::encode(&peer.id.0[..8]), session.version, session.key_hash());
+            println!("[encryption] Encrypted {} bytes for peer: {}, v={}",
+                     data.len(), hex::encode(&peer.id.0[..8]), session.version);
         }
 
         Ok(out)
@@ -463,8 +467,8 @@ impl EncryptionManager {
         // Silent logging for heartbeat
         let is_heartbeat = decrypted.len() >= 1 && (decrypted[0] == 0x01 || decrypted[0] == 0x02);
         if !is_heartbeat {
-            println!("[encryption] Decrypted {} bytes from: {}, v={}, key={}",
-                     decrypted.len(), hex::encode(&sender_id.0[..8]), session.version, session.key_hash());
+            println!("[encryption] Decrypted {} bytes from: {}, v={}",
+                     decrypted.len(), hex::encode(&sender_id.0[..8]), session.version);
         }
 
         Ok((sender_id, decrypted))

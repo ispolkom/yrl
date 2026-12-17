@@ -72,7 +72,7 @@ impl PairingPayload {
 
 // ----------------- Session Token -----------------
 
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct SessionToken {
     pub session_id: u128,
     /// 32 байта секрета, HMAC-key для resume. Anchor И mobile хранят одинаковый.
@@ -84,6 +84,12 @@ pub struct SessionToken {
     /// backward-compat'a со старыми (Iter 4) токенами — там этого поля не было.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub session_key_hex: Option<String>,
+}
+
+impl std::fmt::Debug for SessionToken {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("SessionToken([REDACTED])")
+    }
 }
 
 impl SessionToken {

@@ -22,7 +22,7 @@ const ARGON2_MEMORY_KB: u32 = 32768;
 const ARGON2_ITERATIONS: u32 = 2;
 
 /// Node identity with real cryptographic keys.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct NodeIdentity {
     pub address: HashId,
     pub public_key: [u8; 32],
@@ -30,6 +30,12 @@ pub struct NodeIdentity {
     pub signing_public_key: [u8; 32],
     pub signing_private_key: [u8; 32],
     _private_guard: (),
+}
+
+impl std::fmt::Debug for NodeIdentity {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("NodeIdentity([REDACTED])")
+    }
 }
 
 // ── On-disk format v2 (encrypted) ─────────────────────────────────────────
