@@ -195,7 +195,8 @@ fn lock_ledger(ledger: &Path) -> Result<File> {
         .truncate(false)
         .write(true)
         .mode(0o600)
-        .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC)
+        // Validate the opened object without waiting on a non-regular file.
+        .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC | libc::O_NONBLOCK)
         .open(ledger.join("lock"))?;
     let metadata = lock.metadata()?;
     if !metadata.is_file()
@@ -706,6 +707,17 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         std::os::unix::fs::symlink("missing", d.path().join("state")).unwrap();
         assert!(load_state(d.path()).is_err());
+    }
+
+    #[test]
+    fn ledger_lock_opens_without_waiting_on_the_file_type() {
+        let temp = tempfile::tempdir().unwrap();
+        let lock = lock_ledger(&temp.path().join("ledger")).unwrap();
+        // Inspect a real regular-file descriptor: no blocking negative
+        // control or special file is needed to detect a regression here.
+        let flags = unsafe { libc::fcntl(lock.as_raw_fd(), libc::F_GETFL) };
+        assert!(flags >= 0);
+        assert!(flags & libc::O_NONBLOCK != 0, "ledger open must be nonblocking before type validation");
     }
 
     #[test]
