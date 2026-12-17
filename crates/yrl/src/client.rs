@@ -1467,6 +1467,42 @@ impl std::fmt::Display for DirectoryLimitExceeded {
 }
 impl std::error::Error for DirectoryLimitExceeded {}
 
+fn decode_directory_batch(bytes: &[u8], remaining: usize) -> Result<Vec<crate::fswire::DirEntry>> {
+    // The batch starts with the entry count. Reject a batch that would exceed
+    // the display budget before copying names or growing the accumulator.
+    if let Some(count) = bytes.get(..2) {
+        let n = u16::from_be_bytes([count[0], count[1]]) as usize;
+        if n > remaining {
+            return Err(DirectoryLimitExceeded.into());
+        }
+    }
+    crate::fswire::decode_entries(bytes).map_err(|e| anyhow::anyhow!("{e:?}"))
+}
+
+#[cfg(test)]
+mod directory_budget_tests {
+    use super::*;
+    use crate::fswire::{encode_entries, DirEntry, Kind};
+
+    #[test]
+    fn directory_batch_admission_uses_the_remaining_entries() {
+        let entries = [DirEntry {
+            name: vec![b'a'], kind: Kind::File, size: 1, mtime: 0, mode: 0o600,
+        }, DirEntry {
+            name: vec![0xff, b'b'], kind: Kind::Dir, size: 0, mtime: 0, mode: 0o700,
+        }];
+        let body = encode_entries(44, &entries);
+        let batch = &body[8..];
+        assert_eq!(decode_directory_batch(batch, 2).unwrap(), entries);
+        let err = decode_directory_batch(batch, 1).unwrap_err();
+        assert!(err.downcast_ref::<DirectoryLimitExceeded>().is_some());
+        // A fitting batch is still parsed strictly, and empty batches need no budget.
+        assert!(decode_directory_batch(&batch[..batch.len() - 1], 2).is_err());
+        assert!(decode_directory_batch(&[0, 0], 0).unwrap().is_empty());
+    }
+}
+
+
 impl Client {
     async fn fs_call_limited(&self, op: u8, a: &[u8], b: &[u8], wait: Duration, limit: usize) -> Result<Vec<crate::fswire::DirEntry>> {
         use crate::fswire::*;
@@ -1481,10 +1517,8 @@ impl Client {
                 match tokio::time::timeout(wait, rx.recv()).await {
                     Ok(Some(f)) if f.kind == FS_RESP => {
                         let (_, rest) = split_id(&f.payload).map_err(|e| anyhow::anyhow!("{e:?}"))?;
-                        all.extend(decode_entries(rest).map_err(|e| anyhow::anyhow!("{e:?}"))?);
-                        if all.len() > limit.min(MAX_ENTRIES) {
-                            return Err(DirectoryLimitExceeded.into());
-                        }
+                        let remaining = limit.min(MAX_ENTRIES).saturating_sub(all.len());
+                        all.extend(decode_directory_batch(rest, remaining)?);
                     }
                     Ok(Some(f)) if f.kind == FS_DONE => return Ok(all),
                     Ok(Some(f)) if f.kind == wire::ERROR => return Err(server_error(&f)),
