@@ -1321,7 +1321,7 @@ impl Client {
         use tokio::io::{AsyncReadExt, AsyncSeekExt};
         let id = self.next_id.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         let (tx, mut rx) = mpsc::channel(256);
-        self.waiting.lock().await.insert(id, tx);
+        let pending = PendingReply::register(&self.waiting, id, tx).await?;
         let r = async {
             let req = PutReq { id, mode, size, hash, path: remote.to_vec() }.encode().map_err(|e| anyhow::anyhow!("{e:?}"))?;
             self.send(&Frame::new(fw::FILE_PUT, 0, req)).await?;
@@ -1367,7 +1367,7 @@ impl Client {
             }
         }
         .await;
-        self.waiting.lock().await.remove(&id);
+        pending.finish().await;
         r
     }
 
@@ -1396,7 +1396,7 @@ impl Client {
         let have = std::fs::metadata(part).map(|m| if m.is_file() { m.len() } else { 0 }).unwrap_or(0);
         let id = self.next_id.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         let (tx, mut rx) = mpsc::channel(256);
-        self.waiting.lock().await.insert(id, tx);
+        let pending = PendingReply::register(&self.waiting, id, tx).await?;
         let r = async {
             let req = GetReq { id, offset: have, path: remote.to_vec() }.encode().map_err(|e| anyhow::anyhow!("{e:?}"))?;
             self.send(&Frame::new(fw::FILE_GET, 0, req)).await?;
@@ -1450,7 +1450,7 @@ impl Client {
             Ok(Transfer { bytes: got, resumed_from: have })
         }
         .await;
-        self.waiting.lock().await.remove(&id);
+        pending.finish().await;
         r
     }
 }
@@ -1573,6 +1573,31 @@ mod directory_budget_tests {
             lost: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             diagnostics,
         }
+    }
+
+    #[tokio::test]
+    async fn cancelling_file_futures_removes_only_the_local_reply_waiters() {
+        use std::{future::Future, task::{Context, Waker}};
+        let client = local_exec_fixture();
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("fixture-only");
+        let mut cx = Context::from_waker(Waker::noop());
+        let mut upload = Box::pin(client.put_file_claiming(
+            &target, b"test-path", 0o600, 0, [0; 32], Duration::from_secs(2),
+        ));
+        assert!(upload.as_mut().poll(&mut cx).is_pending());
+        assert_eq!(client.pending_streams().await, 1);
+        drop(upload);
+        assert_eq!(client.pending_streams().await, 0);
+        assert_eq!(client.link.unconfirmed().0, 1);
+
+        let mut download = Box::pin(client.get_file(b"test-path", &target, Duration::from_secs(2)));
+        assert!(download.as_mut().poll(&mut cx).is_pending());
+        assert_eq!(client.pending_streams().await, 1);
+        drop(download);
+        assert_eq!(client.pending_streams().await, 0);
+        assert_eq!(client.link.unconfirmed().0, 2);
+        assert!(!target.exists());
     }
 
     #[tokio::test]
