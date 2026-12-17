@@ -385,6 +385,19 @@ impl AuditService {
     }
 
     fn checkpoint_locked(&self, g: &mut Inner, journal: Journal) -> Result<()> {
+        if g.broken {
+            bail!("the Audit journal is closed");
+        }
+        let result = self.write_checkpoint_locked(g, journal);
+        if result.is_err() {
+            // The log write, signed head write, or their sync may already
+            // have changed the durable prefix. Do not write from stale state.
+            g.broken = true;
+        }
+        result
+    }
+
+    fn write_checkpoint_locked(&self, g: &mut Inner, journal: Journal) -> Result<()> {
         let idx = journal as usize;
         let j = &g.journals[idx];
         if j.next == 0 {
@@ -418,6 +431,9 @@ impl AuditService {
     /// seals everything written so far (on a clean stop, and for tests)
     pub fn seal(&self) -> Result<()> {
         let mut g = self.inner.lock().unwrap();
+        if g.broken {
+            bail!("the Audit journal is closed");
+        }
         for j in [Journal::Ordinary, Journal::Security] {
             if g.journals[j as usize].since_cp > 0 {
                 self.checkpoint_locked(&mut g, j)?;
@@ -428,8 +444,14 @@ impl AuditService {
 
     pub fn rotate_all(&self) -> Result<()> {
         let mut g = self.inner.lock().unwrap();
+        if g.broken {
+            bail!("the Audit journal is closed");
+        }
         for journal in [Journal::Ordinary, Journal::Security] {
-            self.rotate_locked(&mut g, journal)?;
+            if let Err(error) = self.rotate_locked(&mut g, journal) {
+                g.broken = true;
+                return Err(error);
+            }
         }
         Ok(())
     }
@@ -945,6 +967,31 @@ pub fn exists(dir: &Path) -> bool {
 #[cfg(test)]
 mod overload_tests {
     use super::*;
+
+    #[test]
+    fn failed_checkpoint_publication_closes_all_direct_mutation_paths() {
+        let actions: [fn(&AuditService) -> Result<()>; 3] = [
+            |svc| svc.trust_anchor().map(|_| ()), AuditService::seal, AuditService::rotate_all,
+        ];
+        for (i, action) in actions.into_iter().enumerate() {
+            let temp = tempfile::tempdir().unwrap();
+            let svc = AuditService::open(temp.path(), 100).unwrap();
+            let path = temp.path().join("audit/security.log");
+            let head = path.with_extension("head");
+            // Deterministic local publish error: the fixture cannot replace a directory.
+            std::fs::create_dir(&head).unwrap();
+            let before = std::fs::metadata(&path).unwrap().len();
+            assert!(action(&svc).is_err());
+            let after = std::fs::metadata(&path).unwrap().len();
+            assert!(after > before, "the checkpoint record was appended before the head failed");
+            assert!(svc.inner.lock().unwrap().broken, "mutation path {i} must close the journal");
+            assert!(svc.append(Source::Audit, Event::new("repair", LEVEL_NONE, RESULT_OK)).is_err());
+            assert!(svc.trust_anchor().is_err());
+            assert!(svc.seal().is_err());
+            assert!(svc.rotate_all().is_err());
+            assert_eq!(std::fs::metadata(&path).unwrap().len(), after);
+        }
+    }
 
     #[tokio::test]
     async fn ordinary_backlog_is_bounded_and_critical_lane_is_reserved() {
