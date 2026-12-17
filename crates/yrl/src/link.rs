@@ -156,7 +156,7 @@ impl Link {
 
     /// queue a frame for the other side; waits while too much is unconfirmed
     pub async fn push(&self, f: &Frame) -> Result<(), LinkClosed> {
-        let inner = f.encode().map_err(|_| LinkClosed)?;
+        let len = f.encoded_len().map_err(|_| LinkClosed)?;
         let priority = priority(f);
         let reserve = (self.window / 8).min(MAX_INTERACTIVE_RESERVE);
         let limit = if priority == Priority::Interactive { self.window } else { self.window.saturating_sub(reserve) };
@@ -172,7 +172,7 @@ impl Link {
                 let empty = s.unacked.is_empty() && s.pending_interactive.is_empty() && s.pending_normal.is_empty() && s.pending_bulk.is_empty();
                 // Keep the historical escape hatch for a configured window smaller than one legal frame.
                 // Otherwise every queue together remains within `window`, including the interactive reserve.
-                s.bytes + inner.len() <= limit || (empty && inner.len() > self.window)
+                s.bytes + len <= limit || (empty && len > self.window)
             };
             if !has_local_room {
                 notified.await;
@@ -185,7 +185,7 @@ impl Link {
                         return Err(LinkClosed);
                     }
                     tokio::select! {
-                        p = budget.reserve(inner.len(), priority == Priority::Interactive) => Some(p.map_err(|_| LinkClosed)?),
+                        p = budget.reserve(len, priority == Priority::Interactive) => Some(p.map_err(|_| LinkClosed)?),
                         _ = closed.changed() => return Err(LinkClosed),
                     }
                 }
@@ -196,12 +196,15 @@ impl Link {
                 return Err(LinkClosed);
             }
             let empty = s.unacked.is_empty() && s.pending_interactive.is_empty() && s.pending_normal.is_empty() && s.pending_bulk.is_empty();
-            if s.bytes + inner.len() > limit && !(empty && inner.len() > self.window) {
+            if s.bytes + len > limit && !(empty && len > self.window) {
                 drop(s); // another producer used the local window while the global permit was awaited
                 drop(memory);
                 continue;
             }
-            s.bytes += inner.len();
+            // Copy at most one legal frame only after both admissions hold.
+            // Waiting producers keep no extra encoding buffer.
+            let inner = f.encode().map_err(|_| LinkClosed)?;
+            s.bytes += len;
             // The queue and writer may both own the encoded bytes.
             // Releasing either reference alone must not release their charge.
             let held = HeldFrame { data: Arc::new(EncodedFrame { bytes: inner, _memory: memory }), priority };

@@ -38,11 +38,11 @@ impl Frame {
     pub fn new(kind: u8, stream: u32, payload: Vec<u8>) -> Frame {
         Frame { kind, stream, payload }
     }
+    pub(crate) fn encoded_len(&self) -> Result<usize, WireError> {
+        5usize.checked_add(self.payload.len()).filter(|n| *n <= MAX_FRAME).ok_or(WireError::TooLarge)
+    }
     pub fn encode(&self) -> Result<Vec<u8>, WireError> {
-        if 5 + self.payload.len() > MAX_FRAME {
-            return Err(WireError::TooLarge);
-        }
-        let mut v = Vec::with_capacity(5 + self.payload.len());
+        let mut v = Vec::with_capacity(self.encoded_len()?);
         v.push(self.kind);
         v.extend_from_slice(&self.stream.to_be_bytes());
         v.extend_from_slice(&self.payload);
