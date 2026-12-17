@@ -31,6 +31,25 @@ pub const AUDIT_ANCHOR_RESPONSE: u8 = 94;
 pub const AUDIT_EXPORT_SIGN_REQUEST: u8 = 95;
 pub const AUDIT_EXPORT_SIGN_RESPONSE: u8 = 96;
 
+#[derive(Debug)]
+pub(crate) struct AuditExportRefused;
+
+impl std::fmt::Display for AuditExportRefused {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("the Audit service refused export signing")
+    }
+}
+
+impl std::error::Error for AuditExportRefused {}
+
+fn export_signing_response(frame: Frame) -> Result<Vec<u8>> {
+    match frame.kind {
+        AUDIT_EXPORT_SIGN_RESPONSE => Ok(frame.payload),
+        AUDIT_REJECT if frame.stream == 0 && frame.payload.is_empty() => Err(AuditExportRefused.into()),
+        _ => bail!("unexpected Audit export signing response"),
+    }
+}
+
 struct J {
     path: PathBuf,
     head: PathBuf,
@@ -978,10 +997,7 @@ impl AuditClient {
             )
             .await??;
             let f = sec.open(&tokio::time::timeout(self.timeout, read_msg(rd)).await??)?;
-            if f.kind != AUDIT_EXPORT_SIGN_RESPONSE {
-                bail!("the Audit service refused export signing");
-            }
-            Ok(f.payload)
+            export_signing_response(f)
         }
         .await;
         if result.is_ok() {

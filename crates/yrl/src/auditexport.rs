@@ -282,6 +282,14 @@ pub async fn export(
     destination: &Path,
     client: &crate::audit::AuditClient,
 ) -> Result<()> {
+    export_with_signer(source, destination, |digest| client.sign_export_digest(digest)).await
+}
+
+async fn export_with_signer<F, Fut>(source: &Path, destination: &Path, sign: F) -> Result<()>
+where
+    F: Fn([u8; 32]) -> Fut,
+    Fut: std::future::Future<Output = Result<Vec<u8>>>,
+{
     if destination.exists() {
         bail!("Audit export destination already exists");
     }
@@ -299,9 +307,7 @@ pub async fn export(
             }
             write_ndjson(&stage)?;
             let body = manifest(&stage)?;
-            let auth = client
-                .sign_export_digest(*blake3::hash(&body).as_bytes())
-                .await?;
+            let auth = sign(*blake3::hash(&body).as_bytes()).await?;
             auditsegments::atomic_write(&stage.join("manifest.txt"), &body, 0o600)?;
             auditsegments::atomic_write(&stage.join("manifest.auth"), &auth, 0o600)?;
             verify_export(&stage)?;
@@ -317,13 +323,13 @@ pub async fn export(
         .await;
         match result {
             Ok(()) => return Ok(()),
-            Err(e) if attempt < 2 => {
-                let _ = fs::remove_dir_all(&stage);
-                let _ = e;
-            }
             Err(e) => {
                 let _ = fs::remove_dir_all(&stage);
-                return Err(e);
+                // A definite refusal is not a racing snapshot. Repeating it
+                // would copy and parse the same potentially large journal.
+                if e.is::<crate::audit::AuditExportRefused>() || attempt == 2 {
+                    return Err(e);
+                }
             }
         }
     }
@@ -335,6 +341,48 @@ pub async fn export(
 mod snapshot_diagnostic_tests {
     use super::*;
     use crate::{audit::AuditService, auditlog::{Event, Source, LEVEL_USER, RESULT_OK}};
+
+    #[tokio::test]
+    async fn refused_audit_export_cleans_staging_and_does_not_repeat_snapshot() {
+        let root = tempfile::tempdir().unwrap();
+        let state = root.path().join("state");
+        let dest = root.path().join("export");
+        let svc = AuditService::open(&state, 100).unwrap();
+        svc.append(Source::Executor, Event::new("exec", LEVEL_USER, RESULT_OK)).unwrap();
+        svc.seal().unwrap();
+        let head = state.join("audit/ordinary.head");
+        let signed_head = fs::read(&head).unwrap();
+        let calls = std::cell::Cell::new(0);
+        let error = export_with_signer(&state, &dest, |_| {
+            calls.set(calls.get() + 1);
+            std::future::ready(Err(crate::audit::AuditExportRefused.into()))
+        }).await.unwrap_err();
+        assert!(error.is::<crate::audit::AuditExportRefused>());
+        assert_eq!(calls.get(), 1);
+        assert!(root.path().read_dir().unwrap().all(|e| e.unwrap().file_name() == "state"));
+        assert_eq!(fs::read(head).unwrap(), signed_head);
+    }
+
+    #[tokio::test]
+    async fn transient_audit_export_error_can_retry_before_success() {
+        let root = tempfile::tempdir().unwrap();
+        let state = root.path().join("state");
+        let dest = root.path().join("export");
+        let svc = AuditService::open(&state, 100).unwrap();
+        svc.seal().unwrap();
+        let calls = std::cell::Cell::new(0);
+        export_with_signer(&state, &dest, |digest| {
+            let count = calls.get();
+            calls.set(count + 1);
+            std::future::ready(if count == 0 {
+                Err(anyhow::anyhow!("synthetic transient transport error"))
+            } else {
+                svc.sign_export(&digest)
+            })
+        }).await.unwrap();
+        assert_eq!(calls.get(), 2);
+        verify_export_pinned(&dest, &svc.verifying_key()).unwrap();
+    }
 
     fn sample_audit_frame() -> Vec<u8> {
         crate::auditlog::frame(&Record {
