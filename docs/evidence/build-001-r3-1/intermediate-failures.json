@@ -1,0 +1,45 @@
+{
+  "status": "RESOLVED",
+  "events": [
+    {
+      "stage": "early workspace timing during concurrent local builds",
+      "point": "da6e231",
+      "profile": "default",
+      "exit_code": 101,
+      "test": "l7_unknown_and_known_logins_cost_the_same_time",
+      "observed_ms": {
+        "known": 57.43974,
+        "unknown": 22.794566
+      },
+      "followup": "isolated ec17f3f targeted PASS and final default workspace PASS; no test changed"
+    },
+    {
+      "stage": "early workspace timing during concurrent local builds",
+      "point": "before ec17f3f",
+      "profile": "pq-hybrid",
+      "exit_code": 101,
+      "test": "l7_unknown_and_known_logins_cost_the_same_time",
+      "observed_ms": {
+        "known": 46.611325,
+        "unknown": 22.171283
+      },
+      "followup": "final ec17f3f pq-hybrid workspace PASS; no test changed"
+    },
+    {
+      "stage": "Debian 12 CI container introduction",
+      "point": "35532fc",
+      "exit_code": 1,
+      "cause": "Git dubious ownership at /__w/yrl/yrl",
+      "evidence": "ci-container-intermediate-fail.log",
+      "followup": "da6e231 added exact checkout to safe.directory; final CI PASS"
+    },
+    {
+      "stage": "external resource probe first run",
+      "point": "ec17f3f",
+      "exit_code": 1,
+      "cause": "probe included trailing newline from disposable password file",
+      "evidence": "resource-probe-intermediate-fail.log",
+      "followup": "probe strips CR/LF; five final sessions PASS; product code unchanged"
+    }
+  ]
+}

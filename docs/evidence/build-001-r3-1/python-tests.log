@@ -1,0 +1,22 @@
+COMMIT=ec17f3fe4e23f8b47a9e0b318145e6e76f545e10 CLEAN=true PYTHON=Python 3.11.2
+COMMAND=python3 -m unittest discover -s tools -p test_build_*.py
+........
+----------------------------------------------------------------------
+Ran 8 tests in 0.001s
+
+OK
+EXIT=0
+COMMAND=python3 -m unittest discover -s tools -p test_verify_deb_release.py
+......
+----------------------------------------------------------------------
+Ran 6 tests in 0.395s
+
+OK
+EXIT=0
+COMMAND=python3 -O -m unittest discover -s tools -p test_verify_deb_release.py
+......
+----------------------------------------------------------------------
+Ran 6 tests in 0.365s
+
+OK
+EXIT=0

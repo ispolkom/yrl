@@ -1,0 +1,209 @@
+{
+  "status": "PASS",
+  "git_commit": "ec17f3fe4e23f8b47a9e0b318145e6e76f545e10",
+  "checkout": "detached clean checkout /mnt/backup/yrl-r31-checkout-b",
+  "rustc": "rustc 1.96.0 (ac68faa20 2026-05-25)",
+  "cargo_lock_sha256": "a4c00ee48fbac9cba47a2f3ce92333365c99e299495a36cd9f7a359184eac21c",
+  "workspace": {
+    "default": {
+      "feature_closure": [],
+      "workspace": {
+        "status": "PASS",
+        "exit_code": 0,
+        "duration_seconds": 272,
+        "pass": 593,
+        "fail": 0,
+        "ignored": 9,
+        "filtered": 1,
+        "test_result_lines": 59,
+        "log": "yrl-r31-ec17-workspace-default.log",
+        "command": "cargo test --workspace --all-targets --locked --no-default-features -- --test-threads=1 --skip encrypted_recovery_rotation_revocation_and_legacy_migration"
+      },
+      "keylife_vm": {
+        "status": "PASS",
+        "exit_code": 0,
+        "duration_seconds": 28,
+        "pass": 1,
+        "fail": 0,
+        "ignored": 0,
+        "filtered": 0,
+        "test_result_lines": 1,
+        "log": "yrl-r31-ec17-keylife-vm-default.log",
+        "command": "test binary: encrypted_recovery_rotation_revocation_and_legacy_migration --exact",
+        "test_binary_sha256": "815bf27c07f2662326007e0faa726cbd841073fc609084b252ca80e06d734da5"
+      }
+    },
+    "crypto-profiles": {
+      "feature_closure": [
+        "crypto-profiles"
+      ],
+      "workspace": {
+        "status": "PASS",
+        "exit_code": 0,
+        "duration_seconds": 290,
+        "pass": 594,
+        "fail": 0,
+        "ignored": 9,
+        "filtered": 1,
+        "test_result_lines": 59,
+        "log": "yrl-r31-ec17-workspace-crypto-profiles.log",
+        "command": "cargo test --workspace --all-targets --locked --no-default-features --features crypto-profiles -- --test-threads=1 --skip encrypted_recovery_rotation_revocation_and_legacy_migration"
+      },
+      "keylife_vm": {
+        "status": "PASS",
+        "exit_code": 0,
+        "duration_seconds": 27,
+        "pass": 1,
+        "fail": 0,
+        "ignored": 0,
+        "filtered": 0,
+        "test_result_lines": 1,
+        "log": "yrl-r31-ec17-keylife-vm-crypto-profiles.log",
+        "command": "test binary: encrypted_recovery_rotation_revocation_and_legacy_migration --exact",
+        "test_binary_sha256": "421a1ce5977fb2ca4f344715f06df73a0510e0d97a71ae6fc85048b175b8b841"
+      }
+    },
+    "pq-hybrid": {
+      "feature_closure": [
+        "pq-hybrid"
+      ],
+      "workspace": {
+        "status": "PASS",
+        "exit_code": 0,
+        "duration_seconds": 318,
+        "pass": 596,
+        "fail": 0,
+        "ignored": 9,
+        "filtered": 1,
+        "test_result_lines": 59,
+        "log": "yrl-r31-ec17-workspace-pq-hybrid.log",
+        "command": "cargo test --workspace --all-targets --locked --no-default-features --features pq-hybrid -- --test-threads=1 --skip encrypted_recovery_rotation_revocation_and_legacy_migration"
+      },
+      "keylife_vm": {
+        "status": "PASS",
+        "exit_code": 0,
+        "duration_seconds": 34,
+        "pass": 1,
+        "fail": 0,
+        "ignored": 0,
+        "filtered": 0,
+        "test_result_lines": 1,
+        "log": "yrl-r31-ec17-keylife-vm-pq-hybrid.log",
+        "command": "test binary: encrypted_recovery_rotation_revocation_and_legacy_migration --exact",
+        "test_binary_sha256": "950ad896a2b6586ba5ce0a5c4843f2c16c9f8dbea59fba1dbc79213efdc30efa"
+      }
+    },
+    "hybrid-signatures": {
+      "feature_closure": [
+        "hybrid-signatures"
+      ],
+      "workspace": {
+        "status": "PASS",
+        "exit_code": 0,
+        "duration_seconds": 326,
+        "pass": 602,
+        "fail": 0,
+        "ignored": 9,
+        "filtered": 1,
+        "test_result_lines": 59,
+        "log": "yrl-r31-ec17-workspace-hybrid-signatures.log",
+        "command": "cargo test --workspace --all-targets --locked --no-default-features --features hybrid-signatures -- --test-threads=1 --skip encrypted_recovery_rotation_revocation_and_legacy_migration"
+      },
+      "keylife_vm": {
+        "status": "PASS",
+        "exit_code": 0,
+        "duration_seconds": 46,
+        "pass": 1,
+        "fail": 0,
+        "ignored": 0,
+        "filtered": 0,
+        "test_result_lines": 1,
+        "log": "yrl-r31-ec17-keylife-vm-hybrid-signatures.log",
+        "command": "test binary: encrypted_recovery_rotation_revocation_and_legacy_migration --exact",
+        "test_binary_sha256": "0503826eefd32587c139da627416ca3fcb9f54f449aaa4336893d9960565ad10"
+      }
+    },
+    "opaque-rfc9807": {
+      "feature_closure": [
+        "opaque-rfc9807"
+      ],
+      "workspace": {
+        "status": "PASS",
+        "exit_code": 0,
+        "duration_seconds": 318,
+        "pass": 596,
+        "fail": 0,
+        "ignored": 9,
+        "filtered": 1,
+        "test_result_lines": 59,
+        "log": "yrl-r31-ec17-workspace-opaque-rfc9807.log",
+        "command": "cargo test --workspace --all-targets --locked --no-default-features --features opaque-rfc9807 -- --test-threads=1 --skip encrypted_recovery_rotation_revocation_and_legacy_migration"
+      },
+      "keylife_vm": {
+        "status": "PASS",
+        "exit_code": 0,
+        "duration_seconds": 42,
+        "pass": 1,
+        "fail": 0,
+        "ignored": 0,
+        "filtered": 0,
+        "test_result_lines": 1,
+        "log": "yrl-r31-ec17-keylife-vm-opaque-rfc9807.log",
+        "command": "test binary: encrypted_recovery_rotation_revocation_and_legacy_migration --exact",
+        "test_binary_sha256": "4e6eb7f04cf95b4b703e915f249bc0886b0c81e0df9cb99420b869a08c838a5a"
+      }
+    },
+    "hybrid-signatures,fido2": {
+      "feature_closure": [
+        "hybrid-signatures",
+        "fido2"
+      ],
+      "workspace": {
+        "status": "PASS",
+        "exit_code": 0,
+        "duration_seconds": 333,
+        "pass": 605,
+        "fail": 0,
+        "ignored": 9,
+        "filtered": 1,
+        "test_result_lines": 59,
+        "log": "yrl-r31-ec17-workspace-hybrid-signatures_fido2.log",
+        "command": "cargo test --workspace --all-targets --locked --no-default-features --features hybrid-signatures,fido2 -- --test-threads=1 --skip encrypted_recovery_rotation_revocation_and_legacy_migration"
+      },
+      "keylife_vm": {
+        "status": "PASS",
+        "exit_code": 0,
+        "duration_seconds": 49,
+        "pass": 1,
+        "fail": 0,
+        "ignored": 0,
+        "filtered": 0,
+        "test_result_lines": 1,
+        "log": "yrl-r31-ec17-keylife-vm-hybrid-signatures_fido2.log",
+        "command": "test binary: encrypted_recovery_rotation_revocation_and_legacy_migration --exact",
+        "test_binary_sha256": "f881d360bced9ef1e6324814698d225d32e1382e7f61b019d7762f614098a440"
+      }
+    }
+  },
+  "python_tests": {
+    "status": "PASS",
+    "build_tool_tests": 8,
+    "validator_normal": 6,
+    "validator_optimized": 6,
+    "exit_codes": [
+      0,
+      0,
+      0
+    ],
+    "log": "python-tests.log"
+  },
+  "targeted_login_timing": {
+    "status": "PASS",
+    "log": "login-timing-targeted.log"
+  },
+  "test_environment": "Debian 12 VM for keylife with laboratory YRL services inactive; all workspace tests run from clean checkout with CARGO_TARGET_DIR on /mnt/backup",
+  "notes": [
+    "The one filtered keylife test in each workspace profile ran separately in the Debian VM.",
+    "Intermediate timing-sensitive login failures during competing builds are retained in acceptance; the isolated rerun and final full matrix passed."
+  ]
+}

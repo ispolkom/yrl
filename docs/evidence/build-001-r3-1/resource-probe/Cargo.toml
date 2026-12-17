@@ -1,0 +1,11 @@
+[package]
+name = "yrl-r31-resource-probe"
+version = "0.0.1"
+edition = "2021"
+
+[dependencies]
+yrl = { path = "../../../../crates/yrl", default-features = false, features = ["opaque-rfc9807"] }
+tokio = { version = "1.54.1", features = ["full"] }
+hex = "0.4"
+
+[workspace]

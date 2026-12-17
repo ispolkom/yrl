@@ -1,0 +1,103 @@
+{
+  "all_six_binaries_match": true,
+  "all_six_manifests_match_locally": true,
+  "all_six_manifests_match_locally_and_ci": true,
+  "all_three_debs_match": true,
+  "cargo_lock_sha256": "a4c00ee48fbac9cba47a2f3ce92333365c99e299495a36cd9f7a359184eac21c",
+  "ci_run": 50001846824,
+  "files": {
+    "yrl": {
+      "capabilities_a": "6d1f62ca3796d6893231d2ecae5be3eb1251705c944b22f575dfb8d2493cdf8f",
+      "capabilities_b": "6d1f62ca3796d6893231d2ecae5be3eb1251705c944b22f575dfb8d2493cdf8f",
+      "capabilities_ci": "6d1f62ca3796d6893231d2ecae5be3eb1251705c944b22f575dfb8d2493cdf8f",
+      "ci": "4b8bd5424809fa9c42521094102c01b5d36d175c9e653b4bdb850e6059ee40fd",
+      "local_a": "4b8bd5424809fa9c42521094102c01b5d36d175c9e653b4bdb850e6059ee40fd",
+      "local_b": "4b8bd5424809fa9c42521094102c01b5d36d175c9e653b4bdb850e6059ee40fd"
+    },
+    "yrl-audit": {
+      "capabilities_a": "8d750c61f3a9a84a014f0b3ae2fa8e8780c1d397030dc52ccee45660b19fc032",
+      "capabilities_b": "8d750c61f3a9a84a014f0b3ae2fa8e8780c1d397030dc52ccee45660b19fc032",
+      "capabilities_ci": "8d750c61f3a9a84a014f0b3ae2fa8e8780c1d397030dc52ccee45660b19fc032",
+      "ci": "d95fd004eb85855a52176e98d70df9f9b8d22d1a4850183a2b532eddb69c51f9",
+      "local_a": "d95fd004eb85855a52176e98d70df9f9b8d22d1a4850183a2b532eddb69c51f9",
+      "local_b": "d95fd004eb85855a52176e98d70df9f9b8d22d1a4850183a2b532eddb69c51f9"
+    },
+    "yrl-relay": {
+      "capabilities_a": "ab3a25bc5e18c03237cfb6dfd0dc114a69d8fbb123e9d6553960b69cf5b03831",
+      "capabilities_b": "ab3a25bc5e18c03237cfb6dfd0dc114a69d8fbb123e9d6553960b69cf5b03831",
+      "capabilities_ci": "ab3a25bc5e18c03237cfb6dfd0dc114a69d8fbb123e9d6553960b69cf5b03831",
+      "ci": "a345f6d6a37d70ebc88a8a4f85ecb2bb61eb402060263881d9f4f7eb426cc240",
+      "local_a": "a345f6d6a37d70ebc88a8a4f85ecb2bb61eb402060263881d9f4f7eb426cc240",
+      "local_b": "a345f6d6a37d70ebc88a8a4f85ecb2bb61eb402060263881d9f4f7eb426cc240"
+    },
+    "yrl-release": {
+      "capabilities_a": "6532cf3a0d9ef0e2fcb04f7ebec633c083058192cf228d151207abb5104810d0",
+      "capabilities_b": "6532cf3a0d9ef0e2fcb04f7ebec633c083058192cf228d151207abb5104810d0",
+      "capabilities_ci": "6532cf3a0d9ef0e2fcb04f7ebec633c083058192cf228d151207abb5104810d0",
+      "ci": "308034ad2fec4094003719b4300ac01f6b8fbf9d20ec34f1d21a02a941c25cef",
+      "local_a": "308034ad2fec4094003719b4300ac01f6b8fbf9d20ec34f1d21a02a941c25cef",
+      "local_b": "308034ad2fec4094003719b4300ac01f6b8fbf9d20ec34f1d21a02a941c25cef"
+    },
+    "yrl-update": {
+      "capabilities_a": "bc75d21e4b491bd20b538c305bfe846389c64683d3c08124c0e874486722a60c",
+      "capabilities_b": "bc75d21e4b491bd20b538c305bfe846389c64683d3c08124c0e874486722a60c",
+      "capabilities_ci": "bc75d21e4b491bd20b538c305bfe846389c64683d3c08124c0e874486722a60c",
+      "ci": "6f20f7049025da330cbadbfeb597b818da68d2274bf3a490840815dd702c4d28",
+      "local_a": "6f20f7049025da330cbadbfeb597b818da68d2274bf3a490840815dd702c4d28",
+      "local_b": "6f20f7049025da330cbadbfeb597b818da68d2274bf3a490840815dd702c4d28"
+    },
+    "yrld": {
+      "capabilities_a": "145e643fbe75f2e2de10b9b6d0fbf59b465cc920901c9824b247ebbea66633eb",
+      "capabilities_b": "145e643fbe75f2e2de10b9b6d0fbf59b465cc920901c9824b247ebbea66633eb",
+      "capabilities_ci": "145e643fbe75f2e2de10b9b6d0fbf59b465cc920901c9824b247ebbea66633eb",
+      "ci": "41504e004cc3614da062e3db5f9ab0dde89a74a1f453567951a62405706edcda",
+      "local_a": "41504e004cc3614da062e3db5f9ab0dde89a74a1f453567951a62405706edcda",
+      "local_b": "41504e004cc3614da062e3db5f9ab0dde89a74a1f453567951a62405706edcda"
+    }
+  },
+  "git_commit": "ec17f3fe4e23f8b47a9e0b318145e6e76f545e10",
+  "independent_local_checkouts": [
+    "/mnt/ssd480/projects/yrl",
+    "/mnt/backup/yrl-r31-checkout-b"
+  ],
+  "independent_target_dirs": [
+    "/mnt/backup/yrl-r31-target-a",
+    "/mnt/backup/yrl-r31-target-b"
+  ],
+  "limitations": [
+    "No independent builder with a different Rust 1.96.0 installation or dependency mirror was tested.",
+    "Only the legacy feature closure was compared across CI and local builds."
+  ],
+  "mechanism": "SOURCE_DATE_EPOCH from Git commit normalizes archive timestamps; --remap-path-prefix normalizes Cargo registry and checkout paths; CI package builds inside Debian 12 rather than Ubuntu 24.04",
+  "packages": {
+    "ci": {
+      "control_tar_xz_sha256": "2ff43572ccff14e2d54c72e1ec6539536612b55fa298feb4e1d5fa808e567f17",
+      "data_tar_xz_sha256": "059dbb7ba25d512a9c2aa68c6e888490845dac1546704eae072dcb11d5473be8",
+      "debian_binary_sha256": "d526eb4e878a23ef26ae190031b4efd2d58ed66789ac049ea3dbaf74c9df7402",
+      "sha256": "d71d088ec12f22a755647f3ce5ca238bb3503610964b94c7dff16a9f2d8ce0ab",
+      "size_bytes": 2595436,
+      "version": "0.0.1+gitec17f3fe4e23.build001r3fe3b0c44298fc1c14b1120e6e00b316272-1"
+    },
+    "local_a": {
+      "control_tar_xz_sha256": "2ff43572ccff14e2d54c72e1ec6539536612b55fa298feb4e1d5fa808e567f17",
+      "data_tar_xz_sha256": "059dbb7ba25d512a9c2aa68c6e888490845dac1546704eae072dcb11d5473be8",
+      "debian_binary_sha256": "d526eb4e878a23ef26ae190031b4efd2d58ed66789ac049ea3dbaf74c9df7402",
+      "sha256": "d71d088ec12f22a755647f3ce5ca238bb3503610964b94c7dff16a9f2d8ce0ab",
+      "size_bytes": 2595436,
+      "version": "0.0.1+gitec17f3fe4e23.build001r3fe3b0c44298fc1c14b1120e6e00b316272-1"
+    },
+    "local_b": {
+      "control_tar_xz_sha256": "2ff43572ccff14e2d54c72e1ec6539536612b55fa298feb4e1d5fa808e567f17",
+      "data_tar_xz_sha256": "059dbb7ba25d512a9c2aa68c6e888490845dac1546704eae072dcb11d5473be8",
+      "debian_binary_sha256": "d526eb4e878a23ef26ae190031b4efd2d58ed66789ac049ea3dbaf74c9df7402",
+      "sha256": "d71d088ec12f22a755647f3ce5ca238bb3503610964b94c7dff16a9f2d8ce0ab",
+      "size_bytes": 2595436,
+      "version": "0.0.1+gitec17f3fe4e23.build001r3fe3b0c44298fc1c14b1120e6e00b316272-1"
+    }
+  },
+  "rustc": "rustc 1.96.0 (ac68faa20 2026-05-25)",
+  "scope": "legacy profile, Debian 12 amd64, Rust 1.96.0, same Cargo.lock",
+  "sha256sums_a": "1120e6e00b3162723fc3eb8ba6e845ee1de3031845fe3423af386d0c58e1112e",
+  "sha256sums_b": "1120e6e00b3162723fc3eb8ba6e845ee1de3031845fe3423af386d0c58e1112e",
+  "status": "PASS"
+}

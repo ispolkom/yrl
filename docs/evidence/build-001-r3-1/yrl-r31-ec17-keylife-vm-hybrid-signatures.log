@@ -1,0 +1,11 @@
+COMMIT=ec17f3fe4e23f8b47a9e0b318145e6e76f545e10
+CLEAN=true
+FEATURES=hybrid-signatures
+BINARY_SHA256=0503826eefd32587c139da627416ca3fcb9f54f449aaa4336893d9960565ad10
+
+running 1 test
+test encrypted_recovery_rotation_revocation_and_legacy_migration ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 11.56s
+
+EXIT=0 DURATION_SECONDS=46

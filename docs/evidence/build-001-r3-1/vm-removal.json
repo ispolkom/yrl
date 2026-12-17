@@ -1,0 +1,39 @@
+{
+  "checks": {
+    "all_unmarked_state_bytes_preserved": "PASS",
+    "bootstrap_binaries_removed": "PASS",
+    "foreign_yrl_prefixed_unit_preserved": "PASS",
+    "injected_systemctl_stop_failure_refused_removal": "PASS",
+    "install_with_persisted_opaque_state": "PASS",
+    "managed_units_removed": "PASS",
+    "modified_active_generation_rejected": "PASS",
+    "opaque_state_preserved": "PASS",
+    "partial_postinst_marker_recreated": "PASS",
+    "postinst_repeated": "PASS",
+    "preinst_repeated": "PASS",
+    "prerm_repeated": "PASS",
+    "server_key_preserved": "PASS",
+    "verify_managed": "PASS"
+  },
+  "conditions": "Disposable overlay of powered-off R3 removal guest; five YRL services inactive before removal; systemd fault injected through a PATH-only wrapper for the stop-failure case.",
+  "git_commit": "ec17f3fe4e23f8b47a9e0b318145e6e76f545e10",
+  "limitations": [
+    "The stop refusal was injected by a shim returning nonzero from systemctl stop; a real unkillable service was not induced.",
+    "The VM is a disposable clone; physical host service behavior is outside this test."
+  ],
+  "package": "OPAQUE preview DEB built from ec17f3f",
+  "package_sha256": "6a20fc711df55d4f1ff808153f2e3a385f8d3f3835570bcaa45736dc5d1e2c48",
+  "post_resource_probe_removal": {
+    "foreign_unit_retained": "PASS",
+    "opaque_state_retained": "PASS",
+    "server_key_retained": "PASS",
+    "state_retained": "PASS",
+    "state_sha256_after": "89bb5fa9dc1853ea3e395a929a1397c410ca7b1af26269ff8e50006c81666b0d",
+    "state_sha256_before": "89bb5fa9dc1853ea3e395a929a1397c410ca7b1af26269ff8e50006c81666b0d",
+    "vm_poweroff": "PASS"
+  },
+  "state_sha256_after_removal": "1653ed0788f2551d966ab64fc83556b5c584694c17af697253de9bfbd80687dd",
+  "state_sha256_before_removal": "1653ed0788f2551d966ab64fc83556b5c584694c17af697253de9bfbd80687dd",
+  "status": "PASS",
+  "vm": "yrl-build001-r31-removal"
+}

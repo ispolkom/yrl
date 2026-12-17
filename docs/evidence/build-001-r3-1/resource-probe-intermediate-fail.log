@@ -1,0 +1,3 @@
+COMMIT=ec17f3fe4e23f8b47a9e0b318145e6e76f545e10
+Initial external resource probe: exit 1, stderr: Error: login refused
+Cause: the probe read the disposable laboratory password file including its trailing newline; yrl prompt strips that newline. The probe was corrected to strip CR/LF and rebuilt. No server policy or authentication implementation changed.

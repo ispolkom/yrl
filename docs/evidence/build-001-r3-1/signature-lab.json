@@ -1,0 +1,31 @@
+{
+  "artifact_names": [
+    "yrl",
+    "yrld",
+    "yrl-relay",
+    "yrl-audit",
+    "yrl-release",
+    "yrl-update"
+  ],
+  "checks": {
+    "laboratory_key_delegated": "PASS",
+    "manifest_signed": "PASS",
+    "six_signed_artifacts_equal_release_binaries": "PASS",
+    "tampered_binary_rejected": "PASS",
+    "test_bundle_created": "PASS",
+    "trusted_signature_verified": "PASS",
+    "untrusted_root_rejected": "PASS"
+  },
+  "delegation_sha256": "b1ff32ebd111696351a9285acd32147b28a60e9887b352133da21e0b1706658f",
+  "environment": "isolated local laboratory directory outside Git; generated test root and delegated Ed25519 keys",
+  "git_commit": "ec17f3fe4e23f8b47a9e0b318145e6e76f545e10",
+  "limits": [
+    "No production key used.",
+    "No update, deployment or stable release performed.",
+    "This laboratory check does not close REV-009."
+  ],
+  "manifest_sha256": "4356bf9d2757143102a4f49ded9c8d602b15da18a3e14e202b27196e93a911a1",
+  "root_public_sha256": "9cbc4ff53ec328a07e42b064b1b3650492a6047722cc961660466582b8e967ed",
+  "signature_sha256": "055467d7d2d5f073d690f7304edbc5a911e661a04271727f3e083244e6991eb8",
+  "status": "PASS"
+}

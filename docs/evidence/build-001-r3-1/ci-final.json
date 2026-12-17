@@ -1,0 +1,33 @@
+{
+  "linux": {
+    "conclusion": "success",
+    "head_sha": "ec17f3fe4e23f8b47a9e0b318145e6e76f545e10",
+    "jobs": [
+      {
+        "conclusion": "success",
+        "name": "debian-preview-package",
+        "status": "completed"
+      },
+      {
+        "conclusion": "success",
+        "name": "linux-handshake",
+        "status": "completed"
+      }
+    ],
+    "run_id": 50001846824,
+    "status": "completed"
+  },
+  "windows": {
+    "conclusion": "success",
+    "head_sha": "ec17f3fe4e23f8b47a9e0b318145e6e76f545e10",
+    "jobs": [
+      {
+        "conclusion": "success",
+        "name": "portable-core",
+        "status": "completed"
+      }
+    ],
+    "run_id": 50001980599,
+    "status": "completed"
+  }
+}

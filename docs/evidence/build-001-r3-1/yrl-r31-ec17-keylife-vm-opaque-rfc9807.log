@@ -1,0 +1,11 @@
+COMMIT=ec17f3fe4e23f8b47a9e0b318145e6e76f545e10
+CLEAN=true
+FEATURES=opaque-rfc9807
+BINARY_SHA256=4e6eb7f04cf95b4b703e915f249bc0886b0c81e0df9cb99420b869a08c838a5a
+
+running 1 test
+test encrypted_recovery_rotation_revocation_and_legacy_migration ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 9.46s
+
+EXIT=0 DURATION_SECONDS=42

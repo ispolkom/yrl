@@ -1,0 +1,11 @@
+COMMIT=ec17f3fe4e23f8b47a9e0b318145e6e76f545e10
+CLEAN=true
+FEATURES=crypto-profiles
+BINARY_SHA256=421a1ce5977fb2ca4f344715f06df73a0510e0d97a71ae6fc85048b175b8b841
+
+running 1 test
+test encrypted_recovery_rotation_revocation_and_legacy_migration ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 14.18s
+
+EXIT=0 DURATION_SECONDS=27

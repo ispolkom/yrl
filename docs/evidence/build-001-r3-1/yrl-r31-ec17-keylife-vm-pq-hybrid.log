@@ -1,0 +1,11 @@
+COMMIT=ec17f3fe4e23f8b47a9e0b318145e6e76f545e10
+CLEAN=true
+FEATURES=pq-hybrid
+BINARY_SHA256=950ad896a2b6586ba5ce0a5c4843f2c16c9f8dbea59fba1dbc79213efdc30efa
+
+running 1 test
+test encrypted_recovery_rotation_revocation_and_legacy_migration ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 14.01s
+
+EXIT=0 DURATION_SECONDS=34

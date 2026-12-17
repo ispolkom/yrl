@@ -1,0 +1,312 @@
+{
+  "active_cpu": {
+    "interval_seconds": 5.050689119,
+    "service_ticks": {
+      "audit": 1,
+      "broker": 0,
+      "executor": 16,
+      "firewall": 0,
+      "gatekeeper": 1
+    },
+    "ticks_per_second": 100,
+    "total_percent_of_one_vcpu": 3.5638701127508456,
+    "total_ticks": 18
+  },
+  "conditions": "Five isolated server systemd services; loopback guest client via SPA UDP 2223 and TCP 2222; pinned Gatekeeper/Executor keys; /usr/bin/true authorized EXEC; no other YRL guest services active outside the measured set. Startup repeated three times; idle 10 seconds; five PING and five EXEC sessions. Values include virtualized host scheduling.",
+  "exec_exit_codes": [
+    0,
+    0,
+    0,
+    0,
+    0
+  ],
+  "exec_with_spa_noise_login_ms": {
+    "max": 1092.664385,
+    "median": 1003.623371,
+    "min": 967.721148,
+    "samples": [
+      1005.394434,
+      981.237207,
+      967.721148,
+      1003.623371,
+      1092.664385
+    ]
+  },
+  "git_commit": "ec17f3fe4e23f8b47a9e0b318145e6e76f545e10",
+  "idle_cpu": {
+    "interval_seconds": 10,
+    "service_ticks": {
+      "audit": 0,
+      "broker": 0,
+      "executor": 0,
+      "firewall": 0,
+      "gatekeeper": 0
+    },
+    "ticks_per_second": 100,
+    "total_percent_of_one_vcpu": 0.0,
+    "total_ticks": 0
+  },
+  "isolated_login_ms": {
+    "max": 26.35,
+    "median": 24.914,
+    "min": 22.872,
+    "samples": [
+      26.35,
+      22.872,
+      24.914,
+      25.705,
+      23.561
+    ],
+    "scope": "Client::login on an established Noise channel",
+    "status": "PASS"
+  },
+  "isolated_noise_connection_ms": {
+    "max": 869.451,
+    "median": 424.35,
+    "min": 345.274,
+    "samples": [
+      346.898,
+      424.35,
+      345.274,
+      436.443,
+      869.451
+    ],
+    "scope": "Client::connect_opts including SPA and Noise handshake; excludes LOGIN",
+    "status": "PASS"
+  },
+  "isolated_operation_ms": {
+    "max": 746.141,
+    "median": 647.882,
+    "min": 587.05,
+    "samples": [
+      609.208,
+      746.141,
+      654.417,
+      587.05,
+      647.882
+    ],
+    "scope": "Client::exec /usr/bin/true after LOGIN; wait for server result",
+    "status": "PASS"
+  },
+  "measurement_limitations": [
+    "RSS sum counts shared pages more than once.",
+    "Direct TCP connect was measured only after SPA admitted the client; the first attempt before SPA timed out as designed.",
+    "The external probe reads only a disposable guest password file and strips its trailing newline; its initial failed attempt is retained separately."
+  ],
+  "package": {
+    "authentication": "legacy password for dedicated r31bench account; persisted OPAQUE state retained",
+    "cryptographic_profile": "legacy-v1",
+    "deb_sha256": "6a20fc711df55d4f1ff808153f2e3a385f8d3f3835570bcaa45736dc5d1e2c48",
+    "deb_size_bytes": 2747844,
+    "feature_closure": [
+      "opaque-rfc9807"
+    ],
+    "installed_binary_size_bytes": {
+      "yrl": 4039368,
+      "yrl-audit": 2026984,
+      "yrl-relay": 1459496,
+      "yrl-release": 1218568,
+      "yrl-update": 2124944,
+      "yrld": 6163824
+    }
+  },
+  "ping_exit_codes": [
+    0,
+    0,
+    0,
+    0,
+    0
+  ],
+  "ping_with_spa_noise_login_ms": {
+    "max": 846.075676,
+    "median": 812.659012,
+    "min": 799.240081,
+    "samples": [
+      799.240081,
+      846.075676,
+      822.044642,
+      812.659012,
+      811.118024
+    ]
+  },
+  "resource_probe": {
+    "binary_sha256": "6f0149739c2a946ba7ea365e89a0b710e60531cb6e3a331fada0a887c0737e62",
+    "cargo_lock": "resource-probe/Cargo.lock",
+    "exit_codes": [
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "observed_at_utc": "2026-12-17T12:03:15.911423+00:00",
+    "source": "resource-probe/src/main.rs"
+  },
+  "rss_after_sessions_kib": {
+    "audit": {
+      "max": 4596,
+      "median": 4596,
+      "min": 4596,
+      "samples": [
+        4596,
+        4596,
+        4596,
+        4596,
+        4596
+      ]
+    },
+    "broker": {
+      "max": 3760,
+      "median": 3760,
+      "min": 3760,
+      "samples": [
+        3760,
+        3760,
+        3760,
+        3760,
+        3760
+      ]
+    },
+    "executor": {
+      "max": 123568,
+      "median": 123568,
+      "min": 123568,
+      "samples": [
+        123568,
+        123568,
+        123568,
+        123568,
+        123568
+      ]
+    },
+    "firewall": {
+      "max": 5316,
+      "median": 5316,
+      "min": 5316,
+      "samples": [
+        5316,
+        5316,
+        5316,
+        5316,
+        5316
+      ]
+    },
+    "gatekeeper": {
+      "max": 3840,
+      "median": 3840,
+      "min": 3840,
+      "samples": [
+        3840,
+        3840,
+        3840,
+        3840,
+        3840
+      ]
+    }
+  },
+  "rss_immediately_after_start_kib": {
+    "audit": {
+      "max": 4660,
+      "median": 4624,
+      "min": 4596,
+      "samples": [
+        4624,
+        4660,
+        4596
+      ]
+    },
+    "broker": {
+      "max": 3828,
+      "median": 3796,
+      "min": 3760,
+      "samples": [
+        3828,
+        3796,
+        3760
+      ]
+    },
+    "executor": {
+      "max": 3928,
+      "median": 3768,
+      "min": 3764,
+      "samples": [
+        3928,
+        3768,
+        3764
+      ]
+    },
+    "firewall": {
+      "max": 4432,
+      "median": 4348,
+      "min": 4248,
+      "samples": [
+        4248,
+        4432,
+        4348
+      ]
+    },
+    "gatekeeper": {
+      "max": 3860,
+      "median": 3844,
+      "min": 3840,
+      "samples": [
+        3860,
+        3844,
+        3840
+      ]
+    }
+  },
+  "rss_sum_after_sessions_kib": {
+    "max": 141080,
+    "median": 141080,
+    "min": 141080,
+    "samples": [
+      141080,
+      141080,
+      141080,
+      141080,
+      141080
+    ]
+  },
+  "rss_sum_immediately_after_start_kib": {
+    "max": 20500,
+    "median": 20488,
+    "min": 20308,
+    "samples": [
+      20488,
+      20500,
+      20308
+    ]
+  },
+  "startup_ms": {
+    "max": 1050.444938,
+    "median": 641.775187,
+    "min": 611.137195,
+    "samples": [
+      1050.444938,
+      641.775187,
+      611.137195
+    ]
+  },
+  "status": "PASS",
+  "tcp_connect_after_spa_ms": {
+    "max": 1.530987,
+    "median": 0.055602,
+    "min": 0.048133,
+    "samples": [
+      1.530987,
+      0.068205,
+      0.055602,
+      0.054662,
+      0.048133
+    ]
+  },
+  "vm": {
+    "kernel": "6.1.0-58-cloud-amd64",
+    "name": "yrl-build001-r31-removal",
+    "os": "Debian 12.15",
+    "ram_mib": 4096,
+    "storage": "disposable QCOW2 overlay backed by shut-off BUILD-001-R3 removal image",
+    "vcpus": 2
+  }
+}

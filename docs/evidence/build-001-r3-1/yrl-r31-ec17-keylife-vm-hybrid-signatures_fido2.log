@@ -1,0 +1,11 @@
+COMMIT=ec17f3fe4e23f8b47a9e0b318145e6e76f545e10
+CLEAN=true
+FEATURES=hybrid-signatures,fido2
+BINARY_SHA256=f881d360bced9ef1e6324814698d225d32e1382e7f61b019d7762f614098a440
+
+running 1 test
+test encrypted_recovery_rotation_revocation_and_legacy_migration ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 16.25s
+
+EXIT=0 DURATION_SECONDS=49

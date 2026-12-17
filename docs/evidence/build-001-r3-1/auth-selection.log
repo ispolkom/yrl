@@ -1,0 +1,5 @@
+COMMIT=ec17f3fe4e23f8b47a9e0b318145e6e76f545e10
+BINARY=/mnt/backup/yrl-r31-ec17-release-a/artifacts/yrl
+opaque_unavailable EXIT=1 STDERR=error: OPAQUE requested but this client lacks opaque-rfc9807 STDOUT=
+fido_unavailable EXIT=1 STDERR=error: FIDO2 requested but this client lacks fido2 STDOUT=
+conflicting EXIT=1 STDERR=error: YRL_AUTH_OPAQUE and YRL_FIDO2_DEVICE conflict STDOUT=

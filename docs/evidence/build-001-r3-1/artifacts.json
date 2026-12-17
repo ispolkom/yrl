@@ -1,0 +1,63 @@
+{
+  "git_commit": "ec17f3fe4e23f8b47a9e0b318145e6e76f545e10",
+  "source_tree_clean_at_build": true,
+  "target": "x86_64-unknown-linux-gnu",
+  "target_arch": "x86_64",
+  "rustc": "rustc 1.96.0 (ac68faa20 2026-05-25)",
+  "cargo_lock_sha256": "a4c00ee48fbac9cba47a2f3ce92333365c99e299495a36cd9f7a359184eac21c",
+  "legacy_profile": {
+    "feature_closure": [],
+    "deb": {
+      "control_tar_xz_sha256": "2ff43572ccff14e2d54c72e1ec6539536612b55fa298feb4e1d5fa808e567f17",
+      "data_tar_xz_sha256": "059dbb7ba25d512a9c2aa68c6e888490845dac1546704eae072dcb11d5473be8",
+      "debian_binary_sha256": "d526eb4e878a23ef26ae190031b4efd2d58ed66789ac049ea3dbaf74c9df7402",
+      "sha256": "d71d088ec12f22a755647f3ce5ca238bb3503610964b94c7dff16a9f2d8ce0ab",
+      "size_bytes": 2595436,
+      "version": "0.0.1+gitec17f3fe4e23.build001r3fe3b0c44298fc1c14b1120e6e00b316272-1",
+      "name": "yrl-server_0.0.1+gitec17f3fe4e23.build001r3fe3b0c44298fc1c14b1120e6e00b316272-1_amd64.deb"
+    },
+    "binary_sha256": {
+      "yrl": "4b8bd5424809fa9c42521094102c01b5d36d175c9e653b4bdb850e6059ee40fd",
+      "yrl-audit": "d95fd004eb85855a52176e98d70df9f9b8d22d1a4850183a2b532eddb69c51f9",
+      "yrl-relay": "a345f6d6a37d70ebc88a8a4f85ecb2bb61eb402060263881d9f4f7eb426cc240",
+      "yrl-release": "308034ad2fec4094003719b4300ac01f6b8fbf9d20ec34f1d21a02a941c25cef",
+      "yrl-update": "6f20f7049025da330cbadbfeb597b818da68d2274bf3a490840815dd702c4d28",
+      "yrld": "41504e004cc3614da062e3db5f9ab0dde89a74a1f453567951a62405706edcda"
+    },
+    "capabilities_manifest_sha256": {
+      "yrl": "6d1f62ca3796d6893231d2ecae5be3eb1251705c944b22f575dfb8d2493cdf8f",
+      "yrl-audit": "8d750c61f3a9a84a014f0b3ae2fa8e8780c1d397030dc52ccee45660b19fc032",
+      "yrl-relay": "ab3a25bc5e18c03237cfb6dfd0dc114a69d8fbb123e9d6553960b69cf5b03831",
+      "yrl-release": "6532cf3a0d9ef0e2fcb04f7ebec633c083058192cf228d151207abb5104810d0",
+      "yrl-update": "bc75d21e4b491bd20b538c305bfe846389c64683d3c08124c0e874486722a60c",
+      "yrld": "145e643fbe75f2e2de10b9b6d0fbf59b465cc920901c9824b247ebbea66633eb"
+    },
+    "local_a_equals_local_b_equals_ci": true,
+    "ci_run": 50001846824
+  },
+  "opaque_profile": {
+    "feature_closure": [
+      "opaque-rfc9807"
+    ],
+    "deb_sha256": "6a20fc711df55d4f1ff808153f2e3a385f8d3f3835570bcaa45736dc5d1e2c48",
+    "deb_size_bytes": 2747844,
+    "installed_binary_size_bytes": {
+      "yrl": 4039368,
+      "yrl-audit": 2026984,
+      "yrl-relay": 1459496,
+      "yrl-release": 1218568,
+      "yrl-update": 2124944,
+      "yrld": 6163824
+    },
+    "deb_name": "yrl-server_0.0.1+gitec17f3fe4e23.build001r3fa1fba186bd8d1c36bbcd1189383b8617e-1_amd64.deb"
+  },
+  "evidence": {
+    "reproducibility": "reproducibility.json",
+    "resource_baseline": "resource-baseline.json",
+    "signature_lab": "signature-lab.json",
+    "removal": "vm-removal.json",
+    "regression": "regression-summary.json",
+    "ci": "ci-final.json"
+  },
+  "debian_arch": "amd64"
+}
