@@ -75,6 +75,20 @@ internal static class Native
     [DllImport("yrl_windows.dll", EntryPoint = "yrl_win_disconnect", CallingConvention = CallingConvention.Cdecl)]
     internal static extern void Disconnect(long handle);
 
+    internal const int TerminalReadCapacity = 65536;
+
+    [DllImport("yrl_windows.dll", EntryPoint = "yrl_win_terminal_open", CallingConvention = CallingConvention.Cdecl)]
+    internal static extern long TerminalOpen(long session, ushort rows, ushort columns);
+
+    [DllImport("yrl_windows.dll", EntryPoint = "yrl_win_terminal_read", CallingConvention = CallingConvention.Cdecl)]
+    internal static extern int TerminalRead(long terminal, [Out] byte[] output, nuint capacity);
+
+    [DllImport("yrl_windows.dll", EntryPoint = "yrl_win_terminal_write", CallingConvention = CallingConvention.Cdecl)]
+    internal static extern int TerminalWrite(long terminal, byte[] input, nuint length);
+
+    [DllImport("yrl_windows.dll", EntryPoint = "yrl_win_terminal_close", CallingConvention = CallingConvention.Cdecl)]
+    internal static extern void TerminalClose(long terminal);
+
     internal static unsafe long Connect(string host, ushort tcp, ushort udp, ushort spa,
         byte[] gate, byte[] executor, byte[] privateKey, string account, SecureString secure,
         string store)

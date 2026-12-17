@@ -56,6 +56,7 @@ public partial class MainWindow : Window
         ProbeButton.IsEnabled = !busy && _session == 0;
         ConnectButton.IsEnabled = !busy && _session == 0;
         DisconnectButton.IsEnabled = !busy && _session != 0;
+        SetTerminalControls();
     }
 
     private async void Probe_Click(object sender, RoutedEventArgs e)
@@ -118,13 +119,31 @@ public partial class MainWindow : Window
         var handle = _session;
         _session = 0;
         Busy(true);
-        try { await Task.Run(() => Native.Disconnect(handle)); Status.Text = "Отключено."; }
+        try { await EndClientSessionAsync(handle); Status.Text = "Отключено."; }
         catch { Status.Text = "Ошибка при завершении соединения."; }
         finally { Busy(false); }
     }
 
-    private void Window_Closing(object? sender, System.ComponentModel.CancelEventArgs e)
+    private bool _closedAfterCleanup;
+    private async void Window_Closing(object? sender, System.ComponentModel.CancelEventArgs e)
     {
-        if (_session != 0) Native.Disconnect(_session);
+        if (_closedAfterCleanup) return;
+        if (!_busy && _session == 0 && _terminal == 0) return;
+        e.Cancel = true;
+        if (_busy)
+        {
+            Status.Text = "Дождитесь завершения текущей операции, затем закройте окно.";
+            return;
+        }
+        var handle = _session;
+        _session = 0;
+        Busy(true);
+        try { await EndClientSessionAsync(handle); }
+        catch { Status.Text = "Ошибка при завершении соединения."; }
+        finally
+        {
+            _closedAfterCleanup = true;
+            Close();
+        }
     }
 }
