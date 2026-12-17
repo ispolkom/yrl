@@ -308,3 +308,76 @@ async fn s9_a_file_saturated_window_still_admits_interactive_input_within_the_sa
     link.close();
     assert!(blocked_file.await.unwrap().is_err());
 }
+
+#[tokio::test]
+async fn budgeted_link_preserves_pending_frames_and_releases_charge_after_reconnect() {
+    use yrl::resources::ResourceManager;
+
+    tokio::time::timeout(Duration::from_secs(8), async {
+        let k = keys();
+        let resources = Arc::new(ResourceManager::default());
+        let left_session = resources.try_session(b"left", "left", 2, 1, 1).unwrap();
+        let right_session = resources.try_session(b"right", "right", 2, 1, 1).unwrap();
+        let left = Link::new_budgeted(1 << 20, left_session.link_budget());
+        let right = Link::new_budgeted(1 << 20, right_session.link_budget());
+        let (to_left, _left_rx) = mpsc::channel(1);
+        // Keep the receiver through both transports. A one-slot channel and
+        // no consumption beyond the first frame guarantee pending data at cut.
+        let (to_right, mut right_rx) = mpsc::channel(1);
+        let expected: Vec<_> = (0..6u8)
+            .map(|i| Frame::new(yrl::wire::STDOUT, 1, vec![i; if i % 2 == 0 { 60_000 } else { 23 }]))
+            .collect();
+        for f in &expected {
+            left.push(f).await.unwrap();
+        }
+
+        for attempt in 0..2 {
+            let ((lr, lw, lk), (rr, rw, rk)) = pipe(&k).await;
+            let lconn = resources.try_network_connection(b"left", "left").unwrap();
+            let rconn = resources.try_network_connection(b"right", "right").unwrap();
+            let lf = lconn.flow();
+            let rf = rconn.flow();
+            let left_peer_expected = right.positions().1;
+            let right_peer_expected = left.positions().1;
+            let l = left.clone();
+            let r = right.clone();
+            let to_left = to_left.clone();
+            let to_right = to_right.clone();
+            let lt = tokio::spawn(async move {
+                drive(&l, lr, lw, lk, to_left, left_peer_expected, &opt(), Some(lf)).await
+            });
+            let rt = tokio::spawn(async move {
+                drive(&r, rr, rw, rk, to_right, right_peer_expected, &opt(), Some(rf)).await
+            });
+            if attempt == 0 {
+                assert_eq!(right_rx.recv().await.as_ref(), Some(&expected[0]));
+                lt.abort();
+                rt.abort();
+                for task in [lt, rt] {
+                    if let Ok(end) = task.await {
+                        assert_ne!(end, End::Protocol);
+                    }
+                }
+                assert!((1..=2).contains(&right.positions().1));
+                assert!(left.unconfirmed().0 >= expected.len() - 2);
+                assert!(resources.usage().link_bytes > 0);
+            } else {
+                for f in &expected[1..] {
+                    assert_eq!(right_rx.recv().await.as_ref(), Some(f));
+                }
+                assert!(matches!(right_rx.try_recv(), Err(mpsc::error::TryRecvError::Empty)));
+                while left.unconfirmed().0 != 0 || resources.usage().link_bytes != 0 {
+                    tokio::task::yield_now().await;
+                }
+                left.close();
+                right.close();
+                assert_ne!(lt.await.unwrap(), End::Protocol);
+                assert_ne!(rt.await.unwrap(), End::Protocol);
+            }
+            drop((lconn, rconn));
+            assert_eq!(resources.usage().network_connections, 0);
+        }
+    })
+    .await
+    .unwrap();
+}
