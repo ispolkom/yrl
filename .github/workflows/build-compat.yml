@@ -12,6 +12,9 @@ on:
       - tools/build_manifest.py
       - tools/check_glibc_floor.py
       - tools/test_check_glibc_floor.py
+      - tools/verify_deb_release.py
+      - tools/test_verify_deb_release.py
+      - tools/test_release_source_guard.py
       - .github/workflows/build-compat.yml
   pull_request:
   workflow_dispatch:
@@ -65,6 +68,8 @@ jobs:
           python3 -O -m unittest discover -s tools -p 'test_check_glibc_floor.py'
           python3 -m unittest discover -s tools -p 'test_verify_deb_release.py'
           python3 -O -m unittest discover -s tools -p 'test_verify_deb_release.py'
+          python3 -m unittest discover -s tools -p 'test_release_source_guard.py'
+          python3 -O -m unittest discover -s tools -p 'test_release_source_guard.py'
           deploy/build-release.sh "$RUNNER_TEMP/yrl-release" legacy
           deploy/build-deb-preview.sh "$RUNNER_TEMP/yrl-deb" "$RUNNER_TEMP/yrl-release"
           (cd "$RUNNER_TEMP/yrl-deb" && sha256sum -c SHA256SUMS)
