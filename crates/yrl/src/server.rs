@@ -302,6 +302,47 @@ fn new_sid() -> [u8; link::SID_LEN] {
     b
 }
 
+// Keep a stable Audit identifier without persisting the value accepted by RESUME.
+fn resume_audit_event(sid: &[u8; link::SID_LEN], public_key: &[u8]) -> crate::auditlog::Event {
+    let mut hasher = blake3::Hasher::new_derive_key("YRL Audit v1 resume session correlation");
+    hasher.update(sid);
+    let tag = hasher.finalize();
+    crate::auditlog::Event::new("resume", crate::auditlog::LEVEL_USER, crate::auditlog::RESULT_OK)
+        .session(&tag.as_bytes()[..link::SID_LEN])
+        .device(public_key)
+}
+
+#[cfg(test)]
+mod resume_audit_diagnostic_tests {
+    use super::*;
+    use crate::auditlog::{frame, Journal, Record};
+
+    #[test]
+    fn resume_event_correlates_without_persisting_the_wire_session_id() {
+        let sid = [0x73; link::SID_LEN];
+        let public = [0x42; 32];
+        let event = resume_audit_event(&sid, &public);
+        let same = resume_audit_event(&sid, &public);
+        let other = resume_audit_event(&[0x74; link::SID_LEN], &public);
+        assert!(event.session == same.session && event.session != other.session);
+        assert_eq!(event.session.len(), link::SID_LEN);
+
+        let ipc = crate::audit::encode_event(&event).unwrap();
+        assert!(!ipc.windows(sid.len()).any(|part| part == sid), "raw synthetic RESUME id in Audit encoding");
+        let decoded = crate::audit::decode_event(&ipc).unwrap();
+        assert!(decoded.session == event.session);
+
+        let journal = Journal::of(&event.op);
+        let record = Record {
+            kind: crate::auditlog::KIND_EVENT, journal,
+            source: crate::auditlog::Source::Executor, seq: 1, time: 0,
+            flags: 0, ev: event, extra: vec![],
+        };
+        let persisted = frame(&record, &[0; 32]).unwrap().0;
+        assert!(!persisted.windows(sid.len()).any(|part| part == sid), "raw synthetic RESUME id in journal frame");
+    }
+}
+
 async fn send_plain<W: tokio::io::AsyncWrite + Unpin>(wr: &mut W, sec: &crate::session::Secure, f: Frame) -> bool {
     match sec.seal(&f) {
         Ok(m) => write_msg(wr, &m).await.is_ok(),
@@ -409,7 +450,7 @@ pub(crate) async fn handle_inner<S: tokio::io::AsyncRead + tokio::io::AsyncWrite
                             return;
                         }
                         cfg.log(format!("session resumed via '{}'", who.label));
-                        cfg.rec(1, crate::auditlog::Event::new("resume", crate::auditlog::LEVEL_USER, crate::auditlog::RESULT_OK).session(&sid).device(&who.public));
+                        cfg.rec(1, resume_audit_event(&sid, &who.public));
                         run_connection(e, rd, wr, sec, client_expected, sid, &cfg, network).await;
                         return;
                     }
