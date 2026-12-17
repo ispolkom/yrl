@@ -345,7 +345,16 @@ fn read_field(reader: &mut impl Read, mut dst: &mut [u8]) -> io::Result<usize> {
 
 /// Verify a journal one frame at a time. Return read errors separately from
 /// verification faults; callers must not treat a failed read as an empty log.
-pub(crate) fn verify_reader(mut reader: impl Read, journal: Journal, key: &impl Verify, head: Option<&[u8]>) -> io::Result<Report> {
+fn verify_reader(reader: impl Read, journal: Journal, key: &impl Verify, head: Option<&[u8]>) -> io::Result<Report> {
+    verify_reader_observing(reader, journal, key, head, |_, _| {})
+}
+
+/// The observer sees only records whose chain and checkpoint signature
+/// (where applicable) have been verified. A later fault still rejects the log.
+pub(crate) fn verify_reader_observing(
+    mut reader: impl Read, journal: Journal, key: &impl Verify, head: Option<&[u8]>,
+    mut observe: impl FnMut(u64, Hash),
+) -> io::Result<Report> {
     let mut rep = Report { records: 0, checkpoints: 0, sealed: None, unsealed: 0, last: None, fault: None };
     let head_claim = match head {
         None => None,
@@ -417,6 +426,7 @@ pub(crate) fn verify_reader(mut reader: impl Read, journal: Journal, key: &impl 
         }
         last_hash_before_cp = Some((rec.seq, prev));
         rep.last = Some((rec.seq, prev));
+        observe(rec.seq, prev);
         expect += 1;
     }
     if let Some((hs, hh)) = head_claim {
@@ -467,12 +477,20 @@ pub fn verify_dir(dir: &Path, journal: Journal) -> Result<Report> {
     let key = load_verifying_key(dir)?;
     let base = dir.join("audit");
     let path = base.join(format!("{}.log", journal.file()));
-    let file = crate::auditsegments::open_optional_file(&path)?;
-    let head = crate::auditsegments::read_optional_file(&base.join(format!("{}.head", journal.file())))?;
+    let head_path = base.join(format!("{}.head", journal.file()));
+    verify_file(&path, &head_path, journal, &key, |_, _| {})
+}
+
+pub(crate) fn verify_file(
+    path: &Path, head_path: &Path, journal: Journal, key: &impl Verify,
+    observe: impl FnMut(u64, Hash),
+) -> Result<Report> {
+    let file = crate::auditsegments::open_optional_file(path)?;
+    let head = crate::auditsegments::read_optional_file(head_path)?;
     match file {
-        Some(file) => verify_reader(BufReader::new(file), journal, &key, head.as_deref())
+        Some(file) => verify_reader_observing(BufReader::new(file), journal, key, head.as_deref(), observe)
             .with_context(|| format!("reading Audit file {}", path.display())),
-        None => Ok(verify(&[], journal, &key, head.as_deref())),
+        None => Ok(verify(&[], journal, key, head.as_deref())),
     }
 }
 

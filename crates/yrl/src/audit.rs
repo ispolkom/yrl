@@ -135,9 +135,7 @@ impl AuditService {
         for j in [Journal::Ordinary, Journal::Security] {
             let path = base.join(format!("{}.log", j.file()));
             let head = base.join(format!("{}.head", j.file()));
-            let bytes = auditsegments::read_optional_file(&path)?.unwrap_or_default();
-            let headb = auditsegments::read_optional_file(&head)?;
-            let rep = verify(&bytes, j, &vk, headb.as_deref());
+            let rep = crate::auditlog::verify_file(&path, &head, j, &vk, |_, _| {})?;
             if let Some(f) = rep.fault {
                 bail!("the {} journal does not verify ({f:?}); it is not continued. Look at it, then run `yrld audit repair`", j.file());
             }

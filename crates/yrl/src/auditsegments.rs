@@ -551,19 +551,24 @@ pub fn verify_chain(dir: &Path, external: Option<&TrustAnchor>) -> Result<ChainR
         if active.previous_seal != previous {
             bail!("active Audit segment is detached from its history");
         }
-        let bytes = read_optional_file(&base.join(format!("{}.log", journal.file())))?.unwrap_or_default();
-        let head = read_optional_file(&base.join(format!("{}.head", journal.file())))?;
-        let r = crate::auditlog::verify(&bytes, journal, key, head.as_deref());
+        let point = external.and_then(|a| a.points.iter().find(|p| p.journal == journal));
+        let wanted = point.filter(|p| p.generation == active.generation).and_then(|p| p.seq);
+        let mut observed = None;
+        let path = base.join(format!("{}.log", journal.file()));
+        let head = base.join(format!("{}.head", journal.file()));
+        let r = crate::auditlog::verify_file(&path, &head, journal, key, |seq, hash| {
+            if wanted == Some(seq) {
+                observed = Some(hash);
+            }
+        })?;
         if let Some(f) = r.fault {
             bail!("active Audit journal fault: {f:?}");
         }
-        if let Some(p) = external.and_then(|a| a.points.iter().find(|p| p.journal == journal)) {
+        if let Some(p) = point {
             if active.generation < p.generation {
                 bail!("Audit journal was rolled back before trusted generation");
             }
-            if active.generation == p.generation
-                && p.seq.and_then(|s| hash_at(&bytes, s)) != p.seq.map(|_| p.hash)
-            {
+            if active.generation == p.generation && observed != p.seq.map(|_| p.hash) {
                 bail!("active Audit journal does not extend trusted checkpoint");
             }
         }

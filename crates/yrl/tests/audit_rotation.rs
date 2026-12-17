@@ -1,7 +1,7 @@
 use std::os::unix::fs::PermissionsExt;
 use yrl::audit::AuditService;
 use yrl::auditlog::{Event, Journal, Source, LEVEL_USER, RESULT_OK};
-use yrl::auditsegments::{RotationPolicy, SegmentSeal};
+use yrl::auditsegments::{verify_chain, RotationPolicy, SegmentSeal, TrustAnchor};
 
 fn policy() -> RotationPolicy {
     RotationPolicy {
@@ -39,4 +39,28 @@ fn r61_retention_writes_evidence_before_removing_old_archives() {
     }
     let evidence = std::fs::read_to_string(d.path().join("audit/deletions.log")).unwrap();
     assert!(evidence.contains("YRL-AUDIT-DELETE-1 ordinary"));
+}
+
+#[test]
+fn active_chain_extends_an_earlier_trusted_checkpoint() {
+    let dir = tempfile::tempdir().unwrap();
+    let service = AuditService::open(dir.path(), 100).unwrap();
+    service.append(Source::Executor, Event::new("exec", LEVEL_USER, RESULT_OK)).unwrap();
+    let anchor = TrustAnchor::decode(&service.trust_anchor().unwrap(), Some(&service.verifying_key())).unwrap();
+    let anchored_seq = anchor.points[0].seq.unwrap();
+    service.append(Source::Executor, Event::new("exec", LEVEL_USER, RESULT_OK)).unwrap();
+    drop(service);
+
+    let latest = yrl::auditlog::verify_dir(dir.path(), Journal::Ordinary).unwrap();
+    assert!(latest.last.unwrap().0 > anchored_seq);
+    assert!(verify_chain(dir.path(), Some(&anchor)).is_ok());
+
+    // Negative contract cases at the verifier boundary. This API receives an
+    // already-decoded anchor; these variants need not be serialized.
+    let mut mismatched = anchor.clone();
+    mismatched.points[0].hash[0] ^= 1;
+    assert!(verify_chain(dir.path(), Some(&mismatched)).unwrap_err().to_string().contains("trusted checkpoint"));
+    let mut ahead = anchor;
+    ahead.points[0].generation += 1;
+    assert!(verify_chain(dir.path(), Some(&ahead)).unwrap_err().to_string().contains("trusted generation"));
 }
