@@ -827,11 +827,13 @@ impl Client {
 
     /// Explicit id lets a caller query this operation after re-authentication. Reusing it never
     /// executes the command again; Executor returns the retained state instead.
+    /// A concurrent local waiter for the same ID is refused rather than replaced.
     pub async fn exec_with_id(&self, id: u64, argv: &[&[u8]], timeout_ms: u32, wait: Duration) -> Result<ExecResult> {
-        let (tx, mut rx) = mpsc::channel(256);
-        self.waiting.lock().await.insert(id, tx);
         let req = ExecReq { request_id: id, timeout_ms, argv: argv.iter().map(|a| a.to_vec()).collect() };
-        self.send(&Frame::new(wire::EXEC_REQ, 0, req.encode().map_err(|e| anyhow::anyhow!("{e:?}"))?)).await?;
+        let request = req.encode().map_err(|e| anyhow::anyhow!("{e:?}"))?;
+        let (tx, mut rx) = mpsc::channel(256);
+        let pending = PendingReply::register(&self.waiting, id, tx).await?;
+        self.send(&Frame::new(wire::EXEC_REQ, 0, request)).await?;
         let mut res = ExecResult::default();
         let finished = tokio::time::timeout(wait, async {
             while let Some(f) = rx.recv().await {
@@ -860,7 +862,7 @@ impl Client {
             Ok(false)
         })
         .await;
-        self.waiting.lock().await.remove(&id);
+        pending.finish().await;
         match finished {
             Ok(Ok(true)) => Ok(res),
             Ok(Ok(false)) if self.session_lost() => Err(SessionLost.into()),
@@ -1547,6 +1549,56 @@ impl Drop for PendingReply {
 mod directory_budget_tests {
     use super::*;
     use crate::fswire::{encode_entries, DirEntry, Kind};
+
+    fn local_exec_fixture() -> Client {
+        let opts = ClientOptions::default();
+        let diagnostics = Arc::new(StdMutex::new(ConnectionDiagnostics::default()));
+        let ident = Ident {
+            me: crate::key_types::generate(),
+            server_public: vec![],
+            opts: opts.clone(),
+            routes: vec![],
+            diagnostics: diagnostics.clone(),
+        };
+        let (pong_tx, pong_rx) = mpsc::channel(1);
+        Client {
+            link: link::Link::new(opts.window),
+            waiting: Arc::new(Mutex::new(HashMap::new())),
+            pongs: Mutex::new(pong_rx),
+            pong_tx,
+            next_id: std::sync::atomic::AtomicU64::new(1),
+            pre: Mutex::new(None),
+            ident,
+            running: std::sync::atomic::AtomicBool::new(true),
+            lost: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            diagnostics,
+        }
+    }
+
+    #[tokio::test]
+    async fn exec_waiter_is_removed_after_a_local_send_error() {
+        let client = local_exec_fixture();
+        client.link.close();
+        assert!(client.exec_with_id(7, &[b"fixture"], 10, Duration::from_secs(2)).await.is_err());
+        assert_eq!(client.pending_streams().await, 0, "send error must not leave a reply waiter");
+    }
+
+    #[tokio::test]
+    async fn exec_waiter_cancellation_preserves_identity_without_cancelling_remote_work() {
+        use std::{future::Future, task::{Context, Waker}};
+        let client = local_exec_fixture();
+        let argv = [b"fixture".as_slice()];
+        let mut pending = Box::pin(client.exec_with_id(7, &argv, 10, Duration::from_secs(2)));
+        assert!(pending.as_mut().poll(&mut Context::from_waker(Waker::noop())).is_pending());
+        assert_eq!(client.pending_streams().await, 1);
+        let err = client.operation_status(7, Duration::from_secs(2)).await.err().unwrap();
+        assert!(err.to_string().contains("already pending"));
+        assert_eq!(client.link.unconfirmed().0, 1);
+        drop(pending);
+        assert_eq!(client.pending_streams().await, 0);
+        // No transport is present: the queued request is untouched by local waiter cleanup.
+        assert_eq!(client.link.unconfirmed().0, 1);
+    }
 
     #[tokio::test]
     async fn stale_waiter_guard_does_not_remove_a_replacement_for_the_same_id() {
