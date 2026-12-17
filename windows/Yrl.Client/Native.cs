@@ -86,6 +86,9 @@ internal static class Native
     [DllImport("yrl_windows.dll", EntryPoint = "yrl_win_terminal_write", CallingConvention = CallingConvention.Cdecl)]
     internal static extern int TerminalWrite(long terminal, byte[] input, nuint length);
 
+    [DllImport("yrl_windows.dll", EntryPoint = "yrl_win_terminal_resize", CallingConvention = CallingConvention.Cdecl)]
+    internal static extern int TerminalResize(long terminal, ushort rows, ushort columns);
+
     [DllImport("yrl_windows.dll", EntryPoint = "yrl_win_terminal_close", CallingConvention = CallingConvention.Cdecl)]
     internal static extern void TerminalClose(long terminal);
 

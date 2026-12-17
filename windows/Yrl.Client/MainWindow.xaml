@@ -32,7 +32,15 @@
         <Button x:Name="CloseTerminalButton" Content="Закрыть терминал" Width="150" Height="34" Margin="10,0,0,0" IsEnabled="False" Click="CloseTerminal_Click" />
       </WrapPanel>
       <StackPanel x:Name="TerminalPanel" Visibility="Collapsed" Margin="0,8,0,0">
-        <TextBlock Text="Предпросмотр терминала: текстовый режим, фиксированный размер." />
+        <TextBlock Text="Предпросмотр терминала: текстовый вывод без перерисовки ANSI." />
+        <WrapPanel Margin="0,4,0,4">
+          <Label Content="_Строки" Target="{Binding ElementName=TerminalRows}" />
+          <TextBox x:Name="TerminalRows" Text="24" Width="44" MaxLength="3" VerticalContentAlignment="Center" />
+          <Label Content="_Столбцы" Target="{Binding ElementName=TerminalColumns}" />
+          <TextBox x:Name="TerminalColumns" Text="80" Width="44" MaxLength="3" VerticalContentAlignment="Center" />
+          <Button x:Name="ResizeTerminalButton" Content="Задать размер PTY" Margin="8,0,0,0" Padding="6,2"
+                  IsEnabled="False" Click="ResizeTerminal_Click" />
+        </WrapPanel>
         <TextBox x:Name="TerminalOutput" Height="220" IsReadOnly="True" FontFamily="Consolas"
                  TextWrapping="NoWrap" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto" />
         <DockPanel Margin="0,4,0,0">

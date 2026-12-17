@@ -12,6 +12,7 @@ public partial class MainWindow
     private Task? _terminalPump;
     private bool _terminalEnded;
     private bool _terminalWriting;
+    private bool _terminalResizing;
 
     private void SetTerminalControls()
     {
@@ -20,6 +21,7 @@ public partial class MainWindow
         CloseTerminalButton.IsEnabled = !_busy && hasTerminal;
         TerminalInput.IsEnabled = !_busy && hasTerminal && !_terminalEnded && !_terminalWriting;
         InterruptTerminalButton.IsEnabled = TerminalInput.IsEnabled;
+        ResizeTerminalButton.IsEnabled = !_busy && hasTerminal && !_terminalEnded && !_terminalResizing;
     }
 
     private async void OpenTerminal_Click(object sender, RoutedEventArgs e)
@@ -35,6 +37,8 @@ public partial class MainWindow
             _terminalEnded = false;
             TerminalOutput.Clear();
             TerminalInput.Clear();
+            TerminalRows.Text = "24";
+            TerminalColumns.Text = "80";
             TerminalPanel.Visibility = Visibility.Visible;
             var stop = new CancellationTokenSource();
             _terminalCancel = stop;
@@ -119,6 +123,42 @@ public partial class MainWindow
             }
         }
     }
+
+    private async void ResizeTerminal_Click(object sender, RoutedEventArgs e)
+    {
+        if (_busy || _terminal == 0 || _terminalEnded || _terminalResizing) return;
+        if (!TryPtyDimension(TerminalRows.Text, out var rows) ||
+            !TryPtyDimension(TerminalColumns.Text, out var columns))
+        {
+            Status.Text = "Строки и столбцы должны быть целыми числами от 1 до 500.";
+            return;
+        }
+        var handle = _terminal;
+        _terminalResizing = true;
+        SetTerminalControls();
+        try
+        {
+            int result = await Task.Run(() => Native.TerminalResize(handle, rows, columns));
+            if (_terminal == handle && !_terminalEnded)
+                Status.Text = result == 0
+                    ? $"Запрошен размер PTY: {rows} × {columns}."
+                    : "Не удалось отправить новый размер PTY.";
+        }
+        catch
+        {
+            if (_terminal == handle && !_terminalEnded) Status.Text = "Изменение размера PTY недоступно.";
+        }
+        finally
+        {
+            _terminalResizing = false;
+            SetTerminalControls();
+        }
+    }
+
+    private static bool TryPtyDimension(string text, out ushort value) =>
+        ushort.TryParse(text, System.Globalization.NumberStyles.None,
+            System.Globalization.CultureInfo.InvariantCulture, out value)
+            && value is >= 1 and <= 500;
 
     private async void CloseTerminal_Click(object sender, RoutedEventArgs e)
     {
