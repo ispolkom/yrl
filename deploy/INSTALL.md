@@ -1,5 +1,11 @@
 # Installing YRL with separate system users
 
+## Recovering an interrupted preview DEB configuration
+
+Keep `/var/lib/yrl`, `/etc/yrl`, `/opt/yrl` and the package payload intact. Check `dpkg --audit`, `dpkg-query -W yrl-server`, `readlink /opt/yrl/current`, `systemctl show yrl-{audit,broker,executor,firewall,gatekeeper,update}.service -p MainPID`, and the existence of `/var/lib/yrl/.deb-managed`. Stop the YRL units before retrying configuration; inspect and resolve any process that did not stop. If `current` points to another generation, a bootstrap binary differs from `/usr/lib/yrl/bootstrap`, or a managed unit differs from `/usr/share/yrl/systemd`, stop and investigate that discrepancy before touching files. Do not run `--purge` as a recovery shortcut.
+
+When the active pointer is the package bootstrap and the existing files match this exact package, run `sudo dpkg --configure -a`. The `postinst` verifies package checksums, repeats the guarded preparation, checks the six installed binaries and writes the managed marker last. Re-run `sudo /usr/share/yrl/verify-managed.sh` after a successful configuration. If configuration still fails, preserve `dpkg` output and the unit journal, then restore from a known good backup or obtain a reviewed recovery procedure. Never remove executable files while a YRL service is running.
+
 This is preparation only. It **starts nothing** and **does not change firewall rules** until you explicitly run `start`.
 
 ## Resulting layout
