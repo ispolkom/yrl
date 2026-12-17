@@ -1,6 +1,6 @@
 //! Client side of tunnels: one tunnel = one TCP connection made by the server; plus the two ways to use them
 //! (a local port that leads to a fixed destination, and a SOCKS5 proxy that leads wherever the application asks).
-use crate::client::{Client, ServerError, SessionLost};
+use crate::client::{Client, PendingReply, ServerError, SessionLost};
 use crate::tunwire::*;
 use crate::wire::{self, split_id, with_id, Frame};
 use anyhow::{bail, Result};
@@ -14,6 +14,7 @@ pub struct Tunnel {
     client: Arc<Client>,
     id: u64,
     rx: tokio::sync::Mutex<mpsc::Receiver<Frame>>,
+    pending: PendingReply,
 }
 
 impl Client {
@@ -22,7 +23,7 @@ impl Client {
         let id = self.next_id.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         let open = encode_open(id, host, port).map_err(|e| anyhow::anyhow!("{e:?}"))?;
         let (tx, mut rx) = mpsc::channel(256);
-        self.waiting.lock().await.insert(id, tx);
+        let pending = PendingReply::register(&self.waiting, id, tx).await?;
         let r = async {
             self.send(&Frame::new(TUN_OPEN, 0, open)).await?;
             match tokio::time::timeout(wait, rx.recv()).await {
@@ -36,11 +37,8 @@ impl Client {
             }
         }
         .await;
-        if let Err(e) = r {
-            self.waiting.lock().await.remove(&id);
-            return Err(e);
-        }
-        Ok(Tunnel { client: self.clone(), id, rx: tokio::sync::Mutex::new(rx) })
+        r?;
+        Ok(Tunnel { client: self.clone(), id, rx: tokio::sync::Mutex::new(rx), pending })
     }
 }
 
@@ -70,7 +68,7 @@ impl Tunnel {
     }
     pub async fn close(self) {
         let _ = self.client.send(&Frame::new(TUN_CLOSE, 0, with_id(self.id, &[]))).await;
-        self.client.waiting.lock().await.remove(&self.id);
+        self.pending.finish().await;
     }
 }
 

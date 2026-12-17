@@ -1464,7 +1464,7 @@ fn decode_directory_batch(bytes: &[u8], remaining: usize) -> Result<Vec<crate::f
     crate::fswire::decode_entries(bytes).map_err(|e| anyhow::anyhow!("{e:?}"))
 }
 
-struct PendingReply {
+pub(crate) struct PendingReply {
     waiting: Arc<Mutex<HashMap<u64, mpsc::Sender<Frame>>>>,
     id: u64,
     owner: mpsc::WeakSender<Frame>,
@@ -1473,7 +1473,7 @@ struct PendingReply {
 }
 
 impl PendingReply {
-    async fn register(
+    pub(crate) async fn register(
         waiting: &Arc<Mutex<HashMap<u64, mpsc::Sender<Frame>>>>,
         id: u64,
         tx: mpsc::Sender<Frame>,
@@ -1488,7 +1488,7 @@ impl PendingReply {
         Ok(Self { waiting: waiting.clone(), id, owner, runtime, armed: true })
     }
 
-    async fn finish(mut self) {
+    pub(crate) async fn finish(mut self) {
         self.remove_now().await;
         self.armed = false;
     }
@@ -1560,6 +1560,29 @@ mod directory_budget_tests {
             lost: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             diagnostics,
         }
+    }
+
+    #[tokio::test]
+    async fn tunnel_waiter_follows_local_handle_without_sending_close_on_drop() {
+        let client = Arc::new(local_exec_fixture());
+        let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
+        let mut open = Box::pin(client.tunnel_open("fixture.invalid", 7, Duration::from_secs(2)));
+        assert!(std::future::Future::poll(open.as_mut(), &mut cx).is_pending());
+        assert_eq!(client.pending_streams().await, 1);
+        drop(open);
+        assert_eq!(client.pending_streams().await, 0, "cancelled open must release the waiter");
+        assert_eq!(client.link.unconfirmed().0, 1);
+
+        let mut open = Box::pin(client.tunnel_open("fixture.invalid", 7, Duration::from_secs(2)));
+        assert!(std::future::Future::poll(open.as_mut(), &mut cx).is_pending());
+        let reply = client.waiting.lock().await.get(&2).unwrap().clone();
+        reply.try_send(Frame::new(crate::tunwire::TUN_READY, 0, with_id(2, &[]))).unwrap();
+        drop(reply);
+        let tunnel = tokio::time::timeout(Duration::from_secs(2), open).await.unwrap().unwrap();
+        assert_eq!(client.pending_streams().await, 1);
+        drop(tunnel);
+        assert_eq!(client.pending_streams().await, 0);
+        assert_eq!(client.link.unconfirmed().0, 2, "drop sends no close frame");
     }
 
     #[tokio::test]
