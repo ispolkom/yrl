@@ -41,7 +41,8 @@ class MainActivity : Activity() {
     private var desiredRows = 24
     private var desiredCols = 80
     private var selected = -1
-    private var pendingRemote = byteArrayOf()
+    private val pickerGate = DocumentPickerGate()
+    private var preparingTransfer = false
     private var isDark = true
     private val pageColor get() = if (isDark) 0xff0d1117.toInt() else 0xfff6f8fb.toInt()
     private val brandHeadingColor get() = if (isDark) 0xffe6edf3.toInt() else 0xff162033.toInt()
@@ -223,6 +224,7 @@ class MainActivity : Activity() {
         button("Disconnect") { disconnect(); showServers() }
     }
     private fun disconnect() {
+        pickerGate.clear()
         remoteDir = null
         transferCancelled.set(true)
         if (transfer != 0L) NativeBridge.cancelTransfer(transfer)
@@ -411,8 +413,9 @@ class MainActivity : Activity() {
         val remote = field("Remote upload path", defaultUpload)
         button("Upload selected document") {
             val typed = remote.text.toString()
-            pendingRemote = if (typed == defaultUpload) dir + (if (dir.lastOrNull() == 47.toByte()) byteArrayOf() else byteArrayOf(47)) else typed.toByteArray(StandardCharsets.UTF_8)
-            if (pendingRemote.isNotEmpty()) startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE), 1)
+            val remotePath = if (typed == defaultUpload) dir + (if (dir.lastOrNull() == 47.toByte()) byteArrayOf() else byteArrayOf(47)) else typed.toByteArray(StandardCharsets.UTF_8)
+            if (remotePath.isNotEmpty()) chooseDocument(DocumentDirection.UPLOAD, remotePath,
+                Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE))
         }
         val status = TextView(this).apply { text = if (transfer == 0L) "No transfer" else "Transfer in progress"; textSize = 15f }
         body.addView(status)
@@ -468,14 +471,17 @@ class MainActivity : Activity() {
         worker.execute { val code = action(); ui.post { if (alive.get()) { if (code == 0) showFiles() else message("Remote operation refused ($code)") } } }
     }
     private fun showFileActions(path: ByteArray, display: String, kind: String) {
+        val shownSession = handle
         val actions = arrayOf(if (kind == "d") "Open" else "Download", "Rename", "Delete")
         AlertDialog.Builder(this).setTitle(display).setItems(actions) { _, which ->
+            if (shownSession == 0L || shownSession != handle) return@setItems
             when (which) {
                 0 -> {
                     if (kind == "d") { navigateRemote(path); return@setItems }
-                    if (kind == "o") { message("This file type cannot be downloaded"); return@setItems }
-                    pendingRemote = path
-                    startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/octet-stream").putExtra(Intent.EXTRA_TITLE, display), 2)
+                    if (kind != "f") { message("Select a regular file to download"); return@setItems }
+                    chooseDocument(DocumentDirection.DOWNLOAD, path, Intent(Intent.ACTION_CREATE_DOCUMENT)
+                        .setType("application/octet-stream").addCategory(Intent.CATEGORY_OPENABLE)
+                        .putExtra(Intent.EXTRA_TITLE, display))
                 }
                 1 -> askName("New name") { name ->
                     val parent = path.dropLastWhile { it != 47.toByte() }.toByteArray()
@@ -487,25 +493,43 @@ class MainActivity : Activity() {
             }
         }.show()
     }
+    @Suppress("DEPRECATION")
+    private fun chooseDocument(direction: DocumentDirection, path: ByteArray, intent: Intent) {
+        if (preparingTransfer || transfer != 0L) { message("Finish the current transfer first"); return }
+        val request = nextDocumentRequestCode()
+        if (request == null || path.isEmpty() || path.size > 4096 ||
+            !pickerGate.begin(PendingDocument(request, handle, direction, path))) {
+            message("Cannot open another document picker"); return
+        }
+        try { startActivityForResult(intent, request) }
+        catch (_: android.content.ActivityNotFoundException) {
+            pickerGate.take(request, handle)
+            message("No Android document picker is available")
+        }
+    }
+
     @Deprecated("Activity result callback retained for API 27")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
-        val uri = data?.data ?: return
-        if (resultCode != RESULT_OK || handle == 0L) return
-        if (requestCode != 1 && requestCode != 2) return
-        if (transfer != 0L) { message("Finish the current transfer first"); return }
-        val remote = if (requestCode == 1 && pendingRemote.lastOrNull() == 47.toByte()) {
+        val chosen = pickerGate.take(requestCode, handle) ?: return
+        if (!alive.get() || resultCode != RESULT_OK) return
+        val uri = data?.data?.takeIf { it.scheme == "content" } ?: run { message("Document is unavailable"); return }
+        if (preparingTransfer || transfer != 0L) { message("Finish the current transfer first"); return }
+        val download = chosen.direction == DocumentDirection.DOWNLOAD
+        val remote = if (!download && chosen.remote.lastOrNull() == 47.toByte()) {
             val name = try { contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else null } } catch (_: Exception) { null }
             if (name.isNullOrBlank() || name == "." || name == ".." || name.contains('/') || name.contains('\u0000')) { message("Invalid document name"); return }
-            pendingRemote + name.toByteArray(StandardCharsets.UTF_8)
-        } else pendingRemote
-        val session = handle
+            chosen.remote + name.toByteArray(StandardCharsets.UTF_8)
+        } else chosen.remote
+        if (remote.size > 4096) { message("Remote path is too long"); return }
+        val session = chosen.session
+        preparingTransfer = true
         transferCancelled.set(false)
         transferStatusView?.text = "Preparing transfer…"
         worker.execute {
             val temp = File(cacheDir, "transfer-${System.nanoTime()}")
             try {
-                if (requestCode == 1) {
+                if (!download) {
                     contentResolver.openInputStream(uri)!!.use { input -> temp.outputStream().use { output ->
                         val buffer = ByteArray(64 * 1024)
                         var total = 0L
@@ -519,33 +543,52 @@ class MainActivity : Activity() {
                         }
                     } }
                 }
-                if (transferCancelled.get() || session != handle) error("Cancelled")
-                val id = if (requestCode == 1) NativeBridge.startPutFileRaw(session, temp.absolutePath, remote) else NativeBridge.startGetFileRaw(session, remote, temp.absolutePath)
+                if (!alive.get() || transferCancelled.get() || session != handle) error("Cancelled")
+                val id = if (!download) NativeBridge.startPutFileRaw(session, temp.absolutePath, remote) else NativeBridge.startGetFileRaw(session, remote, temp.absolutePath)
                 if (id == 0L) error("Transfer refused")
                 transfer = id
                 transferTemp = temp
                 if (transferCancelled.get()) NativeBridge.cancelTransfer(id)
-                ui.post { pollTransfer(id, temp, uri, requestCode == 2) }
+                ui.post {
+                    preparingTransfer = false
+                    pollTransfer(id, temp, uri, chosen.direction)
+                }
             } catch (_: Exception) {
-                temp.delete()
-                ui.post { diagnostic = if (transferCancelled.get()) "Transfer cancelled" else "Transfer failed"; transferStatusView?.text = diagnostic; message(diagnostic) }
+                deleteStaging(temp)
+                ui.post {
+                    preparingTransfer = false
+                    if (alive.get() && session == handle) {
+                        diagnostic = if (transferCancelled.get()) "Transfer cancelled" else "Transfer failed"
+                        transferStatusView?.text = diagnostic
+                        message(diagnostic)
+                    }
+                }
             }
         }
     }
-    private fun pollTransfer(id: Long, temp: File, uri: Uri, download: Boolean) {
+    private fun pollTransfer(id: Long, temp: File, uri: Uri, direction: DocumentDirection) {
         if (id != transfer || !alive.get()) return
         worker.execute {
             val status = NativeBridge.transferStatus(id)
             ui.post {
                 if (id != transfer || !alive.get()) return@post
-                if (status == null) { finishTransferUi(id, temp, "Transfer unavailable"); return@post }
-                val done = status[1]; val total = status[2]
-                val rate = (done * 1000L / status[3].coerceAtLeast(1L))
-                transferStatusView?.text = "$done / ${if (total > 0) total.toString() else "?"} bytes · $rate B/s"
-                if (status[0] == 0L) ui.postDelayed({ pollTransfer(id, temp, uri, download) }, 200)
-                else if (status[0] == 1L && download && !transferCancelled.get()) {
-                    worker.execute {
-                        val ok = try {
+                val decision = decideNativeTransfer(status, direction, transferCancelled.get())
+                val done = status?.getOrNull(1) ?: 0L
+                val total = status?.getOrNull(2) ?: 0L
+                when (decision) {
+                    NativeTransferDecision.POLL -> {
+                        val rate = (done * 1000L / (status?.getOrNull(3) ?: 0L).coerceAtLeast(1L))
+                        transferStatusView?.text = "$done / ${if (total > 0) total.toString() else "?"} bytes · $rate B/s"
+                        ui.postDelayed({ pollTransfer(id, temp, uri, direction) }, 200)
+                    }
+                    NativeTransferDecision.EXPORT_DOWNLOAD -> worker.execute {
+                        // This chooser's DocumentProvider is not an atomic rename.
+                        // Refuse to start after cancel; once opened, report a
+                        // possible incomplete document on any write/close error.
+                        var opening = false
+                        val result = try {
+                            if (!alive.get() || id != transfer || transferCancelled.get()) error("Cancelled")
+                            opening = true
                             contentResolver.openOutputStream(uri, "wt")!!.use { output -> temp.inputStream().use { input ->
                                 val buffer = ByteArray(64 * 1024)
                                 while (true) {
@@ -555,21 +598,33 @@ class MainActivity : Activity() {
                                     output.write(buffer, 0, n)
                                 }
                             } }
-                            true
-                        } catch (_: Exception) { false }
-                        ui.post { finishTransferUi(id, temp, if (ok) "Downloaded $done bytes" else "Document copy failed or cancelled") }
+                            "Downloaded $done bytes"
+                        } catch (_: Exception) {
+                            if (!opening && transferCancelled.get()) "Transfer cancelled; no file data copied"
+                            else "Document was not verified as saved. An incomplete document may remain."
+                        }
+                        ui.post { finishTransferUi(id, temp, result) }
                     }
-                } else finishTransferUi(id, temp, when (status[0]) { 1L -> "Uploaded $done bytes"; -2L -> "Transfer cancelled"; else -> if (status[4] > 0) "Transfer failed (server code ${status[4]})" else "Transfer failed" })
+                    NativeTransferDecision.UPLOADED -> finishTransferUi(id, temp, "Uploaded $done bytes")
+                    NativeTransferDecision.CANCELLED -> finishTransferUi(id, temp, "Transfer cancelled")
+                    NativeTransferDecision.FAILED -> {
+                        val code = status?.getOrNull(4) ?: 0L
+                        finishTransferUi(id, temp, if (code > 0) "Transfer failed (server code $code)" else "Transfer failed")
+                    }
+                    NativeTransferDecision.UNAVAILABLE -> finishTransferUi(id, temp, "Transfer unavailable")
+                }
             }
         }
     }
     private fun finishTransferUi(id: Long, temp: File, result: String) {
-        if (id != transfer) return
+        if (id != transfer || !alive.get()) return
         transfer = 0L
         transferTemp = null
         diagnostic = result
-        transferStatusView?.text = result
-        message(result)
+        if (alive.get()) {
+            transferStatusView?.text = result
+            message(result)
+        }
         worker.execute { NativeBridge.finishTransfer(id); deleteStaging(temp) }
     }
     private fun deleteStaging(temp: File) {
