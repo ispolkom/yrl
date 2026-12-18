@@ -37,6 +37,8 @@ jobs:
         run: cargo +1.96.0 build -p yrl --lib --locked
       - name: Test DPAPI profile store on Windows
         run: cargo +1.96.0 test -p yrl --lib --locked windows_profile_store
+      - name: Check Windows preview bridge declarations
+        run: python tools/check_windows_client_abi.py
       - name: Build native Windows client bridge
         run: cargo +1.96.0 build -p yrl_windows --locked --no-default-features
       - name: Build graphical Windows client
