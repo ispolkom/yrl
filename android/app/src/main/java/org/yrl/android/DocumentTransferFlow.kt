@@ -31,6 +31,7 @@ internal class DocumentPickerGate {
         current = null
         return request.takeIf { activeSession > 0L && it.session == activeSession }
     }
+    fun isPending(): Boolean = current != null
     fun clear() { current = null }
 }
 

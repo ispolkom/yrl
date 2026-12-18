@@ -42,6 +42,8 @@ class MainActivity : Activity() {
     private var desiredCols = 80
     private var selected = -1
     private val pickerGate = DocumentPickerGate()
+    private val verifiedDownloads = VerifiedDownloadGate()
+    private val transferRegistration = Any()
     private var preparingTransfer = false
     private var isDark = true
     private val pageColor get() = if (isDark) 0xff0d1117.toInt() else 0xfff6f8fb.toInt()
@@ -62,7 +64,7 @@ class MainActivity : Activity() {
     }
     private var diagnostic = "Ready"
     @Volatile private var transfer = 0L
-    private var transferTemp: File? = null
+    @Volatile private var transferTemp: File? = null
     private val transferCancelled = AtomicBoolean(false)
     private var transferStatusView: TextView? = null
     private var ctrlNext = false
@@ -85,6 +87,7 @@ class MainActivity : Activity() {
     private fun panel(title: String, scrollBody: Boolean = true) {
         fileViewGeneration++
         terminalView = null
+        transferStatusView = null
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(pageColor) }
         panelRoot = root
         val bar = LinearLayout(this).apply {
@@ -226,8 +229,7 @@ class MainActivity : Activity() {
     private fun disconnect() {
         pickerGate.clear()
         remoteDir = null
-        transferCancelled.set(true)
-        if (transfer != 0L) NativeBridge.cancelTransfer(transfer)
+        cancelFileTransfer()
         val t = terminal; terminal = 0; terminalPolling = false; terminalView = null; emulator = null
         val h = handle; handle = 0
         worker.execute { if (t != 0L) NativeBridge.terminalClose(t); if (h != 0L) NativeBridge.disconnect(h) }
@@ -417,12 +419,19 @@ class MainActivity : Activity() {
             if (remotePath.isNotEmpty()) chooseDocument(DocumentDirection.UPLOAD, remotePath,
                 Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE))
         }
-        val status = TextView(this).apply { text = if (transfer == 0L) "No transfer" else "Transfer in progress"; textSize = 15f }
+        val status = TextView(this).apply {
+            text = when {
+                verifiedDownloads.waitingForUser() != null -> "Verified download ready to save"
+                transfer != 0L || preparingTransfer -> "Transfer in progress"
+                else -> "No transfer"
+            }
+            textSize = 15f
+        }
         body.addView(status)
         transferStatusView = status
-        button("Cancel transfer") {
-            transferCancelled.set(true)
-            if (transfer != 0L) NativeBridge.cancelTransfer(transfer)
+        button("Cancel or discard transfer") { cancelFileTransfer() }
+        verifiedDownloads.waitingForUser()?.let { ready ->
+            button("Save verified download…") { chooseVerifiedDestination(ready) }
         }
         label("Transfers use private staging for the existing hash and resume protocol; limit 512 MiB.")
         val generation = fileViewGeneration
@@ -479,9 +488,10 @@ class MainActivity : Activity() {
                 0 -> {
                     if (kind == "d") { navigateRemote(path); return@setItems }
                     if (kind != "f") { message("Select a regular file to download"); return@setItems }
-                    chooseDocument(DocumentDirection.DOWNLOAD, path, Intent(Intent.ACTION_CREATE_DOCUMENT)
-                        .setType("application/octet-stream").addCategory(Intent.CATEGORY_OPENABLE)
-                        .putExtra(Intent.EXTRA_TITLE, suggestedDocumentName(name)))
+                    if (path.isEmpty() || path.size > 4096 ||
+                        !beginTransfer(shownSession, DocumentDirection.DOWNLOAD, path, null, suggestedDocumentName(name))) {
+                        message("Cannot start another download")
+                    }
                 }
                 1 -> askName("New name") { name ->
                     val parent = path.dropLastWhile { it != 47.toByte() }.toByteArray()
@@ -495,7 +505,10 @@ class MainActivity : Activity() {
     }
     @Suppress("DEPRECATION")
     private fun chooseDocument(direction: DocumentDirection, path: ByteArray, intent: Intent) {
-        if (preparingTransfer || transfer != 0L) { message("Finish the current transfer first"); return }
+        if (direction != DocumentDirection.UPLOAD || preparingTransfer || transfer != 0L) {
+            message("Finish the current transfer first")
+            return
+        }
         val request = nextDocumentRequestCode()
         if (request == null || path.isEmpty() || path.size > 4096 ||
             !pickerGate.begin(PendingDocument(request, handle, direction, path))) {
@@ -508,29 +521,76 @@ class MainActivity : Activity() {
         }
     }
 
+    @Suppress("DEPRECATION")
+    private fun chooseVerifiedDestination(download: VerifiedDownload) {
+        val request = nextDocumentRequestCode()
+        if (!alive.get() || isFinishing || request == null || transfer != download.transfer ||
+            !verifiedDownloads.beginPicker(download.transfer, handle, request)) return
+        try {
+            startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT)
+                .setType("application/octet-stream").addCategory(Intent.CATEGORY_OPENABLE)
+                .putExtra(Intent.EXTRA_TITLE, download.suggestedName), request)
+        } catch (_: android.content.ActivityNotFoundException) {
+            discardVerifiedDownload(transfer, "No document picker is available. Download discarded.")
+        } catch (_: SecurityException) {
+            discardVerifiedDownload(transfer, "Document picker was refused. Download discarded.")
+        }
+    }
+
     @Deprecated("Activity result callback retained for API 27")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (!alive.get()) return
+        val uri = data?.data?.takeIf { it.scheme == "content" }
+        if (verifiedDownloads.matchesPicker(requestCode)) {
+            val id = transfer
+            if (resultCode != RESULT_OK || uri == null || transferCancelled.get()) {
+                discardVerifiedDownload(id, "Download discarded. No file data copied.")
+                return
+            }
+            val temp = transferTemp
+            val download = if (temp == null) null else verifiedDownloads.admitExport(requestCode, handle, id)
+            if (temp != null && download != null) {
+                transferStatusView?.text = "Copying verified bytes to the chosen document…"
+                copyVerifiedDocument(download, temp, uri)
+            } else {
+                discardVerifiedDownload(id, "Download unavailable. No file data copied.")
+            }
+            return
+        }
         val chosen = pickerGate.take(requestCode, handle) ?: return
-        if (!alive.get() || resultCode != RESULT_OK) return
-        val uri = data?.data?.takeIf { it.scheme == "content" } ?: run { message("Document is unavailable"); return }
-        if (preparingTransfer || transfer != 0L) { message("Finish the current transfer first"); return }
-        val download = chosen.direction == DocumentDirection.DOWNLOAD
-        val remote = if (!download && chosen.remote.lastOrNull() == 47.toByte()) {
-            val name = try { contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else null } } catch (_: Exception) { null }
-            if (name.isNullOrBlank() || name == "." || name == ".." || name.contains('/') || name.contains('\u0000')) { message("Invalid document name"); return }
-            chosen.remote + name.toByteArray(StandardCharsets.UTF_8)
-        } else chosen.remote
-        if (remote.size > 4096) { message("Remote path is too long"); return }
-        val session = chosen.session
+        if (resultCode != RESULT_OK || uri == null) return
+        if (!beginTransfer(chosen.session, chosen.direction, chosen.remote, uri, null)) {
+            message("Finish the current transfer first")
+        }
+    }
+
+    private fun beginTransfer(session: Long, direction: DocumentDirection, path: ByteArray,
+                              uploadUri: Uri?, name: String?): Boolean {
+        if (!alive.get() || session == 0L || session != handle || preparingTransfer ||
+            transfer != 0L || pickerGate.isPending()) return false
+        val download = direction == DocumentDirection.DOWNLOAD
+        if (download != (uploadUri == null)) return false
         preparingTransfer = true
         transferCancelled.set(false)
-        transferStatusView?.text = "Preparing transfer…"
+        transferStatusView?.text = if (download) "Receiving a private copy…" else "Preparing upload…"
         worker.execute {
-            val temp = File(cacheDir, "transfer-${System.nanoTime()}")
+            var temp: File? = null
+            var id = 0L
             try {
-                if (!download) {
-                    contentResolver.openInputStream(uri)!!.use { input -> temp.outputStream().use { output ->
+                if (cacheDir.usableSpace < 16L * 1024 * 1024) error("Private staging space")
+                val staged = File.createTempFile("transfer-", ".data", cacheDir)
+                temp = staged
+                var remote = path
+                if (uploadUri != null) {
+                    if (remote.lastOrNull() == 47.toByte()) {
+                        val documentName = contentResolver.query(uploadUri, arrayOf(OpenableColumns.DISPLAY_NAME),
+                            null, null, null)?.use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else null }
+                        if (documentName.isNullOrBlank() || documentName == "." || documentName == ".." ||
+                            documentName.contains('/') || documentName.contains('\u0000')) error("Invalid document name")
+                        remote += documentName.toByteArray(StandardCharsets.UTF_8)
+                    }
+                    contentResolver.openInputStream(uploadUri)!!.use { input -> staged.outputStream().use { output ->
                         val buffer = ByteArray(64 * 1024)
                         var total = 0L
                         while (true) {
@@ -538,72 +598,75 @@ class MainActivity : Activity() {
                             val n = input.read(buffer)
                             if (n < 0) break
                             total += n
-                            if (total > 512L * 1024 * 1024 || cacheDir.usableSpace < 16L * 1024 * 1024) error("Insufficient private staging space")
+                            if (total > 512L * 1024 * 1024 || cacheDir.usableSpace < 16L * 1024 * 1024) error("Private staging space")
                             output.write(buffer, 0, n)
                         }
                     } }
                 }
-                if (!alive.get() || transferCancelled.get() || session != handle) error("Cancelled")
-                val id = if (!download) NativeBridge.startPutFileRaw(session, temp.absolutePath, remote) else NativeBridge.startGetFileRaw(session, remote, temp.absolutePath)
-                if (id == 0L) error("Transfer refused")
-                transfer = id
-                transferTemp = temp
-                if (transferCancelled.get()) NativeBridge.cancelTransfer(id)
+                if (!alive.get() || transferCancelled.get() || session != handle || remote.size > 4096) error("Refused")
+                id = if (download) NativeBridge.startGetFileRaw(session, remote, staged.absolutePath)
+                     else NativeBridge.startPutFileRaw(session, staged.absolutePath, remote)
+                if (id <= 0L) error("Transfer refused")
+                val registered = synchronized(transferRegistration) {
+                    if (!alive.get()) false else {
+                        transferTemp = staged
+                        transfer = id
+                        true
+                    }
+                }
+                if (!registered) {
+                    retireActiveTransfer(id, staged)
+                    return@execute
+                }
+                if (transferCancelled.get() || session != handle) NativeBridge.cancelTransfer(id)
                 ui.post {
                     preparingTransfer = false
-                    pollTransfer(id, temp, uri, chosen.direction)
+                    pollTransfer(id, staged, direction, session, name)
                 }
             } catch (_: Exception) {
-                deleteStaging(temp)
+                if (id == 0L) temp?.let(::deleteStaging)
                 ui.post {
                     preparingTransfer = false
                     if (alive.get() && session == handle) {
-                        diagnostic = if (transferCancelled.get()) "Transfer cancelled" else "Transfer failed"
-                        transferStatusView?.text = diagnostic
-                        message(diagnostic)
+                        showTransferResult(if (transferCancelled.get()) "Transfer cancelled" else "Transfer failed")
                     }
                 }
             }
         }
+        return true
     }
-    private fun pollTransfer(id: Long, temp: File, uri: Uri, direction: DocumentDirection) {
+
+    private fun pollTransfer(id: Long, temp: File, direction: DocumentDirection, session: Long, name: String?) {
         if (id != transfer || !alive.get()) return
         worker.execute {
             val status = NativeBridge.transferStatus(id)
+            // Confirm the private file before offering any provider URI.
+            val done = status?.getOrNull(1) ?: 0L
+            val checkedFile = direction == DocumentDirection.DOWNLOAD && status?.getOrNull(0) == 1L &&
+                temp.isFile && temp.length() == done
             ui.post {
                 if (id != transfer || !alive.get()) return@post
-                val decision = decideNativeTransfer(status, direction, transferCancelled.get())
-                val done = status?.getOrNull(1) ?: 0L
+                val decision = decideNativeTransfer(status, direction, transferCancelled.get() || session != handle)
                 val total = status?.getOrNull(2) ?: 0L
                 when (decision) {
                     NativeTransferDecision.POLL -> {
                         val rate = (done * 1000L / (status?.getOrNull(3) ?: 0L).coerceAtLeast(1L))
-                        transferStatusView?.text = "$done / ${if (total > 0) total.toString() else "?"} bytes · $rate B/s"
-                        ui.postDelayed({ pollTransfer(id, temp, uri, direction) }, 200)
+                        val totalText = if (total > 0) total.toString() else "?"
+                        transferStatusView?.text = "$done / $totalText bytes · $rate B/s"
+                        ui.postDelayed({ pollTransfer(id, temp, direction, session, name) }, 200)
                     }
-                    NativeTransferDecision.EXPORT_DOWNLOAD -> worker.execute {
-                        // This chooser's DocumentProvider is not an atomic rename.
-                        // Refuse to start after cancel; once opened, report a
-                        // possible incomplete document on any write/close error.
-                        var opening = false
-                        val result = try {
-                            if (!alive.get() || id != transfer || transferCancelled.get()) error("Cancelled")
-                            opening = true
-                            contentResolver.openOutputStream(uri, "wt")!!.use { output -> temp.inputStream().use { input ->
-                                val buffer = ByteArray(64 * 1024)
-                                while (true) {
-                                    if (transferCancelled.get()) error("Cancelled")
-                                    val n = input.read(buffer)
-                                    if (n < 0) break
-                                    output.write(buffer, 0, n)
-                                }
-                            } }
-                            "Downloaded $done bytes"
-                        } catch (_: Exception) {
-                            if (!opening && transferCancelled.get()) "Transfer cancelled; no file data copied"
-                            else "Document was not verified as saved. An incomplete document may remain."
+                    NativeTransferDecision.EXPORT_DOWNLOAD -> {
+                        val download = VerifiedDownload(id, session, done, name ?: "download")
+                        if (!checkedFile || !verifiedDownloads.offer(download, handle)) {
+                            finishTransferUi(id, temp, "Verified private download unavailable")
+                        } else {
+                            transferStatusView?.text = "Verified download ready to save"
+                            AlertDialog.Builder(this).setTitle("Save verified download?")
+                                .setMessage("$done bytes received. Choose a new document to copy them to.")
+                                .setPositiveButton("Save as…") { _, _ -> chooseVerifiedDestination(download) }
+                                .setNegativeButton("Discard") { _, _ -> discardVerifiedDownload(id, "Download discarded.") }
+                                .setOnCancelListener { discardVerifiedDownload(id, "Download discarded.") }.show()
                         }
-                        ui.post { finishTransferUi(id, temp, result) }
                     }
                     NativeTransferDecision.UPLOADED -> finishTransferUi(id, temp, "Uploaded $done bytes")
                     NativeTransferDecision.CANCELLED -> finishTransferUi(id, temp, "Transfer cancelled")
@@ -611,22 +674,77 @@ class MainActivity : Activity() {
                         val code = status?.getOrNull(4) ?: 0L
                         finishTransferUi(id, temp, if (code > 0) "Transfer failed (server code $code)" else "Transfer failed")
                     }
-                    NativeTransferDecision.UNAVAILABLE -> finishTransferUi(id, temp, "Transfer unavailable")
+                    NativeTransferDecision.UNAVAILABLE -> {
+                        // An unavailable status is not proof the native worker
+                        // released its path; don't remove files it might own.
+                        finishTransferUi(id, temp, "Transfer unavailable; private staging may remain", false)
+                    }
                 }
             }
         }
     }
-    private fun finishTransferUi(id: Long, temp: File, result: String) {
+
+    private fun copyVerifiedDocument(download: VerifiedDownload, temp: File, uri: Uri) {
+        worker.execute {
+            val result = copyVerifiedBytes(download.bytes,
+                permitted = {
+                    alive.get() && download.owner == handle && download.transfer == transfer &&
+                        !transferCancelled.get()
+                },
+                openPrivate = {
+                    if (!temp.isFile || temp.length() != download.bytes) error("Private file unavailable")
+                    temp.inputStream()
+                },
+                openProvider = { contentResolver.openOutputStream(uri, "wt") ?: error("Document unavailable") },
+            )
+            val report = when (result) {
+                DocumentCopyResult.COPIED -> "Copied ${download.bytes} verified bytes to the chosen document"
+                DocumentCopyResult.NOT_OPENED -> "No file data copied. An empty document may remain."
+                DocumentCopyResult.PROVIDER_UNCERTAIN -> "Copy not confirmed. An empty or incomplete document may remain."
+            }
+            ui.post { finishTransferUi(download.transfer, temp, report) }
+        }
+    }
+
+    private fun cancelFileTransfer() {
+        transferCancelled.set(true)
+        val id = transfer
+        if (id == 0L || discardVerifiedDownload(id, "Download discarded.")) return
+        NativeBridge.cancelTransfer(id)
+    }
+
+    private fun discardVerifiedDownload(id: Long, message: String): Boolean {
+        val temp = transferTemp ?: return false
+        if (verifiedDownloads.discard(id) == null) return false
+        finishTransferUi(id, temp, message)
+        return true
+    }
+
+    private fun showTransferResult(result: String) {
+        diagnostic = result
+        transferStatusView?.text = result
+        message(result)
+    }
+
+    private fun finishTransferUi(id: Long, temp: File, result: String, knownDone: Boolean = true) {
         if (id != transfer || !alive.get()) return
         transfer = 0L
         transferTemp = null
-        diagnostic = result
-        if (alive.get()) {
-            transferStatusView?.text = result
-            message(result)
-        }
-        worker.execute { NativeBridge.finishTransfer(id); deleteStaging(temp) }
+        verifiedDownloads.complete(id)
+        showTransferResult(result)
+        if (knownDone) worker.execute { NativeBridge.finishTransfer(id); deleteStaging(temp) }
     }
+
+    private fun retireActiveTransfer(id: Long, temp: File) {
+        NativeBridge.cancelTransfer(id)
+        repeat(150) {
+            val state = NativeBridge.transferStatus(id)?.getOrNull(0) ?: return
+            if (state != 0L) { NativeBridge.finishTransfer(id); deleteStaging(temp); return }
+            Thread.sleep(100)
+        }
+        // Native may still own the path. Do not remove it on an elapsed wait.
+    }
+
     private fun deleteStaging(temp: File) {
         temp.delete()
         File(temp.absolutePath + ".yrl-part").delete()
@@ -643,18 +761,12 @@ class MainActivity : Activity() {
     private fun showDiagnostics() { panel("Diagnostics"); label(diagnostic); if (handle > 0L) label(NativeBridge.diagnostics(handle)); label("No passwords, keys or peer payloads are logged."); button("Back") { showServers() } }
     private fun hexToBytes(s: String): ByteArray = ByteArray(s.length / 2) { i -> ((s[i * 2].digitToInt(16) shl 4) or s[i * 2 + 1].digitToInt(16)).toByte() }
     override fun onDestroy() {
-        alive.set(false)
-        disconnect()
-        val id = transfer
-        val temp = transferTemp
-        if (id != 0L && temp != null) worker.execute {
-            repeat(150) {
-                val state = NativeBridge.transferStatus(id)?.get(0) ?: return@repeat
-                if (state != 0L) { NativeBridge.finishTransfer(id); deleteStaging(temp); return@execute }
-                Thread.sleep(100)
-            }
-            deleteStaging(temp)
+        val (id, temp) = synchronized(transferRegistration) {
+            alive.set(false)
+            transfer to transferTemp
         }
+        disconnect()
+        if (id != 0L && temp != null) worker.execute { retireActiveTransfer(id, temp) }
         worker.shutdown()
         super.onDestroy()
     }
