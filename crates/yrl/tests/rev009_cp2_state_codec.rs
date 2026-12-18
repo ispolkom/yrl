@@ -232,6 +232,10 @@ enum RecordError {
 
 fn validate_record(blob: &[u8]) -> Result<(), RecordError> {
     let v = parse_syntax(blob).map_err(RecordError::Syntax)?;
+    validate_fields(&v)
+}
+
+fn validate_fields(v: &Value) -> Result<(), RecordError> {
     let n = |k: &str| v[k].as_u64().unwrap_or_default();
     let floor = n("audit_floor_seq");
     if (floor == 0) != v["audit_floor_sha256"].is_null() {
@@ -556,3 +560,6 @@ fn semantic_checks_ack_binding_and_epoch_exhaustion_without_wrap() {
     ack["ack"]["transaction_id"] = Value::from("f".repeat(32));
     assert_eq!(check(&ack), Err(RecordError::Ack));
 }
+
+#[path = "support/rev009_cp2_adjacent.rs"]
+mod adjacent;
