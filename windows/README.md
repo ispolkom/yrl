@@ -86,7 +86,31 @@ dotnet publish windows/Yrl.Client/Yrl.Client.csproj -c Release -r win-x64 --self
 Copy-Item target/x86_64-pc-windows-msvc/release/yrl_windows.dll dist/windows-client-preview/
 ```
 
-The GitHub Actions `Windows Rust core` workflow produces a short-lived unsigned artifact with the executable, DLL, a core-derived `build-capabilities.json` and `SHA256SUMS`. Verify the checksums before running. `Yrl.Client.exe build-capabilities` reports the linked Rust core plus `loaded_artifact_sha256` for the DLL loaded from its own directory; compare this hash to the DLL and manifest. It does not report installed server policy. Start `Yrl.Client.exe`, copy its device public key to the server administrator for enrollment, and enter the server address, TCP/SPA ports, Gatekeeper and Executor public keys, account and password. The preview has no installer or automatic server enrollment.
+The GitHub Actions `Windows Rust core` workflow produces a short-lived unsigned artifact with the executable, DLL, a core-derived `build-capabilities.json` and `SHA256SUMS`. Verify the checksums before running. `Yrl.Client.exe build-capabilities` reports the linked Rust core plus `loaded_artifact_sha256` for the DLL loaded from its own directory; compare this hash to the DLL and manifest. It does not report installed server policy. Start `Yrl.Client.exe`, copy its device public key to the server administrator for enrollment, and enter the server address, TCP/SPA ports, Gatekeeper and Executor public keys, account and password. The workflow still produces a ZIP preview and does not enroll the client automatically.
+
+### Author an internal per-user MSI
+
+This optional path starts from an already verified x64 framework-dependent
+preview directory with the matching native bridge and its observed
+build-capabilities manifest. It is not a signing or release step. Obtain
+the package manifest SHA-256 through a separate trusted channel and put the
+MSI work in a private directory outside the source.
+
+```text
+python3 tools/windows_preview_wix.py /path/to/preview /private/lab-parent --expected-manifest-sha256 <approved-sha256> --icon windows/Yrl.Client/Assets/Yrl.ico --version 0.0.1
+cd <printed-authoring-directory>
+wixl -a x64 -o YrlPreview-lab-x64.msi YrlPreview.wxs
+```
+
+The MSI uses the original YANDI icon and installs under
+`%LOCALAPPDATA%\Programs\YANDI\YRL`, separately from the YRL profile and
+device identity. It does not install prerequisites, run the app, change
+system policy, or support automatic upgrades. Remove an existing distinct
+Preview version before installing another. Assign a new numeric MSI
+version to a changed payload rather than reusing a product identity.
+Test installation and removal under an ordinary account; compilation or
+manifest verification alone does not establish that behavior. The MSI
+authoring path makes no claim of publisher authentication.
 
 
 ### Offline .NET 8 helper checks
