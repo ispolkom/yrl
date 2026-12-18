@@ -23,6 +23,22 @@ missing dependency reports the package and VC++ x64 prerequisites
 instead of reporting a lost device key. The startup check does not create
 or load the device identity on this error path.
 
+Before executing an extracted preview, verify it **from a trusted copy
+of the source tools**, with the SHA-256 of `SHA256SUMS` obtained through
+a separate trusted source for the intended build. Set `$approvedSha256` to that lowercase digest:
+
+```powershell
+python tools/windows_preview_inventory.py verify C:\path\to\preview --expected-manifest-sha256 $approvedSha256
+```
+
+This checks the exact flat file inventory (including the executable,
+managed assembly, runtime and dependency manifests, and Rust bridge)
+without executing the kit. Check in a stable local directory you
+control. Do not use a digest calculated from the same untrusted
+download as proof of authenticity. This does not replace signed
+release provenance. The existing PowerShell lab script is a *subsequent*
+runtime check for verified bytes; it executes the preview.
+
 The next installer acceptance gate is a per-user Windows x64 install
 from an independently verified package: check the .NET 8 Desktop
 Runtime and VC++ x64 prerequisites, use the bundled YANDI mark for

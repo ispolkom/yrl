@@ -9,6 +9,11 @@ on:
       - crates/yrl_windows/**
       - windows/Yrl.Client/**
       - windows/lab/**
+      - docs/ux/yandi-node-logo.png
+      - tools/build_manifest.py
+      - tools/check_windows_client_abi.py
+      - tools/windows_preview_inventory.py
+      - tools/test_windows_preview_inventory.py
       - .github/workflows/windows-core.yml
   pull_request:
     paths:
@@ -18,6 +23,11 @@ on:
       - crates/yrl_windows/**
       - windows/Yrl.Client/**
       - windows/lab/**
+      - docs/ux/yandi-node-logo.png
+      - tools/build_manifest.py
+      - tools/check_windows_client_abi.py
+      - tools/windows_preview_inventory.py
+      - tools/test_windows_preview_inventory.py
       - .github/workflows/windows-core.yml
   workflow_dispatch:
 
@@ -39,6 +49,8 @@ jobs:
         run: cargo +1.96.0 test -p yrl --lib --locked windows_profile_store
       - name: Check Windows preview bridge declarations
         run: python tools/check_windows_client_abi.py
+      - name: Test proof of Windows preview inventory
+        run: python -B -m unittest discover -s tools -p test_windows_preview_inventory.py -v
       - name: Build native Windows client bridge
         run: cargo +1.96.0 build -p yrl_windows --locked --no-default-features
       - name: Build graphical Windows client
@@ -64,7 +76,12 @@ jobs:
           if ($LASTEXITCODE -eq 0) { throw 'Substituted Windows probe was accepted' }
           if (-not (Select-String -Path (Join-Path $otherDir 'rejection.txt') -Pattern 'Windows probe must be the adjacent packaged client' -SimpleMatch -Quiet)) { throw 'Substituted Windows probe failed for an unrelated reason' }
           $global:LASTEXITCODE = 0
-          Get-ChildItem $packageDir -File | Sort-Object Name | ForEach-Object { $sum = (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant(); "$sum  $($_.Name)" } | Set-Content -Encoding ascii (Join-Path $packageDir 'SHA256SUMS')
+          python -B tools/windows_preview_inventory.py create $packageDir
+          if ($LASTEXITCODE -ne 0) { throw "Windows preview inventory creation failed" }
+          $manifestDigest = (Get-FileHash (Join-Path $packageDir 'SHA256SUMS') -Algorithm SHA256).Hash.ToLowerInvariant()
+          python -B tools/windows_preview_inventory.py verify $packageDir --expected-manifest-sha256 $manifestDigest
+          if ($LASTEXITCODE -ne 0) { throw "Windows preview inventory verification failed" }
+          "Windows preview SHA256SUMS SHA-256: $manifestDigest"
       - name: Upload unsigned preview package
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
