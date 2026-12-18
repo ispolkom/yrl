@@ -136,11 +136,19 @@ fn canonical(v: &Value, out: &mut Vec<u8>) -> Result<(), SyntaxError> {
 }
 
 fn parse_syntax(blob: &[u8]) -> Result<Value, SyntaxError> {
+    parse_envelope(blob, MAGIC, state_shape)
+}
+
+fn parse_envelope(
+    blob: &[u8],
+    magic: &[u8],
+    shape: fn(&Value) -> bool,
+) -> Result<Value, SyntaxError> {
     if blob.len() > MAX_RECORD {
         return Err(SyntaxError::Envelope);
     }
     let mut parts = blob.splitn(4, |b| *b == b'\n');
-    if parts.next() != Some(MAGIC) {
+    if parts.next() != Some(magic) {
         return Err(SyntaxError::Envelope);
     }
     let length = parts.next().ok_or(SyntaxError::Envelope)?;
@@ -167,32 +175,7 @@ fn parse_syntax(blob: &[u8]) -> Result<Value, SyntaxError> {
         return Err(SyntaxError::Json);
     }
     let value: Value = serde_json::from_slice(body).map_err(|_| SyntaxError::Json)?;
-    if !fields(&value, KEYS)
-        || !["seq", "epoch", "data_format", "max_release"]
-            .iter()
-            .all(|k| positive(&value[*k]))
-        || !["time_floor", "metadata_expiry", "audit_floor_seq"]
-            .iter()
-            .all(|k| value[*k].as_u64().is_some())
-        || !["ledger_sha256", "trust_sha256"]
-            .iter()
-            .all(|k| hash(&value[*k]))
-        || !["audit_floor_sha256", "rollback_sha256"]
-            .iter()
-            .all(|k| value[*k].is_null() || hash(&value[*k]))
-        || !["allowed_start", "serving", "source", "target"]
-            .iter()
-            .all(|k| value[*k].is_null() || generation(&value[*k]))
-        || !(value["ack"].is_null() || ack(&value["ack"]))
-        || !(value["transaction_id"].is_null() || tx(&value["transaction_id"]))
-        || !(value["rollback_closed_seq"].is_null() || positive(&value["rollback_closed_seq"]))
-        || !choice(&value["phase"], PHASES)
-        || !(value["resume_phase"].is_null() || choice(&value["resume_phase"], PHASES))
-        || !choice(
-            &value["outcome"],
-            &["bootstrap", "pending", "forward", "rollback"],
-        )
-    {
+    if !shape(&value) {
         return Err(SyntaxError::Shape);
     }
     let mut rebuilt = Vec::with_capacity(n);
@@ -201,6 +184,34 @@ fn parse_syntax(blob: &[u8]) -> Result<Value, SyntaxError> {
         return Err(SyntaxError::NonCanonical);
     }
     Ok(value)
+}
+
+fn state_shape(value: &Value) -> bool {
+    fields(value, KEYS)
+        && ["seq", "epoch", "data_format", "max_release"]
+            .iter()
+            .all(|k| positive(&value[*k]))
+        && ["time_floor", "metadata_expiry", "audit_floor_seq"]
+            .iter()
+            .all(|k| value[*k].as_u64().is_some())
+        && ["ledger_sha256", "trust_sha256"]
+            .iter()
+            .all(|k| hash(&value[*k]))
+        && ["audit_floor_sha256", "rollback_sha256"]
+            .iter()
+            .all(|k| value[*k].is_null() || hash(&value[*k]))
+        && ["allowed_start", "serving", "source", "target"]
+            .iter()
+            .all(|k| value[*k].is_null() || generation(&value[*k]))
+        && (value["ack"].is_null() || ack(&value["ack"]))
+        && (value["transaction_id"].is_null() || tx(&value["transaction_id"]))
+        && (value["rollback_closed_seq"].is_null() || positive(&value["rollback_closed_seq"]))
+        && choice(&value["phase"], PHASES)
+        && (value["resume_phase"].is_null() || choice(&value["resume_phase"], PHASES))
+        && choice(
+            &value["outcome"],
+            &["bootstrap", "pending", "forward", "rollback"],
+        )
 }
 
 fn parse_state(blob: &[u8]) -> Result<ParsedState, SyntaxError> {
@@ -350,12 +361,19 @@ fn bootstrap() -> Value {
 }
 
 fn envelope(payload: &[u8]) -> Vec<u8> {
-    let mut record = format!(
-        "YRL-ACTIVATION-3\n{}\n{}\n",
-        payload.len(),
-        hex::encode(Sha256::digest(payload))
-    )
-    .into_bytes();
+    encode_envelope(MAGIC, payload)
+}
+
+fn encode_envelope(magic: &[u8], payload: &[u8]) -> Vec<u8> {
+    let mut record = magic.to_vec();
+    record.extend_from_slice(
+        format!(
+            "\n{}\n{}\n",
+            payload.len(),
+            hex::encode(Sha256::digest(payload))
+        )
+        .as_bytes(),
+    );
     record.extend_from_slice(payload);
     record.push(b'\n');
     record
@@ -563,3 +581,6 @@ fn semantic_checks_ack_binding_and_epoch_exhaustion_without_wrap() {
 
 #[path = "support/rev009_cp2_adjacent.rs"]
 mod adjacent;
+
+#[path = "support/rev009_cp2_fence.rs"]
+mod fence;

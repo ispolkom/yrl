@@ -2,13 +2,13 @@
 use super::*;
 
 #[derive(Debug, PartialEq, Eq)]
-enum Structure {
+pub(super) enum Structure {
     ConsistentOnly,
     NeedsExternalEvidence,
 }
 
 #[derive(Debug, PartialEq, Eq)]
-enum PairError {
+pub(super) enum PairError {
     Slot(RecordError),
     Sequence,
     Edge,
@@ -17,16 +17,20 @@ enum PairError {
     Binding,
 }
 
-fn pair(old_bytes: &[u8], new_bytes: &[u8]) -> Result<Structure, PairError> {
-    let checked = |blob: &[u8]| -> Result<Value, PairError> {
-        let v = parse_syntax(blob).map_err(|e| PairError::Slot(RecordError::Syntax(e)))?;
-        validate_fields(&v).map_err(PairError::Slot)?;
-        Ok(v)
-    };
-    let old = checked(old_bytes)?;
-    let new = checked(new_bytes)?;
+pub(super) fn checked(blob: &[u8]) -> Result<Value, PairError> {
+    let v = parse_syntax(blob).map_err(|e| PairError::Slot(RecordError::Syntax(e)))?;
+    validate_fields(&v).map_err(PairError::Slot)?;
+    Ok(v)
+}
+
+fn pair(old: &[u8], new: &[u8]) -> Result<Structure, PairError> {
+    pair_fields(&checked(old)?, &checked(new)?)
+}
+
+// Only call with values that passed checked().
+pub(super) fn pair_fields(old: &Value, new: &Value) -> Result<Structure, PairError> {
     let number = |v: &Value, k: &str| v[k].as_u64().expect("checked shape");
-    if number(&old, "seq").checked_add(1) != Some(number(&new, "seq")) {
+    if number(old, "seq").checked_add(1) != Some(number(new, "seq")) {
         return Err(PairError::Sequence);
     }
 
@@ -53,7 +57,7 @@ fn pair(old_bytes: &[u8], new_bytes: &[u8]) -> Result<Structure, PairError> {
             ]);
             if new["transaction_id"] == old["transaction_id"]
                 || new["source"] != old["serving"]
-                || number(&new["target"], "number") <= number(&old, "max_release")
+                || number(&new["target"], "number") <= number(old, "max_release")
             {
                 return Err(PairError::Binding);
             }
@@ -100,7 +104,7 @@ fn pair(old_bytes: &[u8], new_bytes: &[u8]) -> Result<Structure, PairError> {
                 .expect("checked shape")
                 .remove("ack");
             if ack["state_seq"] != new["seq"]
-                || number(ack, "audit_seq") <= number(&old, "audit_floor_seq")
+                || number(ack, "audit_seq") <= number(old, "audit_floor_seq")
                 || ack["state_sha256"] != hex::encode(Sha256::digest(bytes(&payload)))
             {
                 return Err(PairError::Binding);
@@ -118,7 +122,7 @@ fn pair(old_bytes: &[u8], new_bytes: &[u8]) -> Result<Structure, PairError> {
                 "audit_floor_sha256",
             ]);
             if new["outcome"] != "forward"
-                || number(&old, "epoch").checked_add(1) != Some(number(&new, "epoch"))
+                || number(old, "epoch").checked_add(1) != Some(number(new, "epoch"))
                 || new["max_release"] != new["target"]["number"]
             {
                 return Err(PairError::Binding);
@@ -133,12 +137,12 @@ fn pair(old_bytes: &[u8], new_bytes: &[u8]) -> Result<Structure, PairError> {
         "metadata_expiry",
         "audit_floor_seq",
     ] {
-        if number(&new, k) < number(&old, k) {
+        if number(new, k) < number(old, k) {
             return Err(PairError::Floor);
         }
     }
-    let old_floor = number(&old, "audit_floor_seq");
-    let new_floor = number(&new, "audit_floor_seq");
+    let old_floor = number(old, "audit_floor_seq");
+    let new_floor = number(new, "audit_floor_seq");
     if old_floor == new_floor && old["audit_floor_sha256"] != new["audit_floor_sha256"] {
         return Err(PairError::Floor);
     }
