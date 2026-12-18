@@ -10,14 +10,22 @@ metadata is not publisher verification or a check of server policy.
 
 Run from the checkout with `/usr/bin/python3 -B linux/yrl_desktop.py` in a
 graphical Debian session with `python3-gi` and `gir1.2-gtk-3.0`.
-An absent managed CLI has an explicit local error. The .desktop entry defines
-future package paths; it is not installed into this machine by this change.
-A package will need to ship the existing unmodified PNG and its license
-beside the script and the same PNG under the name `org.yrl.desktop` in the
-hicolor icon theme. No credentials, profiles, tray, login, PTY, transfers,
-or installer are wired into this slice. Native session support should use
-the existing Rust client rather than passing secrets through CLI arguments
-or reimplementing the wire protocol.
+An absent managed CLI has an explicit local error. This preview does not
+ship or require the server or install a YRL CLI. It has no login, terminal
+sessions, profiles, tray or transfers. Native sessions should use the existing
+Rust client, not receive secrets as command-line arguments.
+
+## Offline Debian package
+
+Run `linux/build-preview-deb.sh NEW-OUTPUT-DIR` from a clean checkout.
+The build requires Git, Python 3.11+ with GI/GdkPixbuf, `desktop-file-validate`
+and `dpkg-deb`. The output is an unsigned internal preview and a SHA-256
+inventory; the builder never installs anything. It pins the source timestamp
+and original PNG, preserves that PNG for the app and About, and uses a
+proportional 512×512 alpha rendition as the standard hicolor launcher icon.
+Installing the UI package does not start a service, change the network,
+or install a server. An ordinary Debian graphical account can open the GUI
+after its GTK dependencies have been installed by the package manager.
 
 Local checks:
 
