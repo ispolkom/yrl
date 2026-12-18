@@ -564,6 +564,21 @@ fn verify_archived_log(
     Ok(())
 }
 
+#[derive(Debug)]
+pub(crate) struct MissingRetainedAnchor {
+    journal: Journal,
+    generation: u64,
+}
+
+impl std::fmt::Display for MissingRetainedAnchor {
+    fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(out, "trusted Audit checkpoint is no longer retained: {} generation {}",
+            self.journal.file(), self.generation)
+    }
+}
+
+impl std::error::Error for MissingRetainedAnchor {}
+
 pub fn verify_chain(dir: &Path, external: Option<&TrustAnchor>) -> Result<ChainReport> {
     let base = dir.join("audit");
     let history = crate::auditkeys::load(dir)?;
@@ -579,8 +594,10 @@ pub fn verify_chain(dir: &Path, external: Option<&TrustAnchor>) -> Result<ChainR
         active_records: 0,
         revoked_key_segments: 0,
     };
+    let mut missing_anchor = None;
     for journal in [Journal::Ordinary, Journal::Security] {
         let active = read_active(&base, journal, key, 0)?;
+        let point = external.and_then(|a| a.points.iter().find(|p| p.journal == journal));
         let mut previous = [0u8; 32];
         for generation in 0..active.generation {
             let seal_path = archived(&base, journal, generation, "seal");
@@ -596,16 +613,19 @@ pub fn verify_chain(dir: &Path, external: Option<&TrustAnchor>) -> Result<ChainR
                 }
                 let log = archived(&base, journal, generation, "log");
                 let head = archived(&base, journal, generation, "head");
-                let point = external.and_then(|a| {
-                    a.points.iter().find(|p| p.journal == journal && p.generation == generation)
-                });
-                verify_archived_log(&log, &head, &seal, &segment_key, point)?;
+                verify_archived_log(&log, &head, &seal, &segment_key,
+                    point.filter(|p| p.generation == generation))?;
                 previous = *blake3::hash(&seal_bytes).as_bytes();
                 out.archived += 1;
                 if history.revoked.contains(&key_generation) {
                     out.revoked_key_segments += 1;
                 }
             } else if let Some(d) = deletions.get(&(journal as u8, generation)) {
+                // A deletion witness connects the segment chain, not a
+                // particular record/hash claimed in an independent anchor.
+                if point.is_some_and(|p| p.generation == generation && p.seq.is_some()) {
+                    missing_anchor.get_or_insert(MissingRetainedAnchor { journal, generation });
+                }
                 previous = d.seal_hash;
                 out.deleted += 1;
             } else {
@@ -619,7 +639,6 @@ pub fn verify_chain(dir: &Path, external: Option<&TrustAnchor>) -> Result<ChainR
         if active.previous_seal != previous {
             bail!("active Audit segment is detached from its history");
         }
-        let point = external.and_then(|a| a.points.iter().find(|p| p.journal == journal));
         let wanted = point.filter(|p| p.generation == active.generation).and_then(|p| p.seq);
         let mut observed = None;
         let path = base.join(format!("{}.log", journal.file()));
@@ -641,6 +660,11 @@ pub fn verify_chain(dir: &Path, external: Option<&TrustAnchor>) -> Result<ChainR
             }
         }
         out.active_records += r.records;
+    }
+    // Check both journals before classifying a known retention gap so it
+    // cannot hide a separate structural or signature verification failure.
+    if let Some(error) = missing_anchor {
+        return Err(error.into());
     }
     Ok(out)
 }

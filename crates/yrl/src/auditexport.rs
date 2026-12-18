@@ -32,6 +32,7 @@ pub fn verify(dir: &Path, anchor: Option<&TrustAnchor>) -> (Outcome, String) {
     match auditsegments::verify_chain(dir, anchor) {
         Ok(r) if r.deleted == 0 && r.revoked_key_segments == 0 => (Outcome::Full, format!("complete: {} archives and {} active records verify", r.archived, r.active_records)),
         Ok(r) => (Outcome::Partial, format!("partial: {} retained archives, {} witnessed deletions, {} revoked-key segments and {} active records verify", r.archived, r.deleted, r.revoked_key_segments, r.active_records)),
+        Err(e) if e.is::<auditsegments::MissingRetainedAnchor>() => (Outcome::Unverifiable, format!("unverifiable: {e}")),
         Err(e) => (Outcome::Damaged, format!("damaged: {e}")),
     }
 }

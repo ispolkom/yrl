@@ -92,3 +92,49 @@ fn archived_chain_extends_anchor_and_checks_exact_file_digest() {
     std::fs::OpenOptions::new().append(true).open(archived).unwrap().write_all(b"\x00").unwrap();
     assert!(verify_chain(dir.path(), Some(&anchor)).unwrap_err().to_string().contains("segment file hash mismatch"));
 }
+
+#[test]
+fn pruned_record_anchor_is_unverifiable_but_unanchored_retention_is_partial() {
+    use yrl::auditexport::{verify, Outcome};
+    let d = tempfile::tempdir().unwrap();
+    let service = AuditService::open_with_policy(d.path(), 100, policy()).unwrap();
+    service.append(Source::Executor, Event::new("exec", LEVEL_USER, RESULT_OK)).unwrap();
+    let anchor = TrustAnchor::decode(&service.trust_anchor().unwrap(), Some(&service.verifying_key())).unwrap();
+    let point = &anchor.points[0];
+    assert!(point.seq.is_some());
+    // Normal retention of artificial records; no manual modifications of
+    // any bytes or signatures and no service listener.
+    for _ in 0..8 {
+        service.append(Source::Executor, Event::new("exec", LEVEL_USER, RESULT_OK)).unwrap();
+    }
+    drop(service);
+    assert!(!yrl::auditsegments::archived(&d.path().join("audit"), point.journal, point.generation, "log").exists());
+    assert_eq!(verify(d.path(), None).0, Outcome::Partial);
+    let (result, detail) = verify(d.path(), Some(&anchor));
+    assert_eq!(result, Outcome::Unverifiable);
+    assert!(detail.contains("trusted Audit checkpoint is no longer retained"));
+
+    // A genuine validation failure in the other synthetic journal takes
+    // precedence over the missing historical checkpoint.
+    std::fs::write(d.path().join("audit/security.active"), b"invalid fixture active state").unwrap();
+    assert_eq!(verify(d.path(), Some(&anchor)).0, Outcome::Damaged);
+}
+
+#[test]
+fn retained_record_anchor_still_verifies_after_other_segments_were_pruned() {
+    use yrl::auditexport::{verify, Outcome};
+    let d = tempfile::tempdir().unwrap();
+    let service = AuditService::open_with_policy(d.path(), 100, policy()).unwrap();
+    for _ in 0..8 {
+        service.append(Source::Executor, Event::new("exec", LEVEL_USER, RESULT_OK)).unwrap();
+    }
+    let anchor = TrustAnchor::decode(&service.trust_anchor().unwrap(), Some(&service.verifying_key())).unwrap();
+    assert!(anchor.points[0].seq.is_some());
+    service.rotate_all().unwrap();
+    drop(service);
+    let base = d.path().join("audit");
+    let point = &anchor.points[0];
+    assert!(yrl::auditsegments::archived(&base, point.journal, point.generation, "log").is_file());
+    assert!(verify_chain(d.path(), Some(&anchor)).unwrap().deleted > 0);
+    assert_eq!(verify(d.path(), Some(&anchor)).0, Outcome::Partial);
+}
