@@ -52,32 +52,21 @@ public partial class MainWindow
     private async Task ReadTerminalAsync(long handle, CancellationToken stop)
     {
         var bytes = new byte[Native.TerminalReadCapacity];
-        var chars = new char[Encoding.UTF8.GetMaxCharCount(bytes.Length)];
-        var decoder = Encoding.UTF8.GetDecoder();
+        var transcript = new TerminalTranscript(bytes.Length);
         try
         {
             while (!stop.IsCancellationRequested)
             {
                 int n = Native.TerminalRead(handle, bytes, (nuint)bytes.Length);
-                if (n < 0 || n > bytes.Length) break;
-                if (n == 0) continue;
-                int length = decoder.GetChars(bytes, 0, n, chars, 0, false);
-                if (length == 0) continue;
-                // Plain transcript only: never execute control sequences received from the peer.
-                var text = new string(chars, 0, length);
-                await Dispatcher.InvokeAsync(() =>
+                if (n == -1)
                 {
-                    if (stop.IsCancellationRequested || _terminal != handle) return;
-                    TerminalOutput.AppendText(text);
-                    var value = TerminalOutput.Text;
-                    if (value.Length > MaxTranscript)
-                    {
-                        int first = value.Length - MaxTranscript;
-                        if (char.IsLowSurrogate(value[first])) first++;
-                        TerminalOutput.Text = value[first..];
-                    }
-                    TerminalOutput.ScrollToEnd();
-                });
+                    // Output ended; replace a trailing incomplete UTF-8 scalar once.
+                    await AppendTerminalOutputAsync(handle, stop, transcript.Complete());
+                    break;
+                }
+                if (n < 0 || n > bytes.Length) break;
+                if (n != 0)
+                    await AppendTerminalOutputAsync(handle, stop, transcript.Append(bytes.AsSpan(0, n)));
             }
         }
         catch (Exception) when (stop.IsCancellationRequested) { }
@@ -88,6 +77,21 @@ public partial class MainWindow
             _terminalEnded = true;
             Status.Text = "Вывод терминала завершён. Закройте терминал перед повторным открытием.";
             SetTerminalControls();
+        });
+    }
+
+    private async Task AppendTerminalOutputAsync(long handle, CancellationToken stop, string text)
+    {
+        if (text.Length == 0 || stop.IsCancellationRequested) return;
+        // Plain transcript only: never execute control sequences received from the peer.
+        await Dispatcher.InvokeAsync(() =>
+        {
+            if (stop.IsCancellationRequested || _terminal != handle) return;
+            TerminalOutput.AppendText(text);
+            var value = TerminalOutput.Text;
+            var trimmed = TerminalTranscript.Trim(value, MaxTranscript);
+            if (trimmed.Length != value.Length) TerminalOutput.Text = trimmed;
+            TerminalOutput.ScrollToEnd();
         });
     }
 
