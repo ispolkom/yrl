@@ -48,6 +48,43 @@ fn denied(code: u16, text: &[u8], id: u64) -> Frame {
     Frame::new(wire::ERROR, 0, with_id(id, &p))
 }
 
+// Record a file mutation outcome even when the per-session job is
+// cancelled. This is ordinary best-effort Audit, not a transaction receipt.
+struct FsAuditOutcome<F: FnOnce(crate::auditlog::Event)> {
+    event: Option<crate::auditlog::Event>,
+    emit: Option<F>,
+    effect: fsops::EffectOutcome,
+}
+
+impl<F: FnOnce(crate::auditlog::Event)> FsAuditOutcome<F> {
+    fn new(event: Option<crate::auditlog::Event>, emit: F) -> Self {
+        Self { event, emit: Some(emit), effect: fsops::EffectOutcome::NotStarted }
+    }
+}
+
+impl<F: FnOnce(crate::auditlog::Event)> Drop for FsAuditOutcome<F> {
+    fn drop(&mut self) {
+        use crate::auditlog::{RESULT_ERROR, RESULT_OK};
+        use fsops::EffectOutcome::*;
+        let (Some(mut ev), Some(emit)) = (self.event.take(), self.emit.take()) else { return };
+        (ev.result, ev.code) = match self.effect {
+            HelperConfirmed => (RESULT_OK, 0),
+            HelperError(code) => (RESULT_ERROR, code),
+            NotStarted | Unconfirmed => (RESULT_ERROR, fw::E_IO),
+        };
+        emit(ev);
+    }
+}
+
+fn fs_mutation_name(op: u8) -> Option<&'static str> {
+    match op {
+        fsops::OP_MKDIR => Some("mkdir"),
+        fsops::OP_RM => Some("remove"),
+        fsops::OP_MV => Some("rename"),
+        _ => None,
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(crate) async fn session_main(cfg: ServerConfig, label: String, account: String, key: Vec<u8>, exec_key: crate::keys::KeyPair, session_rights: Vec<String>, target: Target, auth: AuthSnapshot, mut inbound: mpsc::Receiver<Frame>, tx: mpsc::Sender<Frame>) {
     let who = crate::keys::Authorized { public: key, label, rights: vec![] };
@@ -388,28 +425,31 @@ pub(crate) async fn session_main(cfg: ServerConfig, label: String, account: Stri
                     cfg.rec(1, ev("denied", RESULT_DENIED).target("fs").request(req.id));
                     continue;
                 }
-                if req.op != fsops::OP_LS && req.op != fsops::OP_STAT && req.op != fsops::OP_REAL {
-                    // listing is routine; changing things is recorded
-                    let name = match req.op {
-                        fsops::OP_MKDIR => "mkdir",
-                        fsops::OP_RM => "remove",
-                        _ => "rename",
-                    };
-                    cfg.rec(1, ev("fs", RESULT_OK).named_hidden_target(name, &req.a).request(req.id));
-                }
+                let audit = fs_mutation_name(req.op)
+                    .map(|name| ev("fs", RESULT_DENIED).named_hidden_target(name, &req.a).request(req.id));
                 let Ok(permit) = fs_slots.clone().try_acquire_owned() else {
+                    if let Some(ev) = audit { cfg.rec(1, ev.code(5)); }
                     let _ = tx.send(denied(5, b"too many directory requests", req.id)).await;
                     continue;
                 };
                 let Some(resource) = cfg.resources.try_operation(session_no, &who.public, &account, OperationKind::Fs) else {
+                    if let Some(ev) = audit { cfg.rec(1, ev.code(5)); }
                     let _ = tx.send(denied(5, b"server operation budget exhausted", req.id)).await;
                     continue;
                 };
-                let Some(t) = target.clone() else { break };
+                let Some(t) = target.clone() else {
+                    if let Some(ev) = audit { cfg.rec(1, ev.code(1)); }
+                    break;
+                };
                 let (tx2, helper) = (tx.clone(), cfg.helper.clone());
                 let cgroup = session_cgroup.as_ref().map(|cg| cg.attachment());
+                let sink = audit.as_ref().and(cfg.audit.exec.as_ref()).cloned();
+                let mut observer = FsAuditOutcome::new(audit, move |ev| {
+                    if let Some(sink) = sink { sink.record(ev); }
+                });
                 jobs.spawn(async move {
-                    fsops::run(req, t, helper, tx2, cgroup).await;
+                    fsops::run_observed(req, t, helper, tx2, cgroup, &mut observer.effect).await;
+                    drop(observer);
                     drop(permit);
                     drop(resource);
                 });
@@ -746,4 +786,72 @@ async fn open_broker(b: &crate::ipc::GatekeeperIpc, key: &[u8], account: &str, r
         }
     });
     Some(to_broker)
+}
+
+
+#[cfg(test)]
+mod fs_audit_tests {
+    use super::*;
+    use crate::auditlog::{Event, LEVEL_USER, RESULT_DENIED, RESULT_ERROR, RESULT_OK};
+    use fsops::EffectOutcome::*;
+
+    fn event() -> Event {
+        Event::new("fs", LEVEL_USER, RESULT_DENIED)
+            .named_hidden_target("rename", b"fixture-private-name")
+            .request(42)
+    }
+
+    #[test]
+    fn only_a_helper_confirmation_emits_success() {
+        for (effect, result, code) in [
+            (NotStarted, RESULT_ERROR, fw::E_IO),
+            (Unconfirmed, RESULT_ERROR, fw::E_IO),
+            (HelperError(fsops::E_EXISTS), RESULT_ERROR, fsops::E_EXISTS),
+            (HelperConfirmed, RESULT_OK, 0),
+        ] {
+            let mut observed = Vec::new();
+            {
+                let mut outcome = FsAuditOutcome::new(Some(event()), |entry| observed.push(entry));
+                outcome.effect = effect;
+            }
+            assert_eq!(observed.len(), 1);
+            let ev = &observed[0];
+            assert_eq!((ev.result, ev.code, ev.request_id), (result, code, 42));
+            assert_eq!(ev.target, event().target);
+            assert!(!String::from_utf8_lossy(&ev.target).contains("fixture-private-name"));
+        }
+    }
+
+    #[test]
+    fn readonly_operations_do_not_produce_file_mutation_events() {
+        assert_eq!(fs_mutation_name(fsops::OP_MV), Some("rename"));
+        assert_eq!(fs_mutation_name(fsops::OP_RM), Some("remove"));
+        assert_eq!(fs_mutation_name(fsops::OP_MKDIR), Some("mkdir"));
+        for op in [fsops::OP_LS, fsops::OP_STAT, fsops::OP_REAL] {
+            assert_eq!(fs_mutation_name(op), None);
+        }
+        let outcome = FsAuditOutcome::new(None, |_| panic!("unexpected event"));
+        drop(outcome);
+    }
+
+    #[tokio::test]
+    async fn cancellation_preserves_the_last_known_outcome_without_a_client_reply() {
+        for (effect, expected) in [(Unconfirmed, RESULT_ERROR), (HelperConfirmed, RESULT_OK)] {
+            let (entered_tx, entered_rx) = tokio::sync::oneshot::channel();
+            let (observed_tx, observed_rx) = tokio::sync::oneshot::channel();
+            let mut observer = FsAuditOutcome::new(Some(event()), move |entry| {
+                let _ = observed_tx.send(entry);
+            });
+            let work = tokio::spawn(async move {
+                observer.effect = effect;
+                entered_tx.send(()).unwrap();
+                std::future::pending::<()>().await;
+                drop(observer);
+            });
+            entered_rx.await.unwrap();
+            work.abort();
+            assert!(work.await.unwrap_err().is_cancelled());
+            assert_eq!(observed_rx.await.unwrap().result, expected);
+        }
+    }
 }

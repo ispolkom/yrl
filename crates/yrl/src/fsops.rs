@@ -215,7 +215,31 @@ fn parse_entry(line: &str) -> Option<DirEntry> {
     Some(DirEntry { name, kind, size: f[1].parse().ok()?, mtime: f[2].parse().ok()?, mode: (u32::from_str_radix(f[3], 8).ok()? & 0o7777) as u16 })
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum EffectOutcome {
+    // No command was passed to the account helper.
+    NotStarted,
+    // After attempting a pipe write, lack of a reply is not proof of no effect.
+    Unconfirmed,
+    // The helper reported an error; a preceding side effect is still possible.
+    HelperError(u16),
+    // A successful helper response, not an fsync or an Audit ACK.
+    HelperConfirmed,
+}
+
 pub async fn run(req: FsReq, target: Target, helper: std::path::PathBuf, tx: mpsc::Sender<Frame>, cgroup: Option<crate::cgroup::Attachment>) {
+    let mut effect = EffectOutcome::NotStarted;
+    run_observed(req, target, helper, tx, cgroup, &mut effect).await;
+}
+
+pub(crate) async fn run_observed(
+    req: FsReq,
+    target: Target,
+    helper: std::path::PathBuf,
+    tx: mpsc::Sender<Frame>,
+    cgroup: Option<crate::cgroup::Attachment>,
+    effect: &mut EffectOutcome,
+) {
     let id = req.id;
     let hx = |b: &[u8]| hex::encode(b);
     let head = match req.op {
@@ -239,6 +263,7 @@ pub async fn run(req: FsReq, target: Target, helper: std::path::PathBuf, tx: mps
         return;
     };
     let (Some(mut stdin), Some(stdout)) = (child.stdin.take(), child.stdout.take()) else { return };
+    *effect = EffectOutcome::Unconfirmed;
     if stdin.write_all(head.as_bytes()).await.is_err() {
         let _ = tx.send(err(id, E_IO, code_text(E_IO))).await;
         return;
@@ -252,6 +277,7 @@ pub async fn run(req: FsReq, target: Target, helper: std::path::PathBuf, tx: mps
         let mut line = String::new();
         // a line is short (a name is at most 1024 bytes, hex-encoded); a longer one is not ours
         let n = (&mut rd).take(4096).read_line(&mut line).await.unwrap_or(0);
+        let complete_end = line == "END\n";
         let line = line.trim_end();
         if n == 0 || (!line.is_empty() && !line.starts_with("E ") && line != "END" && !line.starts_with("ERR ")) {
             let _ = tx.send(err(id, E_IO, code_text(E_IO))).await;
@@ -259,10 +285,14 @@ pub async fn run(req: FsReq, target: Target, helper: std::path::PathBuf, tx: mps
         }
         if let Some(code) = line.strip_prefix("ERR ") {
             let c = code.parse().unwrap_or(E_IO);
+            *effect = EffectOutcome::HelperError(c);
             let _ = tx.send(err(id, c, code_text(c))).await;
             return;
         }
         if line == "END" {
+            if complete_end && total == 0 {
+                *effect = EffectOutcome::HelperConfirmed;
+            }
             break;
         }
         let Some(e) = parse_entry(line) else {
