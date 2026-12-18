@@ -1,0 +1,4 @@
+YRL-ACTIVATION-3
+692
+071c0d824454d30326ff49900737a4c1081e3179b1fc0ece0248cce0886ff2a8
+{"ack":null,"allowed_start":{"manifest_sha256":"711430f6164e93803d93428bc1fab80f41e213bb197689307de8606d437c3038","number":1},"audit_floor_seq":0,"audit_floor_sha256":null,"data_format":1,"epoch":1,"ledger_sha256":"4509beb0ab401d71fa4a5cd94a55c9a74f13332776ae4019c5bfc4c2005157ff","max_release":1,"metadata_expiry":20,"outcome":"bootstrap","phase":"SERVING","resume_phase":null,"rollback_closed_seq":null,"rollback_sha256":null,"seq":1,"serving":{"manifest_sha256":"711430f6164e93803d93428bc1fab80f41e213bb197689307de8606d437c3038","number":1},"source":null,"target":null,"time_floor":10,"transaction_id":null,"trust_sha256":"f796e2f28ae5811737ccb8233f34e09f8bb75d2511a135543d1ca37be0199a1d"}
