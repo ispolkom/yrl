@@ -40,6 +40,38 @@ async fn run(a: &[String]) -> Result<i32> {
             yrl::auditexport::export(&source, &PathBuf::from(&a[3]), &client).await?;
             println!("authenticated Audit export created"); Ok(0)
         }
-        _ => bail!("usage: yrl-audit verify <state-or-export-dir> [trusted-anchor] | export <state-dir> <new-export-dir>"),
+        #[cfg(target_os = "linux")]
+        Some("copy-sealed") if a.len() == 5 => {
+            use yrl::auditsign::{Public, Purpose};
+            // Required, independently obtained public signer pin. Nothing
+            // in the source package may supply a default key.
+            let supplied = &a[4];
+            if supplied.len() < 64 || supplied.len() > 16384 {
+                bail!("invalid trusted Audit public signer pin length");
+            }
+            let bytes = hex::decode(supplied).context("invalid trusted Audit public signer hex")?;
+            let trusted = Public::decode(&bytes, Purpose::Journal, None)
+                .context("invalid trusted Audit public signer")?;
+            yrl::auditexport::copy_sealed_pinned(
+                &PathBuf::from(&a[2]), &PathBuf::from(&a[3]), &trusted,
+            )?;
+            println!("previously signed Audit package copied without a new signature");
+            Ok(0)
+        }
+        _ => bail!("usage: yrl-audit verify <state-or-export-dir> [trusted-anchor] | export <state-dir> <new-export-dir> | copy-sealed <signed-export-dir> <new-export-dir> <trusted-audit-signer-hex> (Linux)"),
+    }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod sealed_cli_tests {
+    use super::*;
+    #[tokio::test]
+    async fn sealed_cli_requires_an_explicit_well_formed_pin_before_opening_paths() {
+        let args = ["yrl-audit", "copy-sealed", "/nonexistent-synthetic-input",
+            "/nonexistent-synthetic-output"].map(str::to_owned);
+        assert!(run(&args).await.unwrap_err().to_string().contains("usage:"));
+        let mut args = args.to_vec();
+        args.push("z".repeat(64));
+        assert_eq!(run(&args).await.unwrap_err().to_string(), "invalid trusted Audit public signer hex");
     }
 }

@@ -8,6 +8,12 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 
+#[cfg(target_os = "linux")]
+#[path = "auditexport_sealed.rs"]
+mod sealed;
+#[cfg(target_os = "linux")]
+pub use sealed::copy_sealed_pinned;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Outcome {
     Full,
@@ -344,6 +350,10 @@ fn read_pinned_export_metadata(path: &Path) -> Result<Vec<u8>> {
     let file = OpenOptions::new().read(true)
         .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC | libc::O_NONBLOCK)
         .open(path)?;
+    read_pinned_export_metadata_file(file)
+}
+
+fn read_pinned_export_metadata_file(file: File) -> Result<Vec<u8>> {
     let meta = file.metadata()?;
     if !meta.is_file() || meta.nlink() != 1 || meta.len() > PINNED_EXPORT_METADATA_MAX {
         bail!("invalid pinned Audit export metadata size or type");
@@ -369,6 +379,15 @@ fn verify_export_inner(dir: &Path, trusted: Option<&Public>) -> Result<()> {
         bail!("Audit export manifest does not match files");
     }
     let auth = read_metadata("manifest.auth")?;
+    let anchor = authenticated_export_anchor(&manifest, &auth, trusted)?;
+    let (outcome, detail) = verify(dir, Some(&anchor));
+    if matches!(outcome, Outcome::Damaged | Outcome::Unverifiable) {
+        bail!("exported journal does not verify: {detail}");
+    }
+    Ok(())
+}
+
+fn authenticated_export_anchor(manifest: &[u8], auth: &[u8], trusted: Option<&Public>) -> Result<TrustAnchor> {
     if auth.len() < 4 + 64 {
         bail!("invalid export authentication");
     }
@@ -379,15 +398,11 @@ fn verify_export_inner(dir: &Path, trusted: Option<&Public>) -> Result<()> {
     let anchor = TrustAnchor::decode(&auth[4..4 + n], trusted)?;
     let key = Public::decode(&anchor.key, Purpose::Journal, None)?;
     let mut msg = b"yrl-audit-export-v1".to_vec();
-    msg.extend_from_slice(blake3::hash(&manifest).as_bytes());
+    msg.extend_from_slice(blake3::hash(manifest).as_bytes());
     msg.extend_from_slice(blake3::hash(&auth[4..4 + n]).as_bytes());
     key.verify_bytes(&msg, &auth[4 + n..])
         .context("invalid export manifest signature")?;
-    let (outcome, detail) = verify(dir, Some(&anchor));
-    if matches!(outcome, Outcome::Damaged | Outcome::Unverifiable) {
-        bail!("exported journal does not verify: {detail}");
-    }
-    Ok(())
+    Ok(anchor)
 }
 
 pub async fn export(
@@ -748,5 +763,146 @@ mod snapshot_diagnostic_tests {
         fs::write(stage.join("audit/key-transitions.log"), b"synthetic transition metadata").unwrap();
         write_ndjson(&stage).unwrap();
         assert!(fs::read_to_string(stage.join("events.ndjson")).unwrap().contains("\"op\":\"exec\""));
+    }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod sealed_copy_tests {
+    use super::*;
+    use crate::{
+        audit::AuditService,
+        auditlog::{Event, Source, LEVEL_USER, RESULT_OK},
+    };
+    use std::{collections::BTreeMap, os::unix::fs::PermissionsExt};
+
+    fn files(dir: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
+        fn walk(root: &Path, dir: &Path, out: &mut BTreeMap<PathBuf, Vec<u8>>) {
+            for entry in fs::read_dir(dir).unwrap() {
+                let p = entry.unwrap().path();
+                if p.is_dir() {
+                    walk(root, &p, out);
+                } else {
+                    out.insert(
+                        p.strip_prefix(root).unwrap().to_path_buf(),
+                        fs::read(&p).unwrap(),
+                    );
+                }
+            }
+        }
+        let mut out = BTreeMap::new();
+        walk(dir, dir, &mut out);
+        out
+    }
+
+    fn fixture() -> (tempfile::TempDir, PathBuf, Public) {
+        let temp = tempfile::tempdir().unwrap();
+        let state = temp.path().join("synthetic-service-state");
+        let retained = temp.path().join("signed-input");
+        let svc = AuditService::open(&state, 100).unwrap();
+        svc.append(
+            Source::Executor,
+            Event::new("exec", LEVEL_USER, RESULT_OK),
+        )
+        .unwrap();
+        svc.seal().unwrap();
+        let mut reserved = OwnedAuditStage::create(retained.clone()).unwrap();
+        populate_snapshot(&state, &reserved).unwrap();
+        write_ndjson(&retained).unwrap();
+        let body = manifest(&retained).unwrap();
+        let auth = svc.sign_export(blake3::hash(&body).as_bytes()).unwrap();
+        fs::write(retained.join("manifest.txt"), body).unwrap();
+        fs::write(retained.join("manifest.auth"), auth).unwrap();
+        reserved.published = true;
+        (temp, retained, svc.verifying_key())
+    }
+
+    fn no_private_stage(dir: &Path) -> bool {
+        fs::read_dir(dir).unwrap().all(|e| {
+            !e.unwrap()
+                .file_name()
+                .to_string_lossy()
+                .starts_with(".yrl-sealed-export-")
+        })
+    }
+
+    #[test]
+    fn sealed_copy_preserves_every_signed_source_byte_and_leaves_no_stage() {
+        let (temp, source, pin) = fixture();
+        let retained = files(&source);
+        let output = temp.path().join("copy");
+        copy_sealed_pinned(&source, &output, &pin).unwrap();
+        assert_eq!(files(&source), retained);
+        assert_eq!(files(&output), retained);
+        assert!(!output.join("audit/sign.key").exists());
+        assert_eq!(
+            fs::metadata(&output).unwrap().permissions().mode() & 0o777,
+            0o700
+        );
+        verify_export_pinned(&output, &pin).unwrap();
+        assert!(no_private_stage(temp.path()));
+    }
+
+    #[test]
+    fn sealed_copy_refuses_unknown_signer_without_publishing() {
+        let (temp, source, _) = fixture();
+        let (_, _, other) = fixture();
+        let retained = files(&source);
+        let output = temp.path().join("copy");
+        assert!(copy_sealed_pinned(&source, &output, &other).is_err());
+        assert!(!output.exists());
+        assert_eq!(files(&source), retained);
+        assert!(no_private_stage(temp.path()));
+    }
+
+    #[test]
+    fn sealed_copy_preserves_existing_destination() {
+        let (temp, source, pin) = fixture();
+        let output = temp.path().join("copy");
+        fs::create_dir(&output).unwrap();
+        fs::write(output.join("keep.txt"), b"user-owned fixture").unwrap();
+        let existing = files(&output);
+        let retained = files(&source);
+        assert!(copy_sealed_pinned(&source, &output, &pin).is_err());
+        assert_eq!(files(&output), existing);
+        assert_eq!(files(&source), retained);
+        assert!(no_private_stage(temp.path()));
+    }
+
+    #[test]
+    fn sealed_copy_leaves_source_untouched_even_when_destination_is_inside_it() {
+        let (temp, source, pin) = fixture();
+        let retained = files(&source);
+        let output = source.join("copy");
+        assert!(copy_sealed_pinned(&source, &output, &pin).is_err());
+        assert!(!output.exists());
+        assert_eq!(files(&source), retained);
+        assert!(no_private_stage(&source));
+        assert!(no_private_stage(temp.path()));
+    }
+
+    #[test]
+    fn sealed_copy_does_not_publish_mismatched_contents_or_unknown_files() {
+        let (temp, source, pin) = fixture();
+        let output = temp.path().join("copy");
+        let events = source.join("events.ndjson");
+        let mut payload = fs::read(&events).unwrap();
+        assert!(!payload.is_empty());
+        payload[0] ^= 1;
+        fs::write(&events, &payload).unwrap();
+        let retained = files(&source);
+        assert!(copy_sealed_pinned(&source, &output, &pin).is_err());
+        assert!(!output.exists());
+        assert_eq!(files(&source), retained);
+        assert!(no_private_stage(temp.path()));
+
+        let (temp, source, pin) = fixture();
+        let output = temp.path().join("copy");
+        let unrelated = source.join("audit/operator-copy.bak");
+        fs::write(&unrelated, b"synthetic unrelated file").unwrap();
+        let retained = files(&source);
+        assert!(copy_sealed_pinned(&source, &output, &pin).is_err());
+        assert!(!output.exists());
+        assert_eq!(files(&source), retained);
+        assert!(no_private_stage(temp.path()));
     }
 }
