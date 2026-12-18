@@ -30,6 +30,18 @@ int32_t yrl_win_terminal_write(int64_t terminal, const uint8_t *input, size_t le
 int32_t yrl_win_terminal_resize(int64_t terminal, uint16_t rows, uint16_t cols);
 void yrl_win_terminal_close(int64_t terminal);
 
+/* M3 read-only directory snapshot, one blocking call. dir is 1..4096 raw
+   POSIX bytes (no NUL, "." requests the user's home); out is exactly 262144
+   writable bytes, unchanged on error. Positive return is complete length:
+   "YDL1", path_len:u16, row_count:u16, canonical_path bytes, then each row:
+   kind:u8 (0 file, 1 dir, 2 symlink, 3 other), size:u64, mtime:i64,
+   mode:u16, name_len:u16, raw name bytes. All integers little-endian.
+   -1 invalid arguments; -2 absent/closed session; -3 request refused or
+   failed; -4 listing exceeds row/byte bounds (no partial listing);
+   -5 directory read already pending for this session or process limit. */
+int32_t yrl_win_directory_read(int64_t session, const uint8_t *dir,
+                               size_t dir_len, uint8_t *out, size_t capacity);
+
 #ifdef __cplusplus
 }
 #endif

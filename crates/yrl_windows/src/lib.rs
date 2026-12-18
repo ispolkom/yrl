@@ -1,6 +1,7 @@
 //! Narrow native bridge for the Windows GUI. All network protocol work remains in yrl.
 #![cfg(windows)]
 
+mod directory_snapshot;
 mod windows_handles;
 
 use windows_handles::Handles;
@@ -218,4 +219,76 @@ pub extern "C" fn yrl_win_terminal_resize(handle: i64, rows: u16, cols: u16) -> 
 pub extern "C" fn yrl_win_terminal_close(handle: i64) {
     let pty = handles().lock().ok().and_then(|mut registry| registry.terminals.remove(&(handle as u64)).map(|(_, p)| p));
     if let (Some(pty), Some(rt)) = (pty, runtime()) { let _ = rt.block_on(async { pty.lock().await.close().await }); }
+}
+
+struct DirectoryReadSlot(u64);
+impl Drop for DirectoryReadSlot {
+    fn drop(&mut self) {
+        if let Ok(mut registry) = handles().lock() {
+            registry.end_directory_read(self.0);
+        }
+    }
+}
+
+/// Returns one complete directory snapshot; caller supplies a 256 KiB output
+/// buffer. No remote text is included in diagnostic error returns.
+#[no_mangle]
+pub unsafe extern "C" fn yrl_win_directory_read(
+    handle: i64,
+    dir: *const u8,
+    dir_len: usize,
+    out: *mut u8,
+    capacity: usize,
+) -> i32 {
+    use directory_snapshot::{DirectoryError, MAX_PATH, MAX_RESULT, MAX_ROWS};
+    if handle <= 0 || dir.is_null() || out.is_null()
+        || dir_len == 0 || dir_len > MAX_PATH || capacity != MAX_RESULT
+    {
+        return -1;
+    }
+    // Own input before making the blocking call or touching the output buffer.
+    let path = unsafe { std::slice::from_raw_parts(dir, dir_len) }.to_vec();
+    if !directory_snapshot::path_input_ok(&path) {
+        return -1;
+    }
+    let (client, _slot) = {
+        let Ok(mut registry) = handles().lock() else { return -2 };
+        let Some(client) = registry.sessions.get(&(handle as u64)).cloned() else { return -2 };
+        if !registry.begin_directory_read(handle as u64) { return -5; }
+        (client, DirectoryReadSlot(handle as u64))
+    };
+    let Some(rt) = runtime() else { return -2 };
+    let wait = Duration::from_secs(8);
+    let response = rt.block_on(async {
+        tokio::time::timeout(Duration::from_secs(16), async {
+            let canonical = client.fs_real(&path, wait).await.map_err(|_| -3)?;
+            if !directory_snapshot::path_input_ok(&canonical)
+                || canonical.first() != Some(&b'/')
+            {
+                return Err(-3);
+            }
+            let rows = client.fs_list_limited(&canonical, wait, MAX_ROWS).await.map_err(|e| {
+                if e.is::<yrl::client::DirectoryLimitExceeded>() { -4 } else { -3 }
+            })?;
+            directory_snapshot::encode(&canonical, &rows).map_err(|error| {
+                match error {
+                    DirectoryError::Invalid => -3,
+                    DirectoryError::Limit => -4,
+                }
+            })
+        }).await
+    });
+    let bytes = match response {
+        Ok(Ok(bytes)) => bytes,
+        Ok(Err(code)) => return code,
+        Err(_) => return -3,
+    };
+    // Detach and output publication are mutually exclusive. No I/O while
+    // locked, and the managed caller must also reject stale UI completions.
+    let Ok(registry) = handles().lock() else { return -2 };
+    if !registry.sessions.get(&(handle as u64)).is_some_and(|live| Arc::ptr_eq(live, &client)) {
+        return -2;
+    }
+    unsafe { std::ptr::copy_nonoverlapping(bytes.as_ptr(), out, bytes.len()) };
+    bytes.len() as i32
 }

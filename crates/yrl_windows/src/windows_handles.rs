@@ -1,16 +1,18 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 const MAX_TERMINALS: usize = 8;
+const MAX_DIRECTORY_READS: usize = 2;
 
 // One lock makes admitting a terminal and detaching its session mutually exclusive.
 // No native I/O is done while the lock is held.
 pub(crate) struct Handles<S, T> {
     pub(crate) sessions: HashMap<u64, S>,
     pub(crate) terminals: HashMap<u64, (u64, T)>,
+    directory_reads: HashSet<u64>,
 }
 impl<S, T> Handles<S, T> {
     pub(crate) fn new() -> Self {
-        Self { sessions: HashMap::new(), terminals: HashMap::new() }
+        Self { sessions: HashMap::new(), terminals: HashMap::new(), directory_reads: HashSet::new() }
     }
     pub(crate) fn admit_terminal(&mut self, id: u64, owner: u64, terminal: T) -> Result<(), T> {
         if !self.sessions.contains_key(&owner) || self.terminals.len() >= MAX_TERMINALS {
@@ -18,6 +20,14 @@ impl<S, T> Handles<S, T> {
         }
         self.terminals.insert(id, (owner, terminal));
         Ok(())
+    }
+    pub(crate) fn begin_directory_read(&mut self, owner: u64) -> bool {
+        self.sessions.contains_key(&owner)
+            && self.directory_reads.len() < MAX_DIRECTORY_READS
+            && self.directory_reads.insert(owner)
+    }
+    pub(crate) fn end_directory_read(&mut self, owner: u64) {
+        self.directory_reads.remove(&owner);
     }
     pub(crate) fn detach(&mut self, owner: u64) -> Option<S> {
         let session = self.sessions.remove(&owner);
@@ -29,6 +39,26 @@ impl<S, T> Handles<S, T> {
 #[cfg(test)]
 mod handle_tests {
     use super::{Handles, MAX_TERMINALS};
+
+    #[test]
+    fn listing_slots_are_bounded_and_stay_reserved_until_work_ends() {
+        let mut h: Handles<_, ()> = Handles::new();
+        h.sessions.insert(1, "a");
+        h.sessions.insert(2, "b");
+        h.sessions.insert(3, "c");
+        assert!(!h.begin_directory_read(9));
+        assert!(h.begin_directory_read(1));
+        assert!(!h.begin_directory_read(1));
+        assert!(h.begin_directory_read(2));
+        assert!(!h.begin_directory_read(3));
+        assert_eq!(h.detach(1), Some("a"));
+        assert!(!h.begin_directory_read(3));
+        h.end_directory_read(1);
+        assert!(h.begin_directory_read(3));
+        assert!(!h.begin_directory_read(1));
+        h.end_directory_read(2);
+        assert!(h.begin_directory_read(2));
+    }
 
     #[test]
     fn detach_removes_only_terminals_owned_by_that_session() {
