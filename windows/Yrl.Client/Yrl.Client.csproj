@@ -3,6 +3,7 @@
     <OutputType>WinExe</OutputType>
     <TargetFramework>net8.0-windows</TargetFramework>
     <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
     <ApplicationIcon>Assets/Yrl.ico</ApplicationIcon>
     <Product>YANDI Remote Link</Product>
     <Nullable>enable</Nullable>
@@ -10,6 +11,8 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
   <ItemGroup>
+    <Using Remove="System.Windows.Forms" />
+    <Using Remove="System.Drawing" />
     <Resource Include="Assets/Yrl.ico" />
     <Resource Include="../../docs/ux/yandi-node-logo.png" Link="Assets/YandiLogo.png" />
   </ItemGroup>

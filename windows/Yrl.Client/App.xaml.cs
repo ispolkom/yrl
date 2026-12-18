@@ -74,6 +74,8 @@ public partial class App : Application
         }
         ApplyTheme();
         SystemParameters.StaticPropertyChanged += OnSystemPreferenceChanged;
-        new MainWindow().Show();
+        var window = new MainWindow();
+        window.Show();
+        window.AttachNotificationIcon();
     }
 }
