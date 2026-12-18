@@ -588,3 +588,6 @@ mod fence;
 #[cfg(target_os = "linux")]
 #[path = "support/rev009_cp2_io.rs"]
 mod linux_io;
+
+#[path = "support/rev009_cp2_evidence.rs"]
+mod external_evidence;

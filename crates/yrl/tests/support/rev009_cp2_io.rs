@@ -101,31 +101,42 @@ impl FixtureDir {
     }
 
     fn snapshot(&self, after_preflight: impl FnOnce()) -> io::Result<fence::FenceObservation> {
+        self.snapshot_with(after_preflight, |f, slots| {
+            fence::observe(Some(f), slots).map_err(|_| invalid("inconsistent fence and slots"))
+        })
+    }
+
+    fn snapshot_with<T>(
+        &self,
+        after_preflight: impl FnOnce(),
+        examine: impl FnOnce(&[u8], [Option<&[u8]>; 2]) -> io::Result<T>,
+    ) -> io::Result<T> {
+        let closed = |f| -> io::Result<bool> {
+            Ok(parse_envelope(f, fence::FENCE_MAGIC, fence::fence_shape)
+                .map_err(|_| invalid("invalid fixture fence"))?["mode"]
+                == "CLOSED")
+        };
         let pre = self.read(FENCE)?;
-        if parse_envelope(&pre, fence::FENCE_MAGIC, fence::fence_shape)
-            .map_err(|_| invalid("invalid preliminary fence"))?["mode"]
-            == "CLOSED"
-        {
-            return Ok(fence::FenceObservation::ClosedMarker);
+        if closed(&pre)? {
+            return examine(&pre, [None, None]);
         }
         after_preflight();
         let lock = self.file(GATE, libc::O_RDONLY)?;
         if unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_SH | libc::LOCK_NB) } != 0 {
             return Err(io::Error::last_os_error());
         }
-        // Read again by name relative to the same pinned directory, not
-        // using the preliminary FD or its bytes. Lock lives through reads.
+        // Reopen by name under SH: do not compare preflight bytes or reopen
+        // slots after releasing the lock. The callback remains fixture-only.
         let current = self.read(FENCE)?;
-        if parse_envelope(&current, fence::FENCE_MAGIC, fence::fence_shape)
-            .map_err(|_| invalid("invalid current fence"))?["mode"]
-            == "CLOSED"
-        {
-            return Ok(fence::FenceObservation::ClosedMarker);
-        }
-        let even = self.read(EVEN)?;
-        let odd = self.read(ODD)?;
-        fence::observe(Some(&current), [Some(&even), Some(&odd)])
-            .map_err(|_| invalid("inconsistent fence and slots"))
+        let result = if closed(&current)? {
+            examine(&current, [None, None])
+        } else {
+            let even = self.read(EVEN)?;
+            let odd = self.read(ODD)?;
+            examine(&current, [Some(&even), Some(&odd)])
+        };
+        drop(lock);
+        result
     }
 }
 
@@ -215,5 +226,30 @@ fn missing_inconsistent_and_oversized_fixture_records_stop() {
     assert_eq!(
         dir.snapshot(|| {}).unwrap_err().kind(),
         io::ErrorKind::InvalidData
+    );
+}
+
+#[test]
+fn evidence_fixture_is_examined_under_sh_and_cannot_override_reopened_closed() {
+    use super::external_evidence::{compare, external_bootstrap, Finding};
+    let (_path, dir, _, closed) = prepared();
+    let proof = external_bootstrap();
+    let evaluate = |f: &[u8], slots: [Option<&[u8]>; 2]| {
+        let competing = dir.file(GATE, libc::O_RDWR).unwrap();
+        assert_ne!(
+            unsafe { libc::flock(competing.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) },
+            0
+        );
+        assert_eq!(io::Error::last_os_error().kind(), io::ErrorKind::WouldBlock);
+        compare(Some(f), slots, 42, &proof).map_err(|_| invalid("incoherent external fixture"))
+    };
+    assert_eq!(
+        dir.snapshot_with(|| {}, evaluate).unwrap(),
+        Finding::CoherentFixtureNotAdmission
+    );
+    assert_eq!(
+        dir.snapshot_with(|| dir.publish(FENCE, &closed).unwrap(), evaluate)
+            .unwrap(),
+        Finding::Closed
     );
 }
