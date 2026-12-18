@@ -65,7 +65,7 @@ class MainActivity : Activity() {
         isDark = getPreferences(0).getBoolean("dark", false)
         showServers()
     }
-    private fun panel(title: String) {
+    private fun panel(title: String, scrollBody: Boolean = true) {
         fileViewGeneration++
         terminalView = null
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(if (isDark) 0xff111827.toInt() else 0xfff6f8fb.toInt()) }
@@ -75,9 +75,9 @@ class MainActivity : Activity() {
         bar.addView(heading)
         val home = Button(this).apply { text = "Servers"; setOnClickListener { showServers() } }
         bar.addView(home); root.addView(bar)
-        val scroll = ScrollView(this)
         body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(20, 8, 20, 20) }
-        scroll.addView(body); root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+        val content = if (scrollBody) ScrollView(this).apply { addView(body) } else body
+        root.addView(content, LinearLayout.LayoutParams(-1, 0, 1f))
         setContentView(root)
     }
     private fun label(s: String): TextView = TextView(this).apply { text = s; textSize = 15f; setTextColor(if (isDark) Color.LTGRAY else Color.DKGRAY); setPadding(0, 12, 0, 8); body.addView(this) }
@@ -199,7 +199,8 @@ class MainActivity : Activity() {
     }
     private fun showTerminal() {
         if (handle == 0L) { showSession(); return }
-        panel("Terminal")
+        // The IME shrinks this viewport; outer-page scrolling must not hide terminal output.
+        panel("Terminal", scrollBody = false)
         val terminalClient = object : TerminalSessionClient {
             override fun onTextChanged(changedSession: TerminalSession?) {}
             override fun onTitleChanged(changedSession: TerminalSession?) {}
@@ -245,32 +246,66 @@ class MainActivity : Activity() {
         for ((title, flag) in listOf("CTRL" to 1, "ALT" to 2)) {
             row.addView(Button(this).apply { text = title; textSize = 10f; setOnClickListener { if (flag == 1) ctrlNext = !ctrlNext else altNext = !altNext; message("$title ${if ((if (flag == 1) ctrlNext else altNext)) "on" else "off"} for next input") } }, LinearLayout.LayoutParams((resources.displayMetrics.density * 55).toInt(), -2))
         }
+        row.addView(Button(this).apply {
+            text = "Enter"
+            setOnClickListener { sendTerminal(byteArrayOf(13)) }
+        })
         for ((title, code) in listOf("^C" to "\u0003", "^D" to "\u0004", "^Z" to "\u001a", "ESC" to "\u001b", "TAB" to "\t", "↑" to "\u001b[A", "↓" to "\u001b[B", "←" to "\u001b[D", "→" to "\u001b[C")) {
             val b = Button(this).apply { text = title; textSize = 10f; setOnClickListener { sendTerminal(code.toByteArray()) } }
             row.addView(b, LinearLayout.LayoutParams((resources.displayMetrics.density * 55).toInt(), -2))
         }
+        for ((title, action) in listOf<Pair<String, () -> Unit>>(
+            "PTY size" to { showTerminalSize() },
+            "Close terminal" to { closeTerminal(); showSession() },
+        )) row.addView(Button(this).apply { text = title; setOnClickListener { action() } })
         panelRoot.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = true; addView(row) }, 1, LinearLayout.LayoutParams(-1, -2))
         body.addView(input, LinearLayout.LayoutParams(-1, -2))
-        body.addView(screen, LinearLayout.LayoutParams(-1, (resources.displayMetrics.density * 300).toInt()))
-        button("Keyboard") { input.requestFocus(); (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager).showSoftInput(input, InputMethodManager.SHOW_IMPLICIT) }
-        button("Enter") { sendTerminal(byteArrayOf(13)) }
-        val rows = field("PTY rows", desiredRows.toString())
-        val cols = field("PTY columns", desiredCols.toString())
-        button("Resize PTY") {
-            val r = rows.text.toString().toIntOrNull(); val c = cols.text.toString().toIntOrNull(); val t = terminal
-            if (r != null && c != null && r in 2..500 && c in 2..500 && t != 0L) {
-                desiredRows = r; desiredCols = c
-                emulator?.resize(c, r)
-                terminalView?.invalidate()
-                worker.execute { NativeBridge.terminalResize(t, r, c) }
-            }
-        }
-        button("Close terminal") { closeTerminal(); showSession() }
+        body.addView(screen, LinearLayout.LayoutParams(-1, 0, 1f))
         if (terminal == 0L) worker.execute {
             val t = NativeBridge.terminalOpen(handle, desiredRows, desiredCols)
             ui.post { if (alive.get()) { terminal = t; if (t == 0L) message("Terminal refused") else startTerminalPolling(t) } else if (t != 0L) NativeBridge.terminalClose(t) }
         } else startTerminalPolling(terminal)
     }
+    private fun showTerminalSize() {
+        val t = terminal
+        if (t == 0L) { message("Terminal is not open"); return }
+        val form = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            val inset = (resources.displayMetrics.density * 20).toInt()
+            setPadding(inset, 0, inset, 0)
+        }
+        fun numberField(caption: String, value: Int): EditText = EditText(this).apply {
+            hint = caption
+            contentDescription = caption
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER
+            setSingleLine(true)
+            setText(value.toString())
+            form.addView(this)
+        }
+        val rows = numberField("PTY rows", desiredRows)
+        val cols = numberField("PTY columns", desiredCols)
+        val dialog = AlertDialog.Builder(this).setTitle("PTY size").setView(form)
+            .setNegativeButton("Cancel", null).setPositiveButton("Apply", null).create()
+        dialog.setOnShowListener {
+            dialog.getButton(android.content.DialogInterface.BUTTON_POSITIVE).setOnClickListener {
+                val r = rows.text.toString().toIntOrNull()?.takeIf { it in 2..500 }
+                val c = cols.text.toString().toIntOrNull()?.takeIf { it in 2..500 }
+                if (r == null) rows.error = "Enter 2–500 rows"
+                if (c == null) cols.error = "Enter 2–500 columns"
+                if (r == null || c == null) return@setOnClickListener
+                if (terminal == t) {
+                    desiredRows = r
+                    desiredCols = c
+                    emulator?.resize(c, r)
+                    terminalView?.invalidate()
+                    worker.execute { NativeBridge.terminalResize(t, r, c) }
+                }
+                dialog.dismiss()
+            }
+        }
+        dialog.show()
+    }
+
     private fun sendTerminalText(value: String) {
         if (value.isEmpty()) return
         val first = value.first()
