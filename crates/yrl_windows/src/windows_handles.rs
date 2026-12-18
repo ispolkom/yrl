@@ -1,18 +1,22 @@
 use std::collections::{HashMap, HashSet};
+#[path = "download_slots.rs"]
+pub(crate) mod download_slots;
+use download_slots::DownloadSlots;
 
 const MAX_TERMINALS: usize = 8;
 const MAX_DIRECTORY_READS: usize = 2;
 
 // One lock makes admitting a terminal and detaching its session mutually exclusive.
 // No native I/O is done while the lock is held.
-pub(crate) struct Handles<S, T> {
+pub(crate) struct Handles<S, T, D = ()> {
     pub(crate) sessions: HashMap<u64, S>,
     pub(crate) terminals: HashMap<u64, (u64, T)>,
     directory_reads: HashSet<u64>,
+    pub(crate) downloads: DownloadSlots<D>,
 }
-impl<S, T> Handles<S, T> {
+impl<S, T, D> Handles<S, T, D> {
     pub(crate) fn new() -> Self {
-        Self { sessions: HashMap::new(), terminals: HashMap::new(), directory_reads: HashSet::new() }
+        Self { sessions: HashMap::new(), terminals: HashMap::new(), directory_reads: HashSet::new(), downloads: DownloadSlots::new() }
     }
     pub(crate) fn admit_terminal(&mut self, id: u64, owner: u64, terminal: T) -> Result<(), T> {
         if !self.sessions.contains_key(&owner) || self.terminals.len() >= MAX_TERMINALS {
@@ -62,7 +66,7 @@ mod handle_tests {
 
     #[test]
     fn detach_removes_only_terminals_owned_by_that_session() {
-        let mut h = Handles::new();
+        let mut h = Handles::<_, _>::new();
         h.sessions.insert(1, "a");
         h.sessions.insert(2, "b");
         assert_eq!(h.admit_terminal(3, 1, "pty-a"), Ok(()));
@@ -75,7 +79,7 @@ mod handle_tests {
 
     #[test]
     fn completed_open_cannot_leave_a_handle_after_disconnect() {
-        let mut h = Handles::new();
+        let mut h = Handles::<_, _>::new();
         h.sessions.insert(1, "client");
         let pending = h.sessions.get(&1).copied().unwrap();
         assert_eq!(h.detach(1), Some(pending));
@@ -85,7 +89,7 @@ mod handle_tests {
 
     #[test]
     fn capacity_returns_unregistered_terminal_for_close_and_reopens_after_detach() {
-        let mut h = Handles::new();
+        let mut h = Handles::<_, _>::new();
         h.sessions.insert(1, "a");
         h.sessions.insert(2, "b");
         for id in 10..10 + MAX_TERMINALS as u64 {

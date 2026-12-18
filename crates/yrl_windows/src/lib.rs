@@ -3,6 +3,9 @@
 
 mod directory_snapshot;
 mod windows_handles;
+mod windows_save;
+mod windows_save_path;
+mod windows_download;
 
 use windows_handles::Handles;
 use std::ffi::{c_char, CStr};
@@ -10,7 +13,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
-use yrl::client::{Client, ClientOptions, Knock, OwnedPty, PtyEvent};
+use yrl::client::{Client, ClientOptions, Knock, OwnedPty, PtyEvent, TransferControl};
 use yrl::key_types::{self, KeyPair};
 use zeroize::{Zeroize, Zeroizing};
 
@@ -33,9 +36,10 @@ const MAX_IO: usize = 64 * 1024;
 static NEXT: AtomicU64 = AtomicU64::new(1);
 static RUNTIME: OnceLock<Option<tokio::runtime::Runtime>> = OnceLock::new();
 type Terminal = Arc<tokio::sync::Mutex<OwnedPty>>;
-static HANDLES: OnceLock<Mutex<Handles<Arc<Client>, Terminal>>> = OnceLock::new();
+type WindowsHandles = Handles<Arc<Client>, Terminal, TransferControl>;
+static HANDLES: OnceLock<Mutex<WindowsHandles>> = OnceLock::new();
 
-fn handles() -> &'static Mutex<Handles<Arc<Client>, Terminal>> {
+fn handles() -> &'static Mutex<WindowsHandles> {
     HANDLES.get_or_init(|| Mutex::new(Handles::new()))
 }
 fn get_terminal(handle: i64) -> Option<Terminal> {
@@ -159,7 +163,13 @@ pub unsafe extern "C" fn yrl_win_connect(
 #[no_mangle]
 pub extern "C" fn yrl_win_disconnect(handle: i64) {
     if handle <= 0 { return }
-    let client = handles().lock().ok().and_then(|mut registry| registry.detach(handle as u64));
+    let client = handles().lock().ok().and_then(|mut registry| {
+        let owner = handle as u64;
+        if let Some(job) = registry.downloads.detach(owner) {
+            if job.lifecycle.cancel() { job.control.cancel(); }
+        }
+        registry.detach(owner)
+    });
     if let (Some(rt), Some(client)) = (runtime(), client) { rt.block_on(client.close()); }
 }
 

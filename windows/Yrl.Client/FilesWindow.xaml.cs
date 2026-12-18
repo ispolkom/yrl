@@ -1,5 +1,8 @@
 using System;
 using System.Globalization;
+using System.ComponentModel;
+using System.Text;
+using Microsoft.Win32;
 using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
@@ -16,6 +19,10 @@ public partial class FilesWindow : Window
     private bool _reading;
     private bool _closed;
     private bool _started;
+    private long _download;
+    private bool _cancelRequested;
+    private bool _finishThenClose;
+    private const ulong MaximumDownloadSize = 512UL * 1024 * 1024;
 
     private sealed record DisplayRow(RemoteDirectoryEntry Entry)
     {
@@ -41,18 +48,23 @@ public partial class FilesWindow : Window
 
     private void UpdateControls()
     {
-        HomeButton.IsEnabled = !_reading;
-        UpButton.IsEnabled = !_reading && _current is not null &&
+        bool available = !_reading && _download == 0;
+        HomeButton.IsEnabled = available;
+        UpButton.IsEnabled = available && _current is not null &&
             !_current.RawPath.AsSpan().SequenceEqual("/"u8);
-        RefreshButton.IsEnabled = !_reading;
-        DirectoryRows.IsEnabled = !_reading;
-        EnterButton.IsEnabled = !_reading &&
+        RefreshButton.IsEnabled = available;
+        DirectoryRows.IsEnabled = available;
+        EnterButton.IsEnabled = available &&
             DirectoryRows.SelectedItem is DisplayRow { Entry.Kind: RemoteEntryKind.Directory };
+        DownloadButton.IsEnabled = available &&
+            DirectoryRows.SelectedItem is DisplayRow { Entry: { Kind: RemoteEntryKind.File, Size: <= MaximumDownloadSize } };
+        if (DirectoryRows.SelectedItem is DisplayRow { Entry: { Kind: RemoteEntryKind.File, Size: > MaximumDownloadSize } })
+            Result.Text = "Этот файл больше предела предварительной версии (512 МиБ).";
     }
 
     private async Task ReadAsync(byte[] path)
     {
-        if (_closed || _reading) return;
+        if (_closed || _reading || _download != 0) return;
         _reading = true;
         Result.Text = "Читаю каталог…";
         UpdateControls();
@@ -117,7 +129,7 @@ public partial class FilesWindow : Window
 
     private async Task EnterSelectedAsync()
     {
-        if (_reading || _current is null ||
+        if (_reading || _download != 0 || _current is null ||
             DirectoryRows.SelectedItem is not DisplayRow { Entry.Kind: RemoteEntryKind.Directory } row)
             return;
         try { await ReadAsync(_current.ChildPath(row.Entry)); }
@@ -126,6 +138,127 @@ public partial class FilesWindow : Window
 
     private async void Enter_Click(object sender, RoutedEventArgs e) => await EnterSelectedAsync();
     private async void Rows_DoubleClick(object sender, MouseButtonEventArgs e) => await EnterSelectedAsync();
+    private static string DownloadResult(int code) => code switch
+    {
+        0 => "Файл проверен и сохранён. Другие файлы не заменены.",
+        -1 => "Выберите обычное имя файла и локальную папку.",
+        -2 => "Сеанс больше не активен. Проверьте, сохранился ли файл, прежде чем повторять.",
+        -3 => "Достигнут предел одновременных загрузок.",
+        -4 => "Скачивание отменено. Файл не сохранён.",
+        -5 => "Выберите обычную папку на локальном диске NTFS с профилем Windows.",
+        -6 => "Файл не получен или не прошёл проверку. Проверьте права, размер и связь.",
+        -7 => "Файл с таким именем уже есть. Он не изменён. Выберите другое имя.",
+        -8 => "Файл не сохранён. Проверьте свободное место и права на локальную папку.",
+        -9 => "Время скачивания истекло. Файл не сохранён.",
+        _ => "Результат сохранения неизвестен. Проверьте выбранную папку.",
+    };
+
+    private async void Download_Click(object sender, RoutedEventArgs e)
+    {
+        if (_closed || _reading || _download != 0 || _current is null ||
+            DirectoryRows.SelectedItem is not DisplayRow { Entry: { Kind: RemoteEntryKind.File, Size: <= MaximumDownloadSize } } row)
+            return;
+        try
+        {
+            var path = _current.ChildPath(row.Entry);
+            var dialog = new SaveFileDialog {
+                Title = "Скачать файл в выбранную папку",
+                FileName = "download", AddExtension = false, CheckPathExists = true,
+                OverwritePrompt = false, ValidateNames = true,
+            };
+            if (dialog.ShowDialog(this) != true) return;
+            var target = new UTF8Encoding(false, true).GetBytes(dialog.FileName);
+            long handle = Native.DownloadStart(_session, path, (nuint)path.Length, target, (nuint)target.Length);
+            if (handle <= 0)
+            {
+                DownloadStatus.Text = DownloadResult((int)handle);
+                return;
+            }
+            _download = handle;
+            _cancelRequested = false;
+            _finishThenClose = false;
+            DownloadProgress.IsIndeterminate = true;
+            DownloadProgress.Visibility = Visibility.Visible;
+            CancelDownloadButton.Visibility = Visibility.Visible;
+            CancelDownloadButton.IsEnabled = true;
+            DownloadStatus.Text = "Готовлю скачивание…";
+            UpdateControls();
+            while (true)
+            {
+                int state = Native.DownloadPoll(_session, handle, out var done, out var total);
+                if (state <= 0)
+                {
+                    DownloadStatus.Text = DownloadResult(state);
+                    if (state == -4 && _finishThenClose)
+                    {
+                        _download = 0;
+                        Close();
+                    }
+                    break;
+                }
+                if (state == 2)
+                {
+                    CancelDownloadButton.IsEnabled = false;
+                    DownloadProgress.IsIndeterminate = true;
+                    DownloadStatus.Text = "Завершаю сохранение…";
+                }
+                else if (!_cancelRequested)
+                {
+                    DownloadProgress.IsIndeterminate = total == 0 || done >= total;
+                    if (total != 0)
+                    {
+                        DownloadProgress.Value = Math.Min(100.0, done * 100.0 / total);
+                        DownloadStatus.Text = done >= total ? "Проверяю полученный файл…"
+                            : $"Получено {done:N0} из {total:N0} байт…";
+                    }
+                }
+                await Task.Delay(150);
+            }
+        }
+        catch (EntryPointNotFoundException)
+        {
+            DownloadStatus.Text = "Эта сборка сетевого компонента не поддерживает скачивание.";
+        }
+        catch (Exception)
+        {
+            RequestCancel();
+            DownloadStatus.Text = "Результат сохранения неизвестен. Проверьте выбранную папку.";
+        }
+        finally
+        {
+            _download = 0;
+            if (!_closed)
+            {
+                DownloadProgress.Visibility = Visibility.Collapsed;
+                CancelDownloadButton.Visibility = Visibility.Collapsed;
+                UpdateControls();
+            }
+        }
+    }
+
+    private void RequestCancel()
+    {
+        if (_download == 0 || _cancelRequested) return;
+        _cancelRequested = true;
+        CancelDownloadButton.IsEnabled = false;
+        try
+        {
+            var state = Native.DownloadCancel(_session, _download);
+            DownloadStatus.Text = state == 1 ? "Отменяю, дождитесь результата…"
+                : "Дожидаюсь результата сохранения…";
+        }
+        catch (EntryPointNotFoundException) { }
+    }
+
+    private void Window_Closing(object? sender, CancelEventArgs e)
+    {
+        if (_download == 0) return;
+        e.Cancel = true;
+        _finishThenClose = true;
+        RequestCancel();
+    }
+
+    private void CancelDownload_Click(object sender, RoutedEventArgs e) => RequestCancel();
     private void Rows_SelectionChanged(object sender, SelectionChangedEventArgs e) => UpdateControls();
     private void Window_Closed(object? sender, EventArgs e) => _closed = true;
     private void Close_Click(object sender, RoutedEventArgs e) => Close();

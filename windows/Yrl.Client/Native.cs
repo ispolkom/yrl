@@ -79,6 +79,16 @@ internal static class Native
     internal static extern int DirectoryRead(long session, [In] byte[] path, nuint pathLength,
         [Out] byte[] output, nuint capacity);
 
+    [DllImport("yrl_windows.dll", EntryPoint = "yrl_win_download_start", CallingConvention = CallingConvention.Cdecl)]
+    internal static extern long DownloadStart(long session, [In] byte[] path, nuint pathLength,
+        [In] byte[] target, nuint targetLength);
+
+    [DllImport("yrl_windows.dll", EntryPoint = "yrl_win_download_poll", CallingConvention = CallingConvention.Cdecl)]
+    internal static extern int DownloadPoll(long session, long handle, out ulong done, out ulong total);
+
+    [DllImport("yrl_windows.dll", EntryPoint = "yrl_win_download_cancel", CallingConvention = CallingConvention.Cdecl)]
+    internal static extern int DownloadCancel(long session, long handle);
+
     internal const int TerminalReadCapacity = 65536;
 
     [DllImport("yrl_windows.dll", EntryPoint = "yrl_win_terminal_open", CallingConvention = CallingConvention.Cdecl)]
