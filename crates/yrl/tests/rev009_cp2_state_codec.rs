@@ -135,7 +135,7 @@ fn canonical(v: &Value, out: &mut Vec<u8>) -> Result<(), SyntaxError> {
     }
 }
 
-fn parse_state(blob: &[u8]) -> Result<ParsedState, SyntaxError> {
+fn parse_syntax(blob: &[u8]) -> Result<Value, SyntaxError> {
     if blob.len() > MAX_RECORD {
         return Err(SyntaxError::Envelope);
     }
@@ -200,6 +200,11 @@ fn parse_state(blob: &[u8]) -> Result<ParsedState, SyntaxError> {
     if rebuilt != body {
         return Err(SyntaxError::NonCanonical);
     }
+    Ok(value)
+}
+
+fn parse_state(blob: &[u8]) -> Result<ParsedState, SyntaxError> {
+    let value = parse_syntax(blob)?;
     Ok(ParsedState {
         seq: value["seq"].as_u64().ok_or(SyntaxError::Shape)?,
         epoch: value["epoch"].as_u64().ok_or(SyntaxError::Shape)?,
@@ -208,6 +213,127 @@ fn parse_state(blob: &[u8]) -> Result<ParsedState, SyntaxError> {
             .ok_or(SyntaxError::Shape)?
             .to_owned(),
     })
+}
+
+// Record-local checks only. The test binary has no authority to open a gate,
+// decide adjacent-slot transitions or authenticate the evidence referred to here.
+#[derive(Debug, PartialEq, Eq)]
+enum RecordError {
+    Syntax(SyntaxError),
+    Floor,
+    Checkpoint,
+    RollbackReference,
+    Bootstrap,
+    Generation,
+    Serving,
+    Pending,
+    Ack,
+}
+
+fn validate_record(blob: &[u8]) -> Result<(), RecordError> {
+    let v = parse_syntax(blob).map_err(RecordError::Syntax)?;
+    let n = |k: &str| v[k].as_u64().unwrap_or_default();
+    let floor = n("audit_floor_seq");
+    if (floor == 0) != v["audit_floor_sha256"].is_null() {
+        return Err(RecordError::Floor);
+    }
+
+    let phase = v["phase"].as_str().unwrap_or_default();
+    let outcome = v["outcome"].as_str().unwrap_or_default();
+    let effective = if phase == "RECOVERY_REQUIRED" {
+        let checkpoint = v["resume_phase"].as_str().ok_or(RecordError::Checkpoint)?;
+        // Exclude serving and recovery itself: only the seven closed phases.
+        if !PHASES[1..8].contains(&checkpoint) {
+            return Err(RecordError::Checkpoint);
+        }
+        checkpoint
+    } else {
+        if !v["resume_phase"].is_null() {
+            return Err(RecordError::Checkpoint);
+        }
+        phase
+    };
+
+    let rollback = outcome == "rollback";
+    match v["rollback_closed_seq"].as_u64() {
+        Some(origin) if rollback && origin < n("seq") => {}
+        None if !rollback => {}
+        _ => return Err(RecordError::RollbackReference),
+    }
+    if rollback == v["rollback_sha256"].is_null() {
+        return Err(RecordError::RollbackReference);
+    }
+
+    let source = &v["source"];
+    let target = &v["target"];
+    let serving = &v["serving"];
+    let allowed = &v["allowed_start"];
+    let received = &v["ack"];
+    let tx_id = &v["transaction_id"];
+    let generation_number = |g: &Value| g["number"].as_u64();
+
+    if outcome == "bootstrap" {
+        if phase != "SERVING"
+            || !tx_id.is_null()
+            || !source.is_null()
+            || !target.is_null()
+            || serving.is_null()
+            || allowed != serving
+            || !received.is_null()
+        {
+            return Err(RecordError::Bootstrap);
+        }
+    } else {
+        match (generation_number(source), generation_number(target)) {
+            (Some(src), Some(dst)) if !tx_id.is_null() && src < dst && src <= n("max_release") => {}
+            _ => return Err(RecordError::Generation),
+        }
+
+        if phase == "SERVING" {
+            let expected = match outcome {
+                "forward" => target,
+                "rollback" => source,
+                _ => return Err(RecordError::Serving),
+            };
+            if serving != expected || allowed != expected {
+                return Err(RecordError::Serving);
+            }
+        } else {
+            let expected = if matches!(effective, "PREPARED" | "CLOSED") {
+                &Value::Null
+            } else {
+                target
+            };
+            if outcome != "pending" || !serving.is_null() || allowed != expected {
+                return Err(RecordError::Pending);
+            }
+        }
+
+        let needs_ack = outcome == "forward"
+            || matches!(effective, "AUDIT_H" | "STARTING" | "READY" | "COMMITTING");
+        if needs_ack == received.is_null() {
+            return Err(RecordError::Ack);
+        }
+        if needs_ack {
+            let expected_epoch = n("epoch").checked_add(u64::from(outcome != "forward"));
+            let ack_seq = received["audit_seq"].as_u64().ok_or(RecordError::Ack)?;
+            if expected_epoch.is_none()
+                || received["epoch"].as_u64() != expected_epoch
+                || &received["transaction_id"] != tx_id
+                || &received["generation"] != target
+                || received["state_seq"].as_u64().ok_or(RecordError::Ack)? > n("seq")
+                || ack_seq > floor
+                || (ack_seq == floor && received["digest"] != v["audit_floor_sha256"])
+            {
+                return Err(RecordError::Ack);
+            }
+        }
+    }
+
+    if generation_number(serving).is_some_and(|generation| generation > n("max_release")) {
+        return Err(RecordError::Generation);
+    }
+    Ok(())
 }
 
 fn bootstrap() -> Value {
@@ -328,4 +454,105 @@ fn accepts_golden_python_model_fixture() {
             phase: "SERVING".into()
         })
     );
+}
+
+fn trial(phase: &str) -> Value {
+    let mut v = bootstrap();
+    v["source"] = v["serving"].clone();
+    v["target"] = serde_json::json!({"manifest_sha256":"d".repeat(64),"number":2});
+    v["serving"] = Value::Null;
+    v["allowed_start"] = if matches!(phase, "PREPARED" | "CLOSED") {
+        Value::Null
+    } else {
+        v["target"].clone()
+    };
+    v["phase"] = Value::from(phase);
+    v["outcome"] = Value::from("pending");
+    v["transaction_id"] = Value::from("e".repeat(32));
+    v["seq"] = Value::from(5);
+    v
+}
+
+fn trial_with_ack() -> Value {
+    let mut v = trial("AUDIT_H");
+    v["audit_floor_seq"] = Value::from(8);
+    v["audit_floor_sha256"] = Value::from("1".repeat(64));
+    v["ack"] = serde_json::json!({"audit_seq":8, "digest":v["audit_floor_sha256"],
+        "epoch":2, "generation":v["target"], "kind":"audit_ready","state_seq":5,
+        "state_sha256":"2".repeat(64), "transaction_id":v["transaction_id"]});
+    v
+}
+
+fn check(v: &Value) -> Result<(), RecordError> {
+    validate_record(&envelope(&bytes(v)))
+}
+
+#[test]
+fn semantic_accepts_bootstrap_closed_recovery_and_completed_shapes() {
+    assert_eq!(
+        validate_record(include_bytes!("fixtures/rev009_cp03_bootstrap.txt")),
+        Ok(())
+    );
+    for v in [
+        trial("PREPARED"),
+        trial("CLOSED"),
+        trial("OLD_STOPPED"),
+        trial_with_ack(),
+    ] {
+        assert_eq!(check(&v), Ok(()));
+    }
+
+    let mut recovery = trial_with_ack();
+    recovery["phase"] = Value::from("RECOVERY_REQUIRED");
+    recovery["resume_phase"] = Value::from("AUDIT_H");
+    assert_eq!(check(&recovery), Ok(()));
+
+    let mut forward = trial_with_ack();
+    forward["phase"] = Value::from("SERVING");
+    forward["outcome"] = Value::from("forward");
+    forward["serving"] = forward["target"].clone();
+    forward["epoch"] = Value::from(2);
+    forward["max_release"] = Value::from(2);
+    assert_eq!(check(&forward), Ok(()));
+
+    let mut rollback = trial("CLOSED");
+    rollback["phase"] = Value::from("SERVING");
+    rollback["outcome"] = Value::from("rollback");
+    rollback["rollback_closed_seq"] = Value::from(4);
+    rollback["rollback_sha256"] = Value::from("3".repeat(64));
+    rollback["serving"] = rollback["source"].clone();
+    rollback["allowed_start"] = rollback["source"].clone();
+    // This is a well-formed reference, not a verified rollback witness.
+    assert_eq!(check(&rollback), Ok(()));
+    rollback["rollback_closed_seq"] = Value::from(5);
+    assert_eq!(check(&rollback), Err(RecordError::RollbackReference));
+}
+
+#[test]
+fn semantic_reports_inconsistent_checkpoint_and_phase_data() {
+    let mut checkpoint = trial_with_ack();
+    checkpoint["phase"] = Value::from("RECOVERY_REQUIRED");
+    checkpoint["resume_phase"] = Value::from("SERVING");
+    assert_eq!(check(&checkpoint), Err(RecordError::Checkpoint));
+
+    let mut closed = trial("CLOSED");
+    closed["allowed_start"] = closed["target"].clone();
+    assert_eq!(check(&closed), Err(RecordError::Pending));
+
+    let mut boot = bootstrap();
+    boot["audit_floor_seq"] = Value::from(8);
+    assert_eq!(check(&boot), Err(RecordError::Floor));
+}
+
+#[test]
+fn semantic_checks_ack_binding_and_epoch_exhaustion_without_wrap() {
+    let mut ack = trial_with_ack();
+    ack["ack"]["digest"] = Value::from("3".repeat(64));
+    assert_eq!(check(&ack), Err(RecordError::Ack));
+    ack["ack"]["digest"] = ack["audit_floor_sha256"].clone();
+    ack["epoch"] = Value::from(u64::MAX);
+    assert_eq!(check(&ack), Err(RecordError::Ack));
+    ack["epoch"] = Value::from(1);
+    ack["ack"]["transaction_id"] = Value::from("f".repeat(32));
+    assert_eq!(check(&ack), Err(RecordError::Ack));
 }
