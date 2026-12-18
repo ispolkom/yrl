@@ -107,25 +107,73 @@ pub fn helper_command(f: &[&str], out: &mut impl Write) -> Result<(), u16> {
     }
 }
 
-/// the new name must not exist: atomically (renameat2 with RENAME_NOREPLACE), so two renames cannot silently overwrite each other
+/// The new name must not exist. Fall closed if the atomic operation is
+/// unsupported; a separate existence check cannot preserve this guarantee.
 fn rename_noreplace(from: &Path, to: &Path) -> Result<(), u16> {
+    rename_noreplace_with(from, to, |from, to| {
+        let r = unsafe {
+            libc::syscall(
+                libc::SYS_renameat2,
+                libc::AT_FDCWD,
+                from.as_ptr(),
+                libc::AT_FDCWD,
+                to.as_ptr(),
+                1u32, // RENAME_NOREPLACE
+            )
+        };
+        if r == 0 { Ok(()) } else { Err(std::io::Error::last_os_error()) }
+    })
+}
+
+fn rename_noreplace_with(
+    from: &Path,
+    to: &Path,
+    rename: impl FnOnce(&std::ffi::CStr, &std::ffi::CStr) -> std::io::Result<()>,
+) -> Result<(), u16> {
     let c = |p: &Path| std::ffi::CString::new(p.as_os_str().as_bytes()).map_err(|_| E_REQUEST);
     let (a, b) = (c(from)?, c(to)?);
-    let r = unsafe { libc::syscall(libc::SYS_renameat2, libc::AT_FDCWD, a.as_ptr(), libc::AT_FDCWD, b.as_ptr(), 1u32 /* RENAME_NOREPLACE */) };
-    if r == 0 {
-        return Ok(());
+    rename(&a, &b).map_err(|e| match e.raw_os_error() {
+        Some(libc::EEXIST) | Some(libc::ENOTEMPTY) => E_EXISTS,
+        _ => io_code(&e),
+    })
+}
+
+#[cfg(test)]
+mod no_replace_tests {
+    use super::*;
+    use std::{fs, io};
+
+    #[test]
+    fn move_to_free_name_and_refuse_collision_without_changing_either_file() {
+        let temp = tempfile::tempdir().unwrap();
+        let from = temp.path().join("source");
+        let taken = temp.path().join("taken");
+        let free = temp.path().join("free");
+        fs::write(&from, b"source").unwrap();
+        fs::write(&taken, b"target").unwrap();
+        assert_eq!(rename_noreplace(&from, &taken), Err(E_EXISTS));
+        assert_eq!(fs::read(&from).unwrap(), b"source");
+        assert_eq!(fs::read(&taken).unwrap(), b"target");
+        assert_eq!(rename_noreplace(&from, &free), Ok(()));
+        assert!(!from.exists());
+        assert_eq!(fs::read(&free).unwrap(), b"source");
+        assert_eq!(fs::read(&taken).unwrap(), b"target");
     }
-    let e = std::io::Error::last_os_error();
-    match e.raw_os_error() {
-        Some(libc::EEXIST) | Some(libc::ENOTEMPTY) => Err(E_EXISTS),
-        Some(libc::EINVAL) | Some(libc::ENOSYS) => {
-            // a file system without RENAME_NOREPLACE: the best that can be done is to check first
-            if std::fs::symlink_metadata(to).is_ok() {
-                return Err(E_EXISTS);
-            }
-            std::fs::rename(from, to).map_err(|e| io_code(&e))
+
+    #[test]
+    fn unavailable_atomic_move_returns_error_and_never_uses_another_move() {
+        for errno in [libc::ENOSYS, libc::EOPNOTSUPP, libc::EINVAL] {
+            let temp = tempfile::tempdir().unwrap();
+            let from = temp.path().join("source");
+            let to = temp.path().join("absent");
+            fs::write(&from, b"source").unwrap();
+            let result = rename_noreplace_with(&from, &to, |_, _| {
+                Err(io::Error::from_raw_os_error(errno))
+            });
+            assert_eq!(result, Err(E_IO));
+            assert_eq!(fs::read(&from).unwrap(), b"source");
+            assert!(!to.exists());
         }
-        _ => Err(io_code(&e)),
     }
 }
 
