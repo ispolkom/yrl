@@ -27,6 +27,20 @@ The debug APK uses Android's local debug signing key. On first launch generate a
 
 The app requires Android 8.1/API 27 or newer. It requests only `INTERNET`; SAF grants individual files. Backups and device transfers of app data are disabled. The Activity handles orientation and screen-size changes without deliberately closing the session, but rotation with the keyboard open still needs reliable UI acceptance. See [ANDROID-002 acceptance](../docs/ANDROID_002_ACCEPTANCE.md).
 
+## Branded startup
+
+The Android system owns the starting window. API 27–30 uses a centered square
+logo on the Node dark surface; API 31+ uses the platform
+[splash screen](https://developer.android.com/develop/ui/views/launch/splash-screen)
+and the existing padded launcher foreground. Both use the same un-tinted YANDI
+asset as the main UI. The app immediately restores the normal Activity theme;
+there is no separate Activity, timer or change to enrollment or login.
+
+Acceptance requires a cold start from the launcher on API 27–30 and API 31+.
+Observe the real starting window without extending it, then verify that the
+normal server screen appears and the selected light/dark styling is unchanged.
+The resource compiler alone cannot establish what an Android device displayed.
+
 ## Isolated emulator
 
 Create an AVD in a separate directory, never reusing an existing virtual polygon:

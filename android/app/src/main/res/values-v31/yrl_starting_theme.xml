@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="YrlStartingTheme" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/yrl_badge_background</item>
+        <item name="android:statusBarColor">@color/yrl_badge_background</item>
+        <item name="android:navigationBarColor">@color/yrl_badge_background</item>
+        <item name="android:windowSplashScreenBackground">@color/yrl_badge_background</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/yrl_launcher_foreground</item>
+    </style>
+</resources>

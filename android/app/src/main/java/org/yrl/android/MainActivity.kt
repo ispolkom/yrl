@@ -73,6 +73,8 @@ class MainActivity : Activity() {
     private var fileViewGeneration = 0
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        // The system owns the starting window. Restore the normal UI theme before inflation.
+        setTheme(android.R.style.Theme_Material_Light_NoActionBar)
         super.onCreate(savedInstanceState)
         store = SecureStore(this)
         try { state = store.load() } catch (_: Exception) {
