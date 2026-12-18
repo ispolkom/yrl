@@ -8,6 +8,7 @@ public partial class MainWindow : Window
 {
     private long _session;
     private bool _busy;
+    private bool _identityReady;
 
     public MainWindow()
     {
@@ -20,15 +21,15 @@ public partial class MainWindow : Window
                 var publicKey = new byte[32];
                 if (Native.PublicIdentity(secret, publicKey) != 0) throw new InvalidOperationException();
                 DeviceKey.Text = Convert.ToHexString(publicKey).ToLowerInvariant();
+                _identityReady = true;
             }
             finally { CryptographicOperations.ZeroMemory(secret); }
         }
         catch
         {
             Status.Text = "Ключ устройства недоступен. Подключение запрещено.";
-            ProbeButton.IsEnabled = false;
-            ConnectButton.IsEnabled = false;
         }
+        Busy(false);
     }
 
     private void About_Click(object sender, RoutedEventArgs e)
@@ -58,16 +59,22 @@ public partial class MainWindow : Window
     private void Busy(bool busy)
     {
         _busy = busy;
-        ProbeButton.IsEnabled = !busy && _session == 0;
-        ConnectButton.IsEnabled = !busy && _session == 0;
-        DisconnectButton.IsEnabled = !busy && _session != 0;
-        OpenFilesButton.IsEnabled = !busy && _session != 0;
+        bool connected = _session != 0;
+        bool canEdit = _identityReady && !busy && !connected;
+        // Keep the real route and pins visible/copyable, but do not let an edit
+        // suggest that the already authenticated connection changed endpoints.
+        Host.IsReadOnly = TcpPort.IsReadOnly = UdpPort.IsReadOnly = SpaPort.IsReadOnly =
+            GatePin.IsReadOnly = ExecutorPin.IsReadOnly = Account.IsReadOnly = !canEdit;
+        Password.IsEnabled = canEdit;
+        ProbeButton.IsEnabled = ConnectButton.IsEnabled = canEdit;
+        DisconnectButton.IsEnabled = OpenFilesButton.IsEnabled = !busy && connected;
+        ConnectionHint.Visibility = connected ? Visibility.Visible : Visibility.Collapsed;
         SetTerminalControls();
     }
 
     private async void Probe_Click(object sender, RoutedEventArgs e)
     {
-        if (_busy || _session != 0 || !ReadRoute(out var tcp, out var udp, out var spa, out var gate)) return;
+        if (!_identityReady || _busy || _session != 0 || !ReadRoute(out var tcp, out var udp, out var spa, out var gate)) return;
         var host = Host.Text.Trim();
         Busy(true);
         Status.Text = "Проверка Gatekeeper…";
@@ -88,7 +95,7 @@ public partial class MainWindow : Window
 
     private async void Connect_Click(object sender, RoutedEventArgs e)
     {
-        if (_busy || _session != 0 || !ReadRoute(out var tcp, out var udp, out var spa, out var gate)) return;
+        if (!_identityReady || _busy || _session != 0 || !ReadRoute(out var tcp, out var udp, out var spa, out var gate)) return;
         byte[] executor;
         try { executor = Convert.FromHexString(ExecutorPin.Text.Trim()); }
         catch (FormatException) { executor = Array.Empty<byte>(); }
@@ -100,6 +107,9 @@ public partial class MainWindow : Window
         var host = Host.Text.Trim();
         var account = Account.Text.Trim();
         using SecureString secure = Password.SecurePassword;
+        // The worker has an owned copy. Clear the widget before any asynchronous
+        // work so even native/keystore exceptions cannot leave the old input.
+        Password.Clear();
         Busy(true);
         Status.Text = "Подключение и проверка ключей…";
         try
@@ -110,13 +120,16 @@ public partial class MainWindow : Window
                 try { return Native.Connect(host, tcp, udp, spa, gate, executor, secret, account, secure, IdentityStore.ProfilePath); }
                 finally { CryptographicOperations.ZeroMemory(secret); }
             });
-            Password.Clear();
             if (result > 0) { _session = result; Status.Text = "Подключено. Ключи Gatekeeper и Executor проверены, вход выполнен."; }
             else Status.Text = result == -3 ? "Сервер отклонил вход. Проверьте данные для входа. Если они верны, обратитесь к администратору сервера."
                 : "Подключение отклонено. Проверьте сеть, SPA и закреплённые ключи.";
         }
         catch { Status.Text = "Подключение не выполнено."; }
-        finally { Busy(false); }
+        finally
+        {
+            Busy(false);
+            if (_session == 0 && IsActive) Password.Focus();
+        }
     }
 
     private void OpenFiles_Click(object sender, RoutedEventArgs e)

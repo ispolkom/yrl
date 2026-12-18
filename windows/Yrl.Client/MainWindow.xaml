@@ -14,23 +14,23 @@
                    VerticalAlignment="Center" TextWrapping="Wrap" />
       </DockPanel>
       <TextBlock Text="Подключение к проверенному серверу" Margin="0,2,0,18" />
-      <TextBlock Text="Ключ этого устройства" FontWeight="SemiBold" />
-      <TextBox x:Name="DeviceKey" IsReadOnly="True" Margin="0,4,0,15" />
-      <TextBlock Text="Адрес сервера" />
-      <TextBox x:Name="Host" Margin="0,4,0,10" ToolTip="IP-адрес или DNS-имя" />
+      <TextBlock x:Name="DeviceKeyLabel" Text="Открытый ключ этого устройства" FontWeight="SemiBold" />
+      <TextBox x:Name="DeviceKey" AutomationProperties.LabeledBy="{Binding ElementName=DeviceKeyLabel}" IsReadOnly="True" Margin="0,4,0,15" />
+      <TextBlock x:Name="HostLabel" Text="Адрес сервера" />
+      <TextBox x:Name="Host" AutomationProperties.LabeledBy="{Binding ElementName=HostLabel}" Margin="0,4,0,10" ToolTip="IP-адрес или DNS-имя" />
       <UniformGrid Columns="3" Margin="0,0,0,10">
-        <StackPanel Margin="0,0,8,0"><TextBlock Text="TCP" /><TextBox x:Name="TcpPort" Text="2222" Margin="0,4,0,0" /></StackPanel>
-        <StackPanel Margin="0,0,8,0"><TextBlock Text="UDP данные (0 = выкл.)" /><TextBox x:Name="UdpPort" Text="0" Margin="0,4,0,0" /></StackPanel>
-        <StackPanel><TextBlock Text="UDP SPA (0 = выкл.)" /><TextBox x:Name="SpaPort" Text="2223" Margin="0,4,0,0" /></StackPanel>
+        <StackPanel Margin="0,0,8,0"><TextBlock x:Name="TcpPortLabel" Text="TCP" /><TextBox x:Name="TcpPort" AutomationProperties.LabeledBy="{Binding ElementName=TcpPortLabel}" Text="2222" Margin="0,4,0,0" /></StackPanel>
+        <StackPanel Margin="0,0,8,0"><TextBlock x:Name="UdpPortLabel" Text="UDP данные (0 = выкл.)" /><TextBox x:Name="UdpPort" AutomationProperties.LabeledBy="{Binding ElementName=UdpPortLabel}" Text="0" Margin="0,4,0,0" /></StackPanel>
+        <StackPanel><TextBlock x:Name="SpaPortLabel" Text="UDP SPA (0 = выкл.)" /><TextBox x:Name="SpaPort" AutomationProperties.LabeledBy="{Binding ElementName=SpaPortLabel}" Text="2223" Margin="0,4,0,0" /></StackPanel>
       </UniformGrid>
-      <TextBlock Text="Ключ Gatekeeper (64 шестнадцатеричных символа)" />
-      <TextBox x:Name="GatePin" Margin="0,4,0,10" />
-      <TextBlock Text="Ключ Executor (64 шестнадцатеричных символа)" />
-      <TextBox x:Name="ExecutorPin" Margin="0,4,0,10" />
-      <TextBlock Text="Учётная запись" />
-      <TextBox x:Name="Account" Margin="0,4,0,10" />
-      <TextBlock Text="Пароль" />
-      <PasswordBox x:Name="Password" Margin="0,4,0,15" />
+      <TextBlock x:Name="GatePinLabel" Text="Ключ Gatekeeper (64 шестнадцатеричных символа)" />
+      <TextBox x:Name="GatePin" AutomationProperties.LabeledBy="{Binding ElementName=GatePinLabel}" Margin="0,4,0,10" />
+      <TextBlock x:Name="ExecutorPinLabel" Text="Ключ Executor (64 шестнадцатеричных символа)" />
+      <TextBox x:Name="ExecutorPin" AutomationProperties.LabeledBy="{Binding ElementName=ExecutorPinLabel}" Margin="0,4,0,10" />
+      <TextBlock x:Name="AccountLabel" Text="Учётная запись" />
+      <TextBox x:Name="Account" AutomationProperties.LabeledBy="{Binding ElementName=AccountLabel}" Margin="0,4,0,10" />
+      <TextBlock x:Name="PasswordLabel" Text="Пароль" />
+      <PasswordBox x:Name="Password" AutomationProperties.LabeledBy="{Binding ElementName=PasswordLabel}" Margin="0,4,0,15" />
       <WrapPanel>
         <Button x:Name="ProbeButton" Content="Проверить шлюз" Width="140" Height="34" Click="Probe_Click" />
         <Button x:Name="ConnectButton" Content="Войти" Width="100" Height="34" Margin="10,0,0,0" Click="Connect_Click" />
@@ -60,6 +60,8 @@
         </DockPanel>
       </StackPanel>
       <TextBlock x:Name="Status" Text="Готово" Margin="0,18,0,0" TextWrapping="Wrap" />
+      <TextBlock x:Name="ConnectionHint" Visibility="Collapsed" Margin="0,6,0,0" TextWrapping="Wrap"
+                 Text="Чтобы изменить адрес, порты или ключи, сначала отключитесь." />
       <TextBlock Text="Проверка шлюза использует SPA и закреплённый ключ Gatekeeper. Ключ Executor проверяется при входе."
                  Margin="0,12,0,0" Opacity="0.7" TextWrapping="Wrap" />
     </StackPanel>
