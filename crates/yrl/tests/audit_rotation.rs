@@ -138,3 +138,31 @@ fn retained_record_anchor_still_verifies_after_other_segments_were_pruned() {
     assert!(verify_chain(d.path(), Some(&anchor)).unwrap().deleted > 0);
     assert_eq!(verify(d.path(), Some(&anchor)).0, Outcome::Partial);
 }
+
+#[test]
+fn active_published_prefix_does_not_follow_the_unsealed_tail() {
+    use yrl::auditlog::verify_published_checkpoint_prefix;
+
+    let dir = tempfile::tempdir().unwrap();
+    let service = AuditService::open(dir.path(), 100).unwrap();
+    let key = service.verifying_key();
+    let base = dir.path().join("audit");
+    let log = base.join("ordinary.log");
+    let head = base.join("ordinary.head");
+    // All operations are synchronous, on a private journal, without a listener.
+    let prefix = || verify_published_checkpoint_prefix(&log, &head, Journal::Ordinary, &key);
+    assert!(prefix().unwrap().is_none());
+    let first = service.append(Source::Executor, Event::new("exec", LEVEL_USER, RESULT_OK)).unwrap();
+    service.seal().unwrap();
+    let sealed = prefix().unwrap().unwrap();
+    assert_eq!(sealed.covered_through().0, first);
+    let next = service.append(Source::Executor, Event::new("exec", LEVEL_USER, RESULT_OK)).unwrap();
+    let bytes = (std::fs::read(&log).unwrap(), std::fs::read(&head).unwrap());
+    assert_eq!(prefix().unwrap(), Some(sealed));
+    assert_eq!(bytes, (std::fs::read(&log).unwrap(), std::fs::read(&head).unwrap()));
+    service.seal().unwrap();
+    let latest = prefix().unwrap().unwrap();
+    assert_eq!(latest.journal(), Journal::Ordinary);
+    assert_eq!(latest.covered_through().0, next);
+    assert_ne!(latest.covered_through().1, sealed.covered_through().1);
+}

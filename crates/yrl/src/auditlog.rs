@@ -352,16 +352,23 @@ fn verify_reader(reader: impl Read, journal: Journal, key: &impl Verify, head: O
 /// The observer sees only records whose chain and checkpoint signature
 /// (where applicable) have been verified. A later fault still rejects the log.
 pub(crate) fn verify_reader_observing(
+    reader: impl Read, journal: Journal, key: &impl Verify, head: Option<&[u8]>,
+    observe: impl FnMut(u64, Hash),
+) -> io::Result<Report> {
+    verify_reader_detail(reader, journal, key, head, observe).map(|(report, _)| report)
+}
+
+fn verify_reader_detail(
     mut reader: impl Read, journal: Journal, key: &impl Verify, head: Option<&[u8]>,
     mut observe: impl FnMut(u64, Hash),
-) -> io::Result<Report> {
+) -> io::Result<(Report, Option<(u64, Hash)>)> {
     let mut rep = Report { records: 0, checkpoints: 0, sealed: None, unsealed: 0, last: None, fault: None };
     let head_claim = match head {
         None => None,
         Some(h) => match parse_head(h, journal, key) {
             None => {
                 rep.fault = Some(Fault::BadHead);
-                return Ok(rep);
+                return Ok((rep, None));
             }
             Some(c) => Some(c),
         },
@@ -378,32 +385,32 @@ pub(crate) fn verify_reader_observing(
             4 => {}
             _ => {
                 rep.fault = Some(Fault::DamagedTail);
-                return Ok(rep);
+                return Ok((rep, None));
             }
         }
         let n = u32::from_be_bytes(len) as usize;
         if !(64..=MAX_RECORD).contains(&n) {
             rep.fault = Some(Fault::DamagedTail);
-            return Ok(rep);
+            return Ok((rep, None));
         }
         frame.resize(n, 0);
         if read_field(&mut reader, &mut frame)? != n {
             rep.fault = Some(Fault::DamagedTail);
-            return Ok(rep);
+            return Ok((rep, None));
         }
         let (body, hashes) = frame.split_at(n - 64);
         let (p, h) = hashes.split_at(32);
         let Ok(rec) = Record::parse(body) else {
             rep.fault = Some(Fault::BrokenChain(expect));
-            return Ok(rep);
+            return Ok((rep, None));
         };
         if rec.seq != expect {
             rep.fault = Some(Fault::BadNumber(rec.seq));
-            return Ok(rep);
+            return Ok((rep, None));
         }
         if rec.journal != journal || p != prev || chain_hash(&prev, body).as_slice() != h {
             rep.fault = Some(Fault::BrokenChain(rec.seq));
-            return Ok(rep);
+            return Ok((rep, None));
         }
         if rec.kind == KIND_CHECKPOINT {
             let ok = last_hash_before_cp.is_some_and(|(s, lh)| {
@@ -411,7 +418,7 @@ pub(crate) fn verify_reader_observing(
             });
             if !ok {
                 rep.fault = Some(Fault::BadSignature(rec.seq));
-                return Ok(rep);
+                return Ok((rep, None));
             }
             rep.checkpoints += 1;
             rep.sealed = last_hash_before_cp;
@@ -437,7 +444,10 @@ pub(crate) fn verify_reader_observing(
             rep.fault = Some(Fault::BrokenChain(hs));
         }
     }
-    Ok(rep)
+    // A valid head signature alone is not enough: it must be tied to
+    // this fully checked chain, and no later structural fault may survive.
+    let verified_head = if rep.fault.is_none() { head_claim } else { None };
+    Ok((rep, verified_head))
 }
 
 /// `head` file: `journal seq hash signature`, signed like a checkpoint
@@ -497,6 +507,46 @@ pub(crate) fn verify_file(
             .with_context(|| format!("reading Audit file {}", path.display())),
         None => Ok(verify(&[], journal, key, head.as_deref())),
     }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PublishedCheckpointPrefix {
+    journal: Journal,
+    last_seq: u64,
+    last_hash: Hash,
+}
+
+impl PublishedCheckpointPrefix {
+    pub fn journal(&self) -> Journal {
+        self.journal
+    }
+
+    pub fn covered_through(&self) -> (u64, Hash) {
+        (self.last_seq, self.last_hash)
+    }
+}
+
+/// Read-only, segment-local evidence: the last record covered by both a
+/// verified in-log checkpoint and a verified persisted head in the same scan.
+/// The caller supplies the pinned verification key and a stable snapshot of
+/// both files. This does not establish a generation, an independent Audit
+/// floor, persistence across power loss, or a CP4 receipt.
+pub fn verify_published_checkpoint_prefix(
+    path: &Path, head_path: &Path, journal: Journal, key: &impl Verify,
+) -> Result<Option<PublishedCheckpointPrefix>> {
+    let file = crate::auditsegments::open_optional_file(path)?;
+    let head = crate::auditsegments::read_optional_head(head_path)?;
+    let (report, verified_head) = match file {
+        Some(file) => verify_reader_detail(BufReader::new(file), journal, key, head.as_deref(), |_, _| {}),
+        None => verify_reader_detail(&[][..], journal, key, head.as_deref(), |_, _| {}),
+    }.context("reading Audit checkpoint prefix")?;
+    if let Some(fault) = report.fault {
+        bail!("Audit checkpoint prefix cannot be verified: {fault:?}");
+    }
+    Ok(report.sealed.zip(verified_head).map(|(checkpoint, head)| {
+        let (last_seq, last_hash) = if checkpoint.0 <= head.0 { checkpoint } else { head };
+        PublishedCheckpointPrefix { journal, last_seq, last_hash }
+    }))
 }
 
 pub fn append_file(path: &Path, bytes: &[u8]) -> Result<()> {
@@ -561,6 +611,51 @@ mod reader_tests {
             }, journal, &key, None).unwrap_err();
             assert_eq!(err.kind(), ErrorKind::PermissionDenied);
         }
+    }
+
+    #[test]
+    fn published_prefix_requires_both_evidence_sources_and_caps_at_older_head() {
+        let sk = SigningKey::from_bytes(&[59; 32]);
+        let key = sk.verifying_key();
+        let journal = Journal::Ordinary;
+        let temp = tempfile::tempdir().unwrap();
+        let log = temp.path().join("journal.log");
+        let head = temp.path().join("journal.head");
+        let event = |seq| Record {
+            kind: KIND_EVENT, journal, source: Source::Audit, seq, time: 0, flags: 0,
+            ev: Event::new("start", LEVEL_NONE, RESULT_OK), extra: Vec::new(),
+        };
+        let checkpoint = |seq, prev: &Hash| Record {
+            kind: KIND_CHECKPOINT, journal, source: Source::Audit, seq, time: 0, flags: 0,
+            ev: Event::new("checkpoint", LEVEL_NONE, RESULT_OK),
+            extra: sk.sign_bytes(&checkpoint_message(journal, seq - 1, prev)).unwrap(),
+        };
+        let check = || {
+            verify_published_checkpoint_prefix(&log, &head, journal, &key).map(|p| p.map(|p| {
+                assert_eq!(p.journal(), journal);
+                p.covered_through()
+            }))
+        };
+        let (first, h0) = frame(&event(0), &[0; 32]).unwrap();
+        std::fs::write(&log, &first).unwrap();
+        std::fs::write(&head, make_head(journal, 0, &h0, &sk)).unwrap();
+        assert_eq!(check().unwrap(), None, "no in-log checkpoint");
+        let (cp1, h1) = frame(&checkpoint(1, &h0), &h0).unwrap();
+        let (second, h2) = frame(&event(2), &h1).unwrap();
+        let (cp2, h3) = frame(&checkpoint(3, &h2), &h2).unwrap();
+        let (tail, _) = frame(&event(4), &h3).unwrap();
+        let bytes = [first, cp1, second, cp2, tail].concat();
+        std::fs::write(&log, &bytes).unwrap();
+        std::fs::remove_file(&head).unwrap();
+        assert_eq!(check().unwrap(), None, "no persisted head");
+        std::fs::write(&head, make_head(journal, 0, &h0, &sk)).unwrap();
+        assert_eq!(check().unwrap(), Some((0, h0)), "older checked head caps coverage");
+        std::fs::write(&head, make_head(journal, 2, &h2, &sk)).unwrap();
+        assert_eq!(check().unwrap(), Some((2, h2)), "tail is not covered");
+        let mut incomplete = bytes;
+        incomplete.pop();
+        std::fs::write(&log, &incomplete).unwrap();
+        assert!(check().unwrap_err().to_string().contains("DamagedTail"));
     }
 
     #[test]
