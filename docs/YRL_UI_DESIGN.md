@@ -2,7 +2,7 @@
 
 Срез исходников b49d5c2. [Макет пяти рабочих пространств](ux/yrl-workspaces.html)
 открывается локально. Он не подключается к сервисам. См. также
-[продуктовый roadmap](YRL_PRODUCT_ROADMAP.md).
+[продуктовый roadmap](YRL_PRODUCT_ROADMAP.md) · [визуальный эталон Node](YRL_VISUAL_IDENTITY.md).
 
 ## Что есть сейчас
 

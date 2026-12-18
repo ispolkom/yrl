@@ -2,9 +2,9 @@
 <html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>YRL — дизайн пяти рабочих пространств</title>
 <style>
-:root{color-scheme:dark;--bg:#0e151d;--pane:#151f29;--line:#354653;--text:#f0f5f8;--muted:#b7c8d2;--mint:#89e1c0;--amber:#ffd182;--rail:#111b23}
+:root{color-scheme:dark;--bg:#0d1117;--pane:#161b22;--line:#343c46;--text:#e6edf3;--muted:#a6b0bd;--mint:#00d4aa;--amber:#ff794b;--rail:#0d1117}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:16px/1.5 system-ui,sans-serif}
-main{width:min(1080px,100% - 32px);margin:38px auto 70px}header{margin-bottom:24px}h1{font-size:clamp(35px,8vw,72px);line-height:1;letter-spacing:-.05em;margin:.26em 0}p{margin:.5em 0}.muted{color:var(--muted)}
+main{width:min(1080px,100% - 32px);margin:38px auto 70px}header{margin-bottom:24px}.brand{display:flex;align-items:center;gap:12px}.brand img{width:64px;height:64px;object-fit:contain;flex:none}.brand strong{font-size:1.04rem;letter-spacing:.02em}h1{font-size:clamp(35px,8vw,72px);line-height:1;letter-spacing:-.05em;margin:.26em 0}p{margin:.5em 0}.muted{color:var(--muted)}
 .badge{font-size:.77rem;letter-spacing:.11em;text-transform:uppercase;font-weight:700;color:var(--mint)} nav{display:flex;gap:8px;flex-wrap:wrap;margin:20px 0}
 a{color:var(--mint)}nav a,.tag{border:1px solid var(--line);border-radius:8px;padding:5px 10px;text-decoration:none}
 a:focus-visible,summary:focus-visible{outline:2px solid var(--amber);outline-offset:3px}
@@ -22,7 +22,7 @@ details{margin-top:12px;color:var(--muted)}summary{cursor:pointer;color:var(--mi
 @media print{body{background:white;color:#101719}main{width:100%;margin:0}.muted,details{color:#31404a}.window,.phone,.side,.terminal{background:white;color:#101719}.badge,a,.sel,summary{color:#0d5242}.warning{color:#734404}section{break-inside:avoid}}
 </style></head>
 <body><main>
-<header><div class="badge">YANDI REMOTE LINK / ДИЗАЙН-КОНЦЕПЦИЯ</div>
+<header><div class="brand"><img src="yandi-node-logo.png" alt="" width="64" height="64"><div><strong>YANDI Remote Link</strong><div class="badge">YRL / ДИЗАЙН-КОНЦЕПЦИЯ</div></div></div>
 <h1>Сначала устройство.<br>Потом действие.</h1>
 <p class="muted">Пять интерфейсов, одна модель подключения. Здесь только макеты и искусственные данные, не скриншоты готового продукта.</p>
 <nav aria-label="Площадки"><a href="#windows">Windows 11</a><a href="#android">Android</a><a href="#linux">Linux Desktop</a><a href="#debian">Debian Server</a><a href="#winserver">Windows Server</a></nav>
@@ -59,5 +59,5 @@ operator@lab:~$ ▋</div>
 <div class="window"><div class="bar"><strong>YRL · Управление Windows Server</strong><span class="warning">Предпросмотр без серверных служб</span></div>
 <div class="work"><div class="tabs"><span class="sel">Обзор</span><span>Устройства</span><span>Audit</span><span>Обновление</span></div>
 <div class="two"><div class="card"><h3>Доступ</h3><p>Политику не удалось подтвердить.<br>Изменения недоступны.</p></div><div class="card"><h3>Перед первым запуском</h3><p>Удостоверения служб → политика WFP → Audit → проверка запуска.</p></div></div></div></div></section>
-<footer class="muted small">YRL / EXPERT-010. Макеты не выполняют сетевых запросов и не меняют данные.</footer>
+<footer class="muted small">YRL / EXPERT-010. Визуальный эталон: YANDI Node. Макеты не выполняют сетевых запросов и не меняют данные.</footer>
 </main></body></html>
