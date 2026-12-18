@@ -5,7 +5,7 @@ import android.app.AlertDialog
 import android.content.Intent
 import android.net.Uri
 import android.provider.OpenableColumns
-import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -42,7 +42,23 @@ class MainActivity : Activity() {
     private var desiredCols = 80
     private var selected = -1
     private var pendingRemote = byteArrayOf()
-    private var isDark = false
+    private var isDark = true
+    private val pageColor get() = if (isDark) 0xff0d1117.toInt() else 0xfff6f8fb.toInt()
+    private val brandHeadingColor get() = if (isDark) 0xffe6edf3.toInt() else 0xff162033.toInt()
+    private val captionColor get() = if (isDark) 0xffb3bdc7.toInt() else 0xff404c5d.toInt()
+    private fun dp(value: Int) = (value * resources.displayMetrics.density + 0.5f).toInt()
+    private fun brandMark(size: Int) = ImageView(this).apply {
+        layoutParams = LinearLayout.LayoutParams(dp(size), dp(size))
+        background = GradientDrawable().apply {
+            setColor(0xff0d1117.toInt())
+            cornerRadius = dp(8).toFloat()
+        }
+        val pad = dp(if (size <= 40) 3 else 8)
+        setPadding(pad, pad, pad, pad)
+        scaleType = ImageView.ScaleType.FIT_CENTER
+        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        setImageResource(R.drawable.yandi_mark)
+    }
     private var diagnostic = "Ready"
     @Volatile private var transfer = 0L
     private var transferTemp: File? = null
@@ -62,16 +78,32 @@ class MainActivity : Activity() {
                 .setPositiveButton("Close") { _, _ -> finish() }.show()
             return
         }
-        isDark = getPreferences(0).getBoolean("dark", false)
+        isDark = getPreferences(0).getBoolean("dark", true)
         showServers()
     }
     private fun panel(title: String, scrollBody: Boolean = true) {
         fileViewGeneration++
         terminalView = null
-        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(if (isDark) 0xff111827.toInt() else 0xfff6f8fb.toInt()) }
+        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(pageColor) }
         panelRoot = root
-        val bar = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(16, 14, 16, 14) }
-        val heading = TextView(this).apply { text = title; textSize = 22f; setTextColor(if (isDark) Color.WHITE else 0xff162033.toInt()); layoutParams = LinearLayout.LayoutParams(0, -2, 1f) }
+        val bar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(12), dp(6), dp(12), dp(6))
+            setBackgroundColor(if (isDark) 0xff161b22.toInt() else 0xffeef2f6.toInt())
+        }
+        bar.addView(brandMark(36))
+        val heading = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(8) }
+            addView(TextView(this@MainActivity).apply {
+                setText(R.string.yrl_app_name); textSize = 12f; setTextColor(captionColor)
+            })
+            addView(TextView(this@MainActivity).apply {
+                text = title; textSize = 19f; setTextColor(brandHeadingColor)
+                if (android.os.Build.VERSION.SDK_INT >= 28) isAccessibilityHeading = true
+            })
+        }
         bar.addView(heading)
         val home = Button(this).apply { text = "Servers"; setOnClickListener { showServers() } }
         bar.addView(home); root.addView(bar)
@@ -80,11 +112,11 @@ class MainActivity : Activity() {
         root.addView(content, LinearLayout.LayoutParams(-1, 0, 1f))
         setContentView(root)
     }
-    private fun label(s: String): TextView = TextView(this).apply { text = s; textSize = 15f; setTextColor(if (isDark) Color.LTGRAY else Color.DKGRAY); setPadding(0, 12, 0, 8); body.addView(this) }
+    private fun label(s: String): TextView = TextView(this).apply { text = s; textSize = 15f; setTextColor(captionColor); setPadding(0, 12, 0, 8); body.addView(this) }
     private fun button(s: String, action: () -> Unit) { body.addView(Button(this).apply { text = s; setOnClickListener { action() } }, LinearLayout.LayoutParams(-1, -2)) }
     private fun field(hint: String, value: String = "", password: Boolean = false): EditText {
         label(hint)
-        val e = EditText(this).apply { setSingleLine(true); setText(value); if (password) inputType = 129 }
+        val e = EditText(this).apply { setSingleLine(true); setTextColor(brandHeadingColor); setText(value); if (password) inputType = 129 }
         body.addView(e); return e
     }
     private fun message(s: String) = Toast.makeText(this, s, Toast.LENGTH_SHORT).show()
@@ -96,7 +128,7 @@ class MainActivity : Activity() {
     private fun port(s: String, optional: Boolean) = s.toIntOrNull()?.takeIf { it in (if (optional) 0 else 1)..65535 }
 
     private fun showServers() {
-        panel("YRL · Servers")
+        panel("Servers")
         if (handle != 0L && selected in 0 until profiles().length()) button("Active session") { showSession() }
         if (state.optString("identity").isEmpty()) {
             label("This device has no YRL identity. Generate it, then authorize its public key through the existing server enrollment procedure.")
@@ -117,6 +149,7 @@ class MainActivity : Activity() {
         if (handle != 0L) button("Active session") { showSession() }
         button("Security settings") { showSecurity() }
         button("Diagnostics") { showDiagnostics() }
+        button(getString(R.string.yrl_about_title)) { showAbout() }
     }
     private fun showEdit(index: Int) {
         val p = if (index >= 0) profile(index) else JSONObject()
@@ -544,6 +577,14 @@ class MainActivity : Activity() {
         File(temp.absolutePath + ".yrl-part").delete()
     }
     private fun showSecurity() { panel("Security"); label("Device wrapping key: ${if (store.hardwareBacked()) "hardware-backed Keystore" else "software or unverified Keystore"}"); label("X25519 key is exportable while the session runs. No hardware X25519 claim."); button(if (isDark) "Light theme" else "Dark theme") { isDark = !isDark; getPreferences(0).edit().putBoolean("dark", isDark).apply(); showSecurity() } }
+    private fun showAbout() {
+        panel(getString(R.string.yrl_about_title))
+        body.addView(brandMark(88).apply {
+            (layoutParams as LinearLayout.LayoutParams).gravity = Gravity.CENTER_HORIZONTAL
+        })
+        label(getString(R.string.yrl_app_name) + " (YRL)")
+        label(getString(R.string.yrl_about_description))
+    }
     private fun showDiagnostics() { panel("Diagnostics"); label(diagnostic); if (handle > 0L) label(NativeBridge.diagnostics(handle)); label("No passwords, keys or peer payloads are logged."); button("Back") { showServers() } }
     private fun hexToBytes(s: String): ByteArray = ByteArray(s.length / 2) { i -> ((s[i * 2].digitToInt(16) shl 4) or s[i * 2 + 1].digitToInt(16)).toByte() }
     override fun onDestroy() {

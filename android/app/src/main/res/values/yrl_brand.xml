@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="yrl_app_name">YANDI Remote Link</string>
+    <string name="yrl_about_title">About YRL</string>
+    <string name="yrl_about_description">Remote access client · preview</string>
+    <color name="yrl_badge_background">#0D1117</color>
+</resources>
