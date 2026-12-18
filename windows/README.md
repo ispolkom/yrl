@@ -1,6 +1,10 @@
 # YRL Windows client preview
 
-For isolated guest diagnosis, run `Inspect-Guest.ps1` to collect OS, Secure Boot, TPM specification, .NET Desktop 8 and VC++ runtime status. Run `Verify-Preview.ps1` from the package directory to copy every file listed in `SHA256SUMS` into a fresh user directory, verify both copies and probe the loaded YRL DLL. Review inventory output before sharing it because it can identify the guest.
+For isolated guest diagnosis, run `Inspect-Guest.ps1` from the trusted
+source checkout to collect OS, Secure Boot, TPM specification, .NET Desktop
+8 and VC++ runtime status. Review the output before sharing it because it
+can identify the guest. The packaged preview does not ship scripts that
+both check and execute its contents.
 
 This is an **unsigned, incomplete preview** of the graphical Windows client. It contains `Yrl.Client.exe` and `yrl_windows.dll`; keep them in the same directory. It requires Windows 10/11 x64 with the [.NET 8 Desktop Runtime](https://dotnet.microsoft.com/en-us/download/dotnet/8.0) and the [Microsoft Visual C++ v14 Redistributable (x64)](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist?view=msvc-170). The native DLL failed to load on a clean Windows 11 installation without `VCRUNTIME140.dll`; see the [WINDOWS-001 acceptance report](../docs/WINDOWS_001_ACCEPTANCE.md). No Windows server is included.
 
@@ -36,8 +40,21 @@ managed assembly, runtime and dependency manifests, and Rust bridge)
 without executing the kit. Check in a stable local directory you
 control. Do not use a digest calculated from the same untrusted
 download as proof of authenticity. This does not replace signed
-release provenance. The existing PowerShell lab script is a *subsequent*
-runtime check for verified bytes; it executes the preview.
+release provenance.
+
+To prepare a fresh lab copy without running anything, use an existing,
+private parent directory outside the package:
+
+```powershell
+python tools/windows_preview_inventory.py stage C:\path\to\preview C:\trusted-lab-parent --expected-manifest-sha256 $approvedSha256
+```
+
+The command verifies before copying, checks the exact new copy again,
+and reports only the staged path. It neither creates shortcuts nor
+launches the client. A normal test launch is a separate choice after
+verifying package provenance and Windows prerequisites. The source and
+parent must remain under your control during the check and copy; this is
+not protection against concurrent changes by another local user.
 
 The next installer acceptance gate is a per-user Windows x64 install
 from an independently verified package: check the .NET 8 Desktop

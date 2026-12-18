@@ -1,15 +1,18 @@
 #!/usr/bin/env python3
 """Offline inventory for the flat, framework-dependent Windows preview.
 
-Check an already extracted, quiescent directory. No archive extraction,
+Check an already extracted, quiescent directory. Optionally copy the pinned
+payload to a fresh lab directory and reverify it. No archive extraction,
 application launch, installation or publisher authentication.
 """
 import argparse
 import hashlib
 from pathlib import Path
 import re
+import shutil
 import stat
 import sys
+import tempfile
 
 MANIFEST = "SHA256SUMS"
 MAX_FILES = 256
@@ -102,7 +105,7 @@ def parse(data):
     return result
 
 
-def verify(root, expected):
+def verified_files(root, expected):
     if not DIGEST.fullmatch(expected):
         raise ValueError("supply the independently obtained lowercase manifest SHA-256")
     files = inventory(root, has_manifest=True)
@@ -118,7 +121,33 @@ def verify(root, expected):
     for name in sorted(records):
         if file_digest(files[name]) != records[name]:
             raise ValueError(f"payload SHA-256 differs: {name!r}")
-    return len(files)
+    return files
+
+
+def verify(root, expected):
+    return len(verified_files(root, expected))
+
+
+def stage(root, parent, expected):
+    files = verified_files(root, expected)
+    if not stat.S_ISDIR(reject_link(parent).st_mode):
+        raise ValueError("stage parent must be an existing directory")
+    root, parent = root.resolve(strict=True), parent.resolve(strict=True)
+    if parent == root or root in parent.parents:
+        raise ValueError("stage parent must be outside the source package")
+    # Unique directory, no reuse of an installation or a profile directory.
+    destination = Path(tempfile.mkdtemp(prefix="yrl-preview-", dir=parent))
+    try:
+        # Keep a canonical manifest beside the exact verified file set, then
+        # validate the copy rather than assuming a successful write is enough.
+        for name in sorted((*files, MANIFEST)):
+            with (root / name).open("rb") as source, (destination / name).open("xb") as target:
+                shutil.copyfileobj(source, target, 1024 * 1024)
+        verify(destination, expected)
+    except (OSError, ValueError):
+        shutil.rmtree(destination)
+        raise
+    return destination
 
 
 def main():
@@ -128,11 +157,18 @@ def main():
     verifier = commands.add_parser("verify")
     verifier.add_argument("directory", type=Path)
     verifier.add_argument("--expected-manifest-sha256", required=True)
+    staging = commands.add_parser("stage")
+    staging.add_argument("directory", type=Path)
+    staging.add_argument("parent", type=Path)
+    staging.add_argument("--expected-manifest-sha256", required=True)
     args = parser.parse_args()
     try:
         if args.action == "create":
             count, digest = create(args.directory)
             print(f"preview manifest: {count} payload files; sha256={digest}")
+        elif args.action == "stage":
+            path = stage(args.directory, args.parent, args.expected_manifest_sha256)
+            print(f"preview copy verified; no launch: {path}")
         else:
             count = verify(args.directory, args.expected_manifest_sha256)
             print(f"preview inventory: {count} payload files verified (not publisher authentication)")

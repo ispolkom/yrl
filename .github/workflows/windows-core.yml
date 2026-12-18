@@ -75,7 +75,6 @@ jobs:
           dotnet publish windows/Yrl.Client/Yrl.Client.csproj -c Release -r win-x64 --self-contained false -o $packageDir
           Copy-Item (Join-Path $env:CARGO_TARGET_DIR 'x86_64-pc-windows-msvc/release/yrl_windows.dll') $packageDir
           Copy-Item windows/README.md (Join-Path $packageDir 'README.md')
-          Copy-Item windows/lab/*.ps1 $packageDir
           $smoke = Start-Process -FilePath (Join-Path $packageDir 'Yrl.Client.exe') -ArgumentList '--selftest-identity' -Wait -PassThru
           if ($smoke.ExitCode -ne 0) { throw "Windows identity smoke test failed: $($smoke.ExitCode)" }
           python tools/build_manifest.py create --artifact (Join-Path $packageDir 'yrl_windows.dll') --probe (Join-Path $packageDir 'Yrl.Client.exe') --role windows-client --expected-features '' --output (Join-Path $packageDir 'build-capabilities.json')

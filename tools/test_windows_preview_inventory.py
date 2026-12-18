@@ -2,6 +2,7 @@ import hashlib
 from pathlib import Path
 import tempfile
 import unittest
+from unittest import mock
 
 import windows_preview_inventory as inventory
 
@@ -86,6 +87,51 @@ class InventoryTests(unittest.TestCase):
             self.skipTest("symlink creation unavailable")
         with self.assertRaisesRegex(ValueError, "links and reparse points"):
             inventory.create(self.root)
+
+    def staging_parent(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        return Path(temp.name)
+
+    def test_verified_copy_is_new_and_executable_is_not_launched(self):
+        parent = self.staging_parent()
+        # The fixture .exe is deliberately not a program.
+        count, digest = inventory.create(self.root)
+        prior = (self.root / "Yrl.Client.exe").read_bytes()
+        first = inventory.stage(self.root, parent, digest)
+        second = inventory.stage(self.root, parent, digest)
+        self.assertNotEqual(first, second)
+        self.assertEqual(inventory.verify(first, digest), count)
+        self.assertEqual(inventory.verify(second, digest), count)
+        self.assertEqual((self.root / "Yrl.Client.exe").read_bytes(), prior)
+
+    def test_stage_refuses_wrong_pin_before_creating_directory(self):
+        parent = self.staging_parent()
+        _, digest = inventory.create(self.root)
+        wrong = ("0" if digest[0] != "0" else "1") + digest[1:]
+        with self.assertRaisesRegex(ValueError, "differs from expected"):
+            inventory.stage(self.root, parent, wrong)
+        self.assertEqual(list(parent.iterdir()), [])
+
+    def test_stage_refuses_parent_inside_source(self):
+        _, digest = inventory.create(self.root)
+        with self.assertRaisesRegex(ValueError, "outside the source"):
+            inventory.stage(self.root, self.root, digest)
+        self.assertEqual(inventory.verify(self.root, digest), len(inventory.REQUIRED))
+
+    def test_failed_copy_is_not_left_as_a_verified_stage(self):
+        parent = self.staging_parent()
+        _, digest = inventory.create(self.root)
+        copy = inventory.shutil.copyfileobj
+        def corrupt(source, target, length):
+            copy(source, target, length)
+            if Path(target.name).name == "Yrl.Client.dll":
+                target.write(b"synthetic damaged copy")
+        with mock.patch.object(inventory.shutil, "copyfileobj", side_effect=corrupt):
+            with self.assertRaisesRegex(ValueError, "payload SHA-256"):
+                inventory.stage(self.root, parent, digest)
+        self.assertEqual(list(parent.iterdir()), [])
+        self.assertEqual(inventory.verify(self.root, digest), len(inventory.REQUIRED))
 
 
 if __name__ == "__main__":
