@@ -395,9 +395,9 @@ class MainActivity : Activity() {
             return
         }
         val path = String(dir, StandardCharsets.UTF_8)
-        val pathDisplay = if (path.toByteArray(StandardCharsets.UTF_8).contentEquals(dir)) path else "0x${hex(dir)}"
+        val pathDisplay = remoteFileLabel(dir)
         label("Directory: $pathDisplay")
-        val goTo = field("Go to directory", if (pathDisplay.startsWith("0x")) "" else pathDisplay)
+        val goTo = field("Go to directory", if (pathDisplay == path) path else "")
         button("Open directory") {
             val requested = goTo.text.toString()
             if (requested.isNotEmpty() && requested.toByteArray(StandardCharsets.UTF_8).size <= 4096) navigateRemote(requested.toByteArray(StandardCharsets.UTF_8))
@@ -439,13 +439,13 @@ class MainActivity : Activity() {
                     if (parts.size != 5) continue
                     val name = try { hexToBytes(parts[1]) } catch (_: Exception) { continue }
                     val rawPath = joinRemote(dir, name)
-                    val display = String(name, StandardCharsets.UTF_8).let { if (it.toByteArray(StandardCharsets.UTF_8).contentEquals(name)) it else "0x${parts[1]}" }
+                    val display = remoteFileLabel(name)
                     val kind = parts[0]
                     val size = parts[2].toLongOrNull() ?: 0L
                     val entry = Button(this).apply {
                         text = "${if (kind == "d") "▣" else "▫"} $display  ·  $size B"
-                        setOnClickListener { if (kind == "d") navigateRemote(rawPath) else showFileActions(rawPath, display, kind) }
-                        setOnLongClickListener { showFileActions(rawPath, display, kind); true }
+                        setOnClickListener { if (kind == "d") navigateRemote(rawPath) else showFileActions(rawPath, name, display, kind) }
+                        setOnLongClickListener { showFileActions(rawPath, name, display, kind); true }
                     }
                     body.addView(entry, LinearLayout.LayoutParams(-1, -2))
                 }
@@ -470,7 +470,7 @@ class MainActivity : Activity() {
     private fun mutateRemote(action: () -> Int) {
         worker.execute { val code = action(); ui.post { if (alive.get()) { if (code == 0) showFiles() else message("Remote operation refused ($code)") } } }
     }
-    private fun showFileActions(path: ByteArray, display: String, kind: String) {
+    private fun showFileActions(path: ByteArray, name: ByteArray, display: String, kind: String) {
         val shownSession = handle
         val actions = arrayOf(if (kind == "d") "Open" else "Download", "Rename", "Delete")
         AlertDialog.Builder(this).setTitle(display).setItems(actions) { _, which ->
@@ -481,7 +481,7 @@ class MainActivity : Activity() {
                     if (kind != "f") { message("Select a regular file to download"); return@setItems }
                     chooseDocument(DocumentDirection.DOWNLOAD, path, Intent(Intent.ACTION_CREATE_DOCUMENT)
                         .setType("application/octet-stream").addCategory(Intent.CATEGORY_OPENABLE)
-                        .putExtra(Intent.EXTRA_TITLE, display))
+                        .putExtra(Intent.EXTRA_TITLE, suggestedDocumentName(name)))
                 }
                 1 -> askName("New name") { name ->
                     val parent = path.dropLastWhile { it != 47.toByte() }.toByteArray()
