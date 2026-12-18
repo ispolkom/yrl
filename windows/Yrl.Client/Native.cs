@@ -12,16 +12,39 @@ internal static class Native
     private static readonly object LoadLock = new();
     private static IntPtr LoadedHandle;
 
+    // Restrict only this explicit load, not the process-wide search policy.
+    private const uint SearchDllLoadDirectory = 0x00000100;
+    private const uint SearchSystem32 = 0x00000800;
+
+    internal sealed class BridgeLoadException(int code) : Exception
+    {
+        internal int Win32Code { get; } = code;
+    }
+
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    [DllImport("kernel32.dll", EntryPoint = "LoadLibraryExW", CharSet = CharSet.Unicode,
+        ExactSpelling = true, SetLastError = true)]
+    private static extern IntPtr LoadLibraryEx(string path, IntPtr reserved, uint flags);
+
+    internal static IntPtr EnsureBridgeLoaded()
+    {
+        lock (LoadLock)
+        {
+            if (LoadedHandle != IntPtr.Zero) return LoadedHandle;
+            var handle = LoadLibraryEx(NativePath, IntPtr.Zero, SearchDllLoadDirectory | SearchSystem32);
+            if (handle == IntPtr.Zero)
+                throw new BridgeLoadException(Marshal.GetLastPInvokeError());
+            LoadedHandle = handle;
+            return handle;
+        }
+    }
+
     static Native()
     {
         NativeLibrary.SetDllImportResolver(typeof(Native).Assembly, (name, assembly, searchPath) =>
         {
             if (name != "yrl_windows.dll") return IntPtr.Zero;
-            lock (LoadLock)
-            {
-                if (LoadedHandle == IntPtr.Zero) LoadedHandle = NativeLibrary.Load(NativePath);
-                return LoadedHandle;
-            }
+            return EnsureBridgeLoaded();
         });
     }
 

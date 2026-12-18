@@ -15,6 +15,7 @@ public partial class MainWindow : Window
         InitializeComponent();
         try
         {
+            Native.EnsureBridgeLoaded();
             var secret = IdentityStore.LoadOrCreate();
             try
             {
@@ -24,6 +25,15 @@ public partial class MainWindow : Window
                 _identityReady = true;
             }
             finally { CryptographicOperations.ZeroMemory(secret); }
+        }
+        catch (Native.BridgeLoadException e)
+        {
+            Status.Text = e.Win32Code switch
+            {
+                126 => "Не найден компонент YRL или его зависимость. Проверьте комплект и Visual C++ x64.",
+                193 => "Компонент YRL не подходит этой сборке. Проверьте комплект Windows x64.",
+                _ => "Не удалось загрузить компонент YRL. Подключение запрещено."
+            };
         }
         catch
         {

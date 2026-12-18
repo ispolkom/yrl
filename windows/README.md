@@ -8,6 +8,31 @@ The current window can create a device identity, check an already configured Gat
 
 The private device key is wrapped by user-scoped Windows DPAPI in `%LOCALAPPDATA%\YRL\identity.dpapi`. The Rust client's cryptographic-profile history is stored separately in `%LOCALAPPDATA%\YRL\profile_floor.dpapi`. DPAPI wrapping does not prove hardware-backed storage. Back up these files according to your security policy; deleting the profile history can reset a local downgrade floor. The program refuses a corrupt existing identity file.
 
+## Package boundary
+
+The client's initial load uses the absolute path to the adjacent Rust
+bridge, with the Windows dependency search limited to the bridge
+directory and System32. It does not change the process-wide search path
+or fall back to the working directory or PATH. See Microsoft's
+[LoadLibraryExW reference](https://learn.microsoft.com/en-us/windows/win32/api/libloaderapi/nf-libloaderapi-loadlibraryexw).
+This is not protection against a modified installation directory or
+already loaded modules, and does not authenticate the publisher.
+
+If the bridge cannot load, login and gateway probing stay disabled. A
+missing dependency reports the package and VC++ x64 prerequisites
+instead of reporting a lost device key. The startup check does not create
+or load the device identity on this error path.
+
+The next installer acceptance gate is a per-user Windows x64 install
+from an independently verified package: check the .NET 8 Desktop
+Runtime and VC++ x64 prerequisites, use the bundled YANDI mark for
+application and installer, and keep installed binaries separate from
+the DPAPI identity and profile floor. Upgrade and uninstall must not
+alter either DPAPI file. Validate install, launch, upgrade and removal
+under an ordinary user without elevation, services, PATH changes or
+silent dependency downloads. Until then the unsigned portable directory
+is not an installed release.
+
 ## Windows notification area
 
 The running client shows the existing YANDI icon and the name **YANDI Remote
