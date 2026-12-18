@@ -31,6 +31,7 @@
       </WrapPanel>
     </StackPanel>
     <ListView Grid.Row="2" x:Name="DirectoryRows" SelectionMode="Single"
+              ItemContainerStyle="{DynamicResource NodeDirectoryRowStyle}"
               AutomationProperties.Name="Содержимое каталога на сервере"
               SelectionChanged="Rows_SelectionChanged" MouseDoubleClick="Rows_DoubleClick">
       <ListView.View>
