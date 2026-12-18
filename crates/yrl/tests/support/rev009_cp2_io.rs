@@ -13,10 +13,38 @@ const ODD: &CStr = c"state.1";
 const GATE: &CStr = c"activation.lock";
 const STAGING: &CStr = c".stage";
 
+// A concurrently spawned test subprocess can briefly hold inherited
+// descriptions before exec closes them. Serialize only these fixture
+// tests; real permit ownership across fork remains a CP3 requirement.
+static IO_TESTS: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 struct FixtureDir(File);
 
 fn invalid(msg: &'static str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, msg)
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum PublishStep {
+    WriteStaging,
+    SyncStaging,
+    VerifyStaging,
+    Rename,
+    SyncDirectory,
+    VerifyPublished,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Outcome {
+    TargetNotReplaced,
+    PossiblyPublished,
+}
+
+#[derive(Debug)]
+struct PublishError {
+    outcome: Outcome,
+    step: PublishStep,
+    source: io::Error,
 }
 
 impl FixtureDir {
@@ -72,32 +100,73 @@ impl FixtureDir {
     // Test writer: one writer, controlled temporary directory, no
     // concurrency contract for publication and no automatic recovery.
     fn publish(&self, name: &CStr, bytes: &[u8]) -> io::Result<()> {
+        self.publish_with(name, bytes, |_| Ok(()))
+            .map_err(|error| error.source)
+    }
+
+    fn publish_with(
+        &self,
+        name: &CStr,
+        bytes: &[u8],
+        mut before: impl FnMut(PublishStep) -> io::Result<()>,
+    ) -> Result<(), PublishError> {
+        use Outcome::{PossiblyPublished, TargetNotReplaced};
+        use PublishStep::*;
+        let error = |outcome, step, source| PublishError {
+            outcome,
+            step,
+            source,
+        };
         if ![FENCE, EVEN, ODD].contains(&name) || bytes.len() > MAX_RECORD {
-            return Err(invalid("invalid fixture publication"));
+            return Err(error(
+                TargetNotReplaced,
+                WriteStaging,
+                invalid("invalid fixture publication"),
+            ));
         }
-        let mut staging = self.file(STAGING, libc::O_WRONLY | libc::O_CREAT | libc::O_EXCL)?;
+        let mut staging = self
+            .file(STAGING, libc::O_WRONLY | libc::O_CREAT | libc::O_EXCL)
+            .map_err(|e| error(TargetNotReplaced, WriteStaging, e))?;
         let dir = self.0.as_raw_fd();
         let before_rename = (|| {
-            staging.write_all(bytes)?;
-            staging.sync_all()?;
-            if self.read(STAGING)? != bytes {
-                return Err(invalid("staging readback differs"));
-            }
-            if unsafe { libc::renameat(dir, STAGING.as_ptr(), dir, name.as_ptr()) } != 0 {
-                return Err(io::Error::last_os_error());
-            }
-            Ok(())
+            let mut run = |step, op: &mut dyn FnMut() -> io::Result<()>| {
+                before(step)
+                    .and_then(|_| op())
+                    .map_err(|e| error(TargetNotReplaced, step, e))
+            };
+            run(WriteStaging, &mut || staging.write_all(bytes))?;
+            run(SyncStaging, &mut || staging.sync_all())?;
+            run(VerifyStaging, &mut || {
+                if self.read(STAGING)? != bytes {
+                    return Err(invalid("staging readback differs"));
+                }
+                Ok(())
+            })?;
+            run(Rename, &mut || {
+                if unsafe { libc::renameat(dir, STAGING.as_ptr(), dir, name.as_ptr()) } != 0 {
+                    return Err(io::Error::last_os_error());
+                }
+                Ok(())
+            })
         })();
         if before_rename.is_err() {
             unsafe { libc::unlinkat(dir, STAGING.as_ptr(), 0) };
             return before_rename;
         }
-        // Once rename succeeded, an error is not proof of rollback.
-        self.0.sync_all()?;
-        if self.read(name)? != bytes {
-            return Err(invalid("published bytes differ on readback"));
-        }
-        Ok(())
+
+        // Do not unlink the target, restore old bytes, or proceed with
+        // admission after an error on the far side of the rename.
+        before(SyncDirectory)
+            .and_then(|_| self.0.sync_all())
+            .map_err(|e| error(PossiblyPublished, SyncDirectory, e))?;
+        before(VerifyPublished)
+            .and_then(|_| {
+                if self.read(name)? != bytes {
+                    return Err(invalid("published bytes differ on readback"));
+                }
+                Ok(())
+            })
+            .map_err(|e| error(PossiblyPublished, VerifyPublished, e))
     }
 
     fn snapshot(&self, after_preflight: impl FnOnce()) -> io::Result<fence::FenceObservation> {
@@ -169,6 +238,7 @@ fn prepared() -> (tempfile::TempDir, FixtureDir, Vec<u8>, Vec<u8>) {
 
 #[test]
 fn reads_a_complete_synthetic_snapshot_and_requires_evidence() {
+    let _serial = IO_TESTS.lock().unwrap_or_else(|e| e.into_inner());
     let (_path, dir, open, _) = prepared();
     assert_eq!(dir.read(FENCE).unwrap(), open);
     assert_eq!(
@@ -179,6 +249,7 @@ fn reads_a_complete_synthetic_snapshot_and_requires_evidence() {
 
 #[test]
 fn reopened_name_observes_closed_between_preflight_and_lock() {
+    let _serial = IO_TESTS.lock().unwrap_or_else(|e| e.into_inner());
     let (_path, dir, _, closed) = prepared();
     let result = dir
         .snapshot(|| dir.publish(FENCE, &closed).unwrap())
@@ -192,6 +263,7 @@ fn reopened_name_observes_closed_between_preflight_and_lock() {
 
 #[test]
 fn exclusive_lock_prevents_structural_read_until_released() {
+    let _serial = IO_TESTS.lock().unwrap_or_else(|e| e.into_inner());
     let (_path, dir, _, _) = prepared();
     let exclusive = dir.file(GATE, libc::O_RDWR).unwrap();
     assert_eq!(
@@ -211,6 +283,7 @@ fn exclusive_lock_prevents_structural_read_until_released() {
 
 #[test]
 fn missing_inconsistent_and_oversized_fixture_records_stop() {
+    let _serial = IO_TESTS.lock().unwrap_or_else(|e| e.into_inner());
     let (_path, dir) = fixture();
     assert_eq!(
         dir.snapshot(|| {}).unwrap_err().kind(),
@@ -231,6 +304,7 @@ fn missing_inconsistent_and_oversized_fixture_records_stop() {
 
 #[test]
 fn evidence_fixture_is_examined_under_sh_and_cannot_override_reopened_closed() {
+    let _serial = IO_TESTS.lock().unwrap_or_else(|e| e.into_inner());
     use super::external_evidence::{compare, external_bootstrap, Finding};
     let (_path, dir, _, closed) = prepared();
     let proof = external_bootstrap();
@@ -289,16 +363,25 @@ fn exec_observer_child() {
 
 #[test]
 fn activation_lock_stays_with_parent_after_exec() {
+    let _serial = IO_TESTS.lock().unwrap_or_else(|e| e.into_inner());
     use std::{env, process::Command};
     let (path, dir, _, _) = prepared();
     let reader = dir.file(GATE, libc::O_RDONLY).unwrap();
-    assert_eq!(unsafe { libc::flock(reader.as_raw_fd(), libc::LOCK_SH | libc::LOCK_NB) }, 0);
+    assert_eq!(
+        unsafe { libc::flock(reader.as_raw_fd(), libc::LOCK_SH | libc::LOCK_NB) },
+        0
+    );
     for fd in [&dir.0, &reader] {
         let flags = unsafe { libc::fcntl(fd.as_raw_fd(), libc::F_GETFD) };
         assert!(flags >= 0 && flags & libc::FD_CLOEXEC != 0);
     }
     let output = Command::new(env::current_exe().unwrap())
-        .args(["--ignored", "--exact", "linux_io::exec_observer_child", "--nocapture"])
+        .args([
+            "--ignored",
+            "--exact",
+            "linux_io::exec_observer_child",
+            "--nocapture",
+        ])
         .env_clear()
         .env("YRL_TEST_CP2_EXEC_PATH", path.path())
         .env("YRL_TEST_CP2_EXEC_DIR_FD", dir.0.as_raw_fd().to_string())
@@ -329,6 +412,7 @@ fn activation_lock_stays_with_parent_after_exec() {
 
 #[test]
 fn remaining_independent_holder_prevents_writer_after_first_reader_leaves() {
+    let _serial = IO_TESTS.lock().unwrap_or_else(|e| e.into_inner());
     let (_path, dir, _, _) = prepared();
     let first = dir.file(GATE, libc::O_RDONLY).unwrap();
     let second = dir.file(GATE, libc::O_RDONLY).unwrap();
@@ -350,4 +434,68 @@ fn remaining_independent_holder_prevents_writer_after_first_reader_leaves() {
         unsafe { libc::flock(writer.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) },
         0
     );
+}
+
+#[test]
+fn publication_failure_labels_do_not_confuse_visible_state_with_durability() {
+    let _serial = IO_TESTS.lock().unwrap_or_else(|e| e.into_inner());
+    use Outcome::{PossiblyPublished, TargetNotReplaced};
+    use PublishStep::*;
+    const STEPS: [PublishStep; 6] = [
+        WriteStaging,
+        SyncStaging,
+        VerifyStaging,
+        Rename,
+        SyncDirectory,
+        VerifyPublished,
+    ];
+    for (index, fault) in STEPS.into_iter().enumerate() {
+        let (path, dir, open, closed) = prepared();
+        let old_lock = dir.file(GATE, libc::O_RDONLY).unwrap().metadata().unwrap();
+        let old_slots = [dir.read(EVEN).unwrap(), dir.read(ODD).unwrap()];
+        let mut visited = Vec::new();
+        let err = dir
+            .publish_with(FENCE, &closed, |step| {
+                visited.push(step);
+                if step == fault {
+                    Err(io::Error::from_raw_os_error(libc::EIO))
+                } else {
+                    Ok(())
+                }
+            })
+            .unwrap_err();
+        assert_eq!(visited, STEPS[..=index]);
+        assert_eq!(err.step, fault);
+        assert_eq!(err.source.raw_os_error(), Some(libc::EIO));
+        drop(dir);
+        let reopened = FixtureDir::open(path.path()).unwrap();
+        let new_lock = reopened
+            .file(GATE, libc::O_RDONLY)
+            .unwrap()
+            .metadata()
+            .unwrap();
+        assert_eq!(
+            (old_lock.dev(), old_lock.ino()),
+            (new_lock.dev(), new_lock.ino())
+        );
+        assert_eq!(
+            [reopened.read(EVEN).unwrap(), reopened.read(ODD).unwrap()],
+            old_slots
+        );
+        assert_eq!(
+            reopened.read(STAGING).unwrap_err().kind(),
+            io::ErrorKind::NotFound
+        );
+        if index < 4 {
+            assert_eq!(err.outcome, TargetNotReplaced);
+            assert_eq!(reopened.read(FENCE).unwrap(), open);
+        } else {
+            assert_eq!(err.outcome, PossiblyPublished);
+            assert_eq!(reopened.read(FENCE).unwrap(), closed);
+            assert_eq!(
+                reopened.snapshot(|| {}).unwrap(),
+                fence::FenceObservation::ClosedMarker
+            );
+        }
+    }
 }
