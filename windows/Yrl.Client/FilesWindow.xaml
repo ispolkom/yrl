@@ -28,7 +28,7 @@
         <Button x:Name="UpButton" Content="_Выше" Padding="9,4" Margin="7,0,0,0" Click="Up_Click" />
         <Button x:Name="RefreshButton" Content="_Обновить" Padding="9,4" Margin="7,0,0,0" Click="Refresh_Click" />
         <Button x:Name="EnterButton" Content="_Открыть папку" Padding="9,4" Margin="7,0,0,0" Click="Enter_Click" />
-        <Button x:Name="DownloadButton" Content="_Скачать…" Padding="9,4" Margin="7,0,0,0" Click="Download_Click" />
+        <Button x:Name="DownloadButton" Content="_Скачать…" ToolTipService.ShowOnDisabled="True" Padding="9,4" Margin="7,0,0,0" Click="Download_Click" />
       </WrapPanel>
     </StackPanel>
     <ListView Grid.Row="2" x:Name="DirectoryRows" SelectionMode="Single"
@@ -46,7 +46,8 @@
     <StackPanel Grid.Row="3" Margin="0,8,0,6">
       <TextBlock x:Name="Result" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
       <TextBlock x:Name="DownloadStatus" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
-      <ProgressBar x:Name="DownloadProgress" Height="7" Margin="0,5,0,0" Maximum="100"
+      <TextBlock x:Name="DownloadBytes" Visibility="Collapsed" />
+      <ProgressBar x:Name="DownloadProgress" Style="{DynamicResource NodeProgressBarStyle}" Height="7" Margin="0,5,0,0" Maximum="100"
                    Visibility="Collapsed" AutomationProperties.Name="Ход скачивания" />
       <Button x:Name="CancelDownloadButton" Content="Отменить _скачивание" Click="CancelDownload_Click"
               HorizontalAlignment="Left" Visibility="Collapsed" Margin="0,5,0,0" />

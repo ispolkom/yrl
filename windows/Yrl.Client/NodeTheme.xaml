@@ -81,6 +81,12 @@
     </Setter>
   </Style>
 
+  <Style x:Key="NodeProgressBarStyle" TargetType="{x:Type ProgressBar}">
+    <Setter Property="Background" Value="{StaticResource NodePanel}" />
+    <Setter Property="Foreground" Value="{StaticResource NodeAccent}" />
+    <Setter Property="BorderBrush" Value="{StaticResource NodeBorder}" />
+  </Style>
+
   <Style TargetType="{x:Type Button}">
     <Setter Property="Background" Value="{StaticResource NodePanel}" />
     <Setter Property="Foreground" Value="{StaticResource NodeText}" />

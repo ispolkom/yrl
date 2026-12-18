@@ -53,13 +53,15 @@ public partial class FilesWindow : Window
         UpButton.IsEnabled = available && _current is not null &&
             !_current.RawPath.AsSpan().SequenceEqual("/"u8);
         RefreshButton.IsEnabled = available;
-        DirectoryRows.IsEnabled = available;
+        // Keep the list readable and scrollable while actions are unavailable.
+        // Transfer identity is the byte path captured on Start, not later selection.
         EnterButton.IsEnabled = available &&
             DirectoryRows.SelectedItem is DisplayRow { Entry.Kind: RemoteEntryKind.Directory };
         DownloadButton.IsEnabled = available &&
             DirectoryRows.SelectedItem is DisplayRow { Entry: { Kind: RemoteEntryKind.File, Size: <= MaximumDownloadSize } };
-        if (DirectoryRows.SelectedItem is DisplayRow { Entry: { Kind: RemoteEntryKind.File, Size: > MaximumDownloadSize } })
-            Result.Text = "Этот файл больше предела предварительной версии (512 МиБ).";
+        DownloadButton.ToolTip = DirectoryRows.SelectedItem is DisplayRow
+            { Entry: { Kind: RemoteEntryKind.File, Size: > MaximumDownloadSize } }
+            ? "Этот файл больше предела предварительной версии (512 МиБ)." : null;
     }
 
     private async Task ReadAsync(byte[] path)
@@ -178,6 +180,8 @@ public partial class FilesWindow : Window
             _cancelRequested = false;
             _finishThenClose = false;
             DownloadProgress.IsIndeterminate = true;
+            DownloadBytes.Text = "";
+            DownloadBytes.Visibility = Visibility.Visible;
             DownloadProgress.Visibility = Visibility.Visible;
             CancelDownloadButton.Visibility = Visibility.Visible;
             CancelDownloadButton.IsEnabled = true;
@@ -200,7 +204,8 @@ public partial class FilesWindow : Window
                 {
                     CancelDownloadButton.IsEnabled = false;
                     DownloadProgress.IsIndeterminate = true;
-                    DownloadStatus.Text = "Завершаю сохранение…";
+                    SetDownloadStatus("Завершаю сохранение…");
+                    DownloadBytes.Text = "";
                 }
                 else if (!_cancelRequested)
                 {
@@ -208,8 +213,8 @@ public partial class FilesWindow : Window
                     if (total != 0)
                     {
                         DownloadProgress.Value = Math.Min(100.0, done * 100.0 / total);
-                        DownloadStatus.Text = done >= total ? "Проверяю полученный файл…"
-                            : $"Получено {done:N0} из {total:N0} байт…";
+                        SetDownloadStatus(done >= total ? "Проверяю полученный файл…" : "Скачиваю файл…");
+                        DownloadBytes.Text = done >= total ? "" : $"{done:N0} из {total:N0} байт";
                     }
                 }
                 await Task.Delay(150);
@@ -229,6 +234,7 @@ public partial class FilesWindow : Window
             _download = 0;
             if (!_closed)
             {
+                DownloadBytes.Visibility = Visibility.Collapsed;
                 DownloadProgress.Visibility = Visibility.Collapsed;
                 CancelDownloadButton.Visibility = Visibility.Collapsed;
                 UpdateControls();
@@ -236,10 +242,16 @@ public partial class FilesWindow : Window
         }
     }
 
+    private void SetDownloadStatus(string text)
+    {
+        if (DownloadStatus.Text != text) DownloadStatus.Text = text;
+    }
+
     private void RequestCancel()
     {
         if (_download == 0 || _cancelRequested) return;
         _cancelRequested = true;
+        DownloadBytes.Text = "";
         CancelDownloadButton.IsEnabled = false;
         try
         {
