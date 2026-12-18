@@ -7,6 +7,34 @@ namespace Yrl.Client;
 
 public partial class App : Application
 {
+    private ResourceDictionary? _nodeTheme;
+
+    private void ApplyTheme()
+    {
+        if (SystemParameters.HighContrast)
+        {
+            if (_nodeTheme is not null) Resources.MergedDictionaries.Remove(_nodeTheme);
+            _nodeTheme = null;
+        }
+        else if (_nodeTheme is null)
+        {
+            _nodeTheme = new ResourceDictionary { Source = new Uri("NodeTheme.xaml", UriKind.Relative) };
+            Resources.MergedDictionaries.Add(_nodeTheme);
+        }
+    }
+
+    private void OnSystemPreferenceChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(SystemParameters.HighContrast))
+            _ = Dispatcher.InvokeAsync(ApplyTheme);
+    }
+
+    protected override void OnExit(ExitEventArgs e)
+    {
+        SystemParameters.StaticPropertyChanged -= OnSystemPreferenceChanged;
+        base.OnExit(e);
+    }
+
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
@@ -44,6 +72,8 @@ public partial class App : Application
             }
             return;
         }
+        ApplyTheme();
+        SystemParameters.StaticPropertyChanged += OnSystemPreferenceChanged;
         new MainWindow().Show();
     }
 }

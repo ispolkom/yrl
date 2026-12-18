@@ -1,5 +1,5 @@
 <Window x:Class="Yrl.Client.MainWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Title="YANDI Remote Link (YRL)" Icon="Assets/Yrl.ico" Width="760" Height="620"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Style="{DynamicResource NodeWindowStyle}" Title="YANDI Remote Link (YRL)" Icon="Assets/Yrl.ico" Width="760" Height="620"
         MinWidth="600" MinHeight="520" Closing="Window_Closing">
   <ScrollViewer VerticalScrollBarVisibility="Auto">
     <StackPanel Margin="24" MaxWidth="650">
