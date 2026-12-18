@@ -73,3 +73,18 @@ arbitrary physical host ruleset.
 ### Broker account policy
 
 The installed Broker uses a root-owned `broker-accounts` file containing account names and rights. The login verifier file `users` remains private to Executor. The Broker checks the account policy revision against the filesystem metadata of `users` and separately checks the device's rights. Run `install.sh fix` when deploying the updated Broker unit or after a manual edit of `users`. The `yrld passwd` command refreshes an existing policy. A missing or stale policy denies Broker requests until the owner publishes the current revision.
+
+### Map interactive logins to an operating-system account
+
+The installed Executor uses privileged setup to switch to the chosen OS
+identity and then run the remote workload without those privileges. When
+Executor is running as root, a YRL login without a system-user mapping is
+refused even if the device key and password were accepted. Set the mapping
+with the last argument to `yrld passwd <state-dir> <login> <rights> <system-user>`.
+For a shell-only account, use an existing dedicated non-root OS user with
+an approved executable login shell. Do not grant the `root` right merely
+to get past an admission error.
+
+The client intentionally receives a generic login refusal. On a
+managed server the operator can check the Executor service log for the
+admission reason. Do not place passwords or private keys in diagnostics.
