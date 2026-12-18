@@ -1261,6 +1261,15 @@ impl TransferControl {
         self.notify.notify_waiters();
     }
     pub fn cancelled(&self) -> bool { self.cancelled.load(std::sync::atomic::Ordering::SeqCst) }
+    async fn wait_cancelled(&self) {
+        loop {
+            let notification = self.notify.notified();
+            tokio::pin!(notification);
+            notification.as_mut().enable();
+            if self.cancelled() { return; }
+            notification.await;
+        }
+    }
     pub fn snapshot(&self) -> (u64, u64) {
         (self.done.load(std::sync::atomic::Ordering::SeqCst), self.total.load(std::sync::atomic::Ordering::SeqCst))
     }
@@ -1269,6 +1278,23 @@ impl TransferControl {
         self.done.store(done, std::sync::atomic::Ordering::SeqCst);
     }
     fn advance(&self, bytes: u64) { self.done.fetch_add(bytes, std::sync::atomic::Ordering::SeqCst); }
+}
+
+#[cfg(test)]
+mod controlled_download_cancel_tests {
+    use super::*;
+    #[tokio::test]
+    async fn cancellation_is_visible_before_or_during_wait() {
+        let c = TransferControl::new(Some(1024));
+        c.cancel();
+        tokio::time::timeout(Duration::from_secs(1), c.wait_cancelled()).await.unwrap();
+        let c = Arc::new(TransferControl::new(Some(1024)));
+        let wait = c.clone();
+        let listener = tokio::spawn(async move { wait.wait_cancelled().await });
+        tokio::task::yield_now().await;
+        c.cancel();
+        tokio::time::timeout(Duration::from_secs(1), listener).await.unwrap().unwrap();
+    }
 }
 
 async fn transfer_recv(rx: &mut mpsc::Receiver<Frame>, control: Option<&TransferControl>, wait: Duration) -> Option<Frame> {
@@ -1441,16 +1467,24 @@ impl Client {
         let pending = PendingReply::register(&self.waiting, id, tx).await?;
         let r = async {
             let req = GetReq { id, offset: have, path: remote.to_vec() }.encode().map_err(|e| anyhow::anyhow!("{e:?}"))?;
-            self.send(&Frame::new(fw::FILE_GET, 0, req)).await?;
+            let request = Frame::new(fw::FILE_GET, 0, req);
+            if let Some(c) = control {
+                tokio::select! {
+                    biased;
+                    _ = c.wait_cancelled() => bail!("transfer cancelled"),
+                    sent = tokio::time::timeout(wait, self.send(&request)) => sent??,
+                }
+            } else {
+                self.send(&request).await?;
+            }
             let size = match transfer_recv(&mut rx, control, wait).await {
                 Some(f) if f.kind == fw::FILE_READY => split_id(&f.payload).ok().and_then(|(_, r)| r.try_into().ok()).map(u64::from_be_bytes).ok_or_else(|| anyhow::anyhow!("bad READY"))?,
                 Some(f) if f.kind == wire::ERROR => return Err(server_error(&f)),
                 _ if self.session_lost() => return Err(SessionLost.into()),
-                _ if control.is_some_and(|c| c.cancelled()) => { let _ = self.send(&Frame::new(fw::FILE_ABORT, 0, with_id(id, &[]))).await; bail!("transfer cancelled") },
+                _ if control.is_some_and(|c| c.cancelled()) => bail!("transfer cancelled"),
                 _ => bail!("no answer to the download request"),
             };
             if control.is_some_and(|c| c.max_size.is_some_and(|max| size > max)) {
-                let _ = self.send(&Frame::new(fw::FILE_ABORT, 0, with_id(id, &[]))).await;
                 bail!("download exceeds local limit")
             }
             if let Some(c) = control { c.set(have, size); }
@@ -1472,7 +1506,7 @@ impl Client {
                     Some(f) if f.kind == fw::FILE_END => break split_id(&f.payload).ok().and_then(|(_, r)| r.try_into().ok()).ok_or_else(|| anyhow::anyhow!("bad END"))?,
                     Some(f) if f.kind == wire::ERROR => return Err(server_error(&f)),
                     _ if self.session_lost() => return Err(SessionLost.into()),
-                    _ if control.is_some_and(|c| c.cancelled()) => { let _ = self.send(&Frame::new(fw::FILE_ABORT, 0, with_id(id, &[]))).await; bail!("transfer cancelled") },
+                    _ if control.is_some_and(|c| c.cancelled()) => bail!("transfer cancelled"),
                     _ => bail!("the download stopped"),
                 }
             };
@@ -1482,16 +1516,22 @@ impl Client {
             if have + got != size {
                 bail!("the file is incomplete: {} of {size} bytes", have + got);
             }
+            if control.is_some_and(|c| c.cancelled()) { bail!("transfer cancelled"); }
             let p = part.to_owned();
             let (n, h) = tokio::task::spawn_blocking(move || hash_file(&p)).await??;
             if n != size || h != want_hash {
                 let _ = std::fs::remove_file(part); // a bad partial copy is never kept: the next try starts clean
                 bail!("the downloaded file does not match its hash; discarded");
             }
+            if control.is_some_and(|c| c.cancelled()) { bail!("transfer cancelled"); }
             std::fs::rename(part, local)?;
             Ok(Transfer { bytes: got, resumed_from: have })
         }
         .await;
+        if r.is_err() && control.is_some() {
+            let abort = Frame::new(fw::FILE_ABORT, 0, with_id(id, &[]));
+            let _ = tokio::time::timeout(wait.min(Duration::from_secs(1)), self.send(&abort)).await;
+        }
         pending.finish().await;
         r
     }
