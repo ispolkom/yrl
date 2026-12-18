@@ -23,6 +23,7 @@ class Desktop(Gtk.Application):
     def __init__(self):
         super().__init__(application_id=APP_ID)
         self.window = None
+        self.about_dialog = None
 
     def do_activate(self):
         if self.window:
@@ -70,9 +71,17 @@ class Desktop(Gtk.Application):
         return result
 
     def show_about(self, *_):
+        if self.about_dialog:
+            self.about_dialog.present()
+            return
         logo = GdkPixbuf.Pixbuf.new_from_file_at_scale(str(LOGO), 96, 96, True)
-        Gtk.show_about_dialog(self.window, program_name=NAME, logo=logo,
-                              comments="YRL · Linux Desktop Preview")
+        dialog = Gtk.AboutDialog(transient_for=self.window, modal=True,
+                                 destroy_with_parent=True, program_name=NAME,
+                                 logo=logo, comments="YRL · Linux Desktop Preview")
+        self.about_dialog = dialog
+        dialog.connect("response", lambda widget, _: widget.destroy())
+        dialog.connect("destroy", lambda *_: setattr(self, "about_dialog", None))
+        dialog.present()
 
     def check_client(self, *_):
         window = self.window
