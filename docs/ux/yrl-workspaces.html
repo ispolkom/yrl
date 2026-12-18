@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>YRL — дизайн пяти рабочих пространств</title>
+<style>
+:root{color-scheme:dark;--bg:#0e151d;--pane:#151f29;--line:#354653;--text:#f0f5f8;--muted:#b7c8d2;--mint:#89e1c0;--amber:#ffd182;--rail:#111b23}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:16px/1.5 system-ui,sans-serif}
+main{width:min(1080px,100% - 32px);margin:38px auto 70px}header{margin-bottom:24px}h1{font-size:clamp(35px,8vw,72px);line-height:1;letter-spacing:-.05em;margin:.26em 0}p{margin:.5em 0}.muted{color:var(--muted)}
+.badge{font-size:.77rem;letter-spacing:.11em;text-transform:uppercase;font-weight:700;color:var(--mint)} nav{display:flex;gap:8px;flex-wrap:wrap;margin:20px 0}
+a{color:var(--mint)}nav a,.tag{border:1px solid var(--line);border-radius:8px;padding:5px 10px;text-decoration:none}
+a:focus-visible,summary:focus-visible{outline:2px solid var(--amber);outline-offset:3px}
+section{margin:32px 0 42px;scroll-margin-top:12px}h2{font-size:25px;margin-bottom:8px}h3{margin:.6em 0;font-size:17px}
+.window,.phone{background:var(--pane);border:1px solid var(--line);border-radius:15px;overflow:hidden}
+.bar,.queue{padding:10px 15px;border-bottom:1px solid var(--line);display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px}.queue{border-bottom:0;border-top:1px solid var(--line)}
+.cols{display:grid;grid-template-columns:190px 1fr}.side{background:var(--rail);padding:16px;border-right:1px solid var(--line)}.work{padding:15px;min-width:0}
+.tabs{display:flex;gap:14px;flex-wrap:wrap;padding:6px 0;margin-bottom:9px;color:var(--muted)}.sel{color:var(--mint);border-bottom:2px solid var(--mint);font-weight:700}
+.card{border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin:6px 0}.btn{display:inline-block;background:var(--mint);color:#142c24;padding:5px 10px;border-radius:6px;font-weight:700}.warning{color:var(--amber)}
+.terminal{padding:14px;border:1px solid var(--line);margin:8px 0;background:#0a1016;color:#edf8f3;border-radius:8px;overflow:auto;white-space:pre-wrap;font:14px/1.5 ui-monospace,monospace}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:10px}.phone{max-width:380px;padding:11px 14px}.phone .bar{padding:8px 0}.keys{display:flex;flex-wrap:wrap;gap:5px}.keys span{font-size:.86rem;padding:6px 7px;border:1px solid var(--line);border-radius:5px}
+.focus{border-color:var(--mint)}.small{font-size:.88rem}.row{display:flex;gap:8px;justify-content:space-between;border-bottom:1px solid var(--line);padding:6px 0}.row:last-child{border:0}
+details{margin-top:12px;color:var(--muted)}summary{cursor:pointer;color:var(--mint)}
+@media(max-width:640px){main{margin-top:24px}.cols,.two{grid-template-columns:1fr}.side{border-right:0;border-bottom:1px solid var(--line)}}
+@media print{body{background:white;color:#101719}main{width:100%;margin:0}.muted,details{color:#31404a}.window,.phone,.side,.terminal{background:white;color:#101719}.badge,a,.sel,summary{color:#0d5242}.warning{color:#734404}section{break-inside:avoid}}
+</style></head>
+<body><main>
+<header><div class="badge">YANDI REMOTE LINK / ДИЗАЙН-КОНЦЕПЦИЯ</div>
+<h1>Сначала устройство.<br>Потом действие.</h1>
+<p class="muted">Пять интерфейсов, одна модель подключения. Здесь только макеты и искусственные данные, не скриншоты готового продукта.</p>
+<nav aria-label="Площадки"><a href="#windows">Windows 11</a><a href="#android">Android</a><a href="#linux">Linux Desktop</a><a href="#debian">Debian Server</a><a href="#winserver">Windows Server</a></nav>
+</header>
+<section id="windows"><h2>01 / Windows 11</h2><p class="muted">Рабочая область. Текущий код: текстовый PTY; полный ANSI и вкладки ниже — проект.</p>
+<div class="window"><div class="bar"><strong>YRL · Лабораторный сервер</strong><span>● Подключено · оператор &nbsp; <span class="tag">Завершить</span></span></div>
+<div class="cols"><aside class="side"><strong>Устройства</strong><p class="card focus">Лабораторный сервер</p><p class="muted small">Домашний NAS<br>Статус не проверен</p><p class="tag">+ Добавить</p></aside>
+<div class="work"><div class="tabs"><span>Файлы</span><span class="sel">Терминал</span><span>Состояние</span></div>
+<div class="terminal">operator@lab:~$ printf 'YRL LAB OK\n'
+YRL LAB OK
+operator@lab:~$ ▋</div>
+<div class="keys"><span>Прервать · Ctrl+C</span><span>Следить за выводом</span><span>Размер 24 × 80</span><span>Шрифт 14</span></div>
+</div></div><div class="queue small"><span>Очередь: операций нет</span><span class="muted">Подтверждены ключи шлюза и исполнителя</span></div></div>
+<details><summary>Когда связь пропадёт</summary><p>Плашка «Связь потеряна». Ввод недоступен. Команды не отправляются повторно автоматически.</p></details></section>
+<section id="android"><h2>02 / Android</h2><p class="muted">Одна колонка, системный выбор файлов, действия в зоне пальца.</p>
+<div class="phone"><div class="bar"><strong>‹ Лабораторный сервер</strong><span class="badge">В сети</span></div>
+<div class="tabs"><span class="sel">Файлы</span><span>Терминал</span></div>
+<p class="small muted">СЕРВЕР / home / operator</p>
+<div class="row"><strong>▸ Отчёты</strong><span>папка</span></div><div class="row"><strong>baseline.txt</strong><span>12 КБ</span></div>
+<p class="card">Скачивание baseline.txt<br><span class="muted">Данные получены. Сверяем содержимое…</span></p>
+<p><span class="btn">Выбрать файл для отправки</span></p><div class="bar small"><span>Устройства</span><strong>Передачи · 1</strong><span>Настройки</span></div></div>
+<details><summary>На экране терминала</summary><p>Ctrl / Alt / Esc / Tab / стрелки остаются над клавиатурой. При повороте сохраняется положение, при выгрузке процесса не обещается активный сеанс.</p></details></section>
+<section id="linux"><h2>03 / Debian Desktop</h2><p class="muted">Предложение: нативный файловый экран с клавиатурной навигацией, не удалённое изображение рабочего стола.</p>
+<div class="window"><div class="bar"><strong>YRL · Файлы</strong><span>Лабораторный сервер / оператор</span></div>
+<div class="work two"><div class="card"><h3>На этом устройстве</h3><div class="muted small">Документы / Полигон</div><div class="row"><span>baseline.txt</span><span>12 КБ</span></div></div>
+<div class="card"><h3>На сервере</h3><div class="muted small">/home/operator/Отчёты</div><div class="row"><span>Существующий baseline.txt</span><span>12 КБ</span></div></div></div>
+<div class="queue"><span class="warning">Имя занято. Оригинал не изменён.</span><span class="btn">Сохранить под другим именем</span><span>Пропустить</span></div></div></section>
+<section id="debian"><h2>04 / Debian Server</h2><p class="muted">Локальная панель администратора, при закрытом допуске нет обхода.</p>
+<div class="window"><div class="bar"><strong>YRL · Состояние служб</strong><strong class="warning">Допуск закрыт</strong></div><div class="work two">
+<div class="card"><div class="row"><span>Gatekeeper</span><span>Ожидает</span></div><div class="row"><span>Executor</span><span>Ожидает</span></div><div class="row"><span>Broker</span><span>Работает</span></div></div>
+<div class="card"><div class="row"><span>Audit</span><span>Последняя сверка: 10:34</span></div><div class="row"><span>Firewall</span><span>Рабочий порт закрыт</span></div><div class="row"><span>Поколение</span><span>Не подтверждено</span></div></div>
+</div><div class="queue"><span>Показываем последнее подтверждённое состояние.</span><span class="tag">Открыть диагностику</span></div></div></section>
+<section id="winserver"><h2>05 / Windows Server</h2><p class="muted">Проектный макет. Серверный компонент пока не реализован.</p>
+<div class="window"><div class="bar"><strong>YRL · Управление Windows Server</strong><span class="warning">Предпросмотр без серверных служб</span></div>
+<div class="work"><div class="tabs"><span class="sel">Обзор</span><span>Устройства</span><span>Audit</span><span>Обновление</span></div>
+<div class="two"><div class="card"><h3>Доступ</h3><p>Политику не удалось подтвердить.<br>Изменения недоступны.</p></div><div class="card"><h3>Перед первым запуском</h3><p>Удостоверения служб → политика WFP → Audit → проверка запуска.</p></div></div></div></div></section>
+<footer class="muted small">YRL / EXPERT-010. Макеты не выполняют сетевых запросов и не меняют данные.</footer>
+</main></body></html>
