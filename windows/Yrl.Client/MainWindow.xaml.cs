@@ -111,7 +111,7 @@ public partial class MainWindow : Window
             });
             Password.Clear();
             if (result > 0) { _session = result; Status.Text = "Подключено. Ключи Gatekeeper и Executor проверены, вход выполнен."; }
-            else Status.Text = result == -3 ? "Вход отклонён. Проверьте учётную запись и пароль."
+            else Status.Text = result == -3 ? "Сервер отклонил вход. Проверьте данные для входа. Если они верны, обратитесь к администратору сервера."
                 : "Подключение отклонено. Проверьте сеть, SPA и закреплённые ключи.";
         }
         catch { Status.Text = "Подключение не выполнено."; }
