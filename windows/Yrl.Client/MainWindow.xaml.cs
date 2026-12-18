@@ -9,26 +9,39 @@ public partial class MainWindow : Window
     private long _session;
     private bool _busy;
     private bool _identityReady;
+    private bool _starting = true;
 
     public MainWindow()
     {
         InitializeComponent();
+        Busy(false);
+        ContentRendered += InitializeDeviceAfterFirstRender;
+    }
+
+    private static string ReadDevicePublicKey()
+    {
+        Native.EnsureBridgeLoaded();
+        var secret = IdentityStore.LoadOrCreate();
         try
         {
-            Native.EnsureBridgeLoaded();
-            var secret = IdentityStore.LoadOrCreate();
-            try
-            {
-                var publicKey = new byte[32];
-                if (Native.PublicIdentity(secret, publicKey) != 0) throw new InvalidOperationException();
-                DeviceKey.Text = Convert.ToHexString(publicKey).ToLowerInvariant();
-                _identityReady = true;
-            }
-            finally { CryptographicOperations.ZeroMemory(secret); }
+            var publicKey = new byte[32];
+            if (Native.PublicIdentity(secret, publicKey) != 0) throw new InvalidOperationException();
+            return Convert.ToHexString(publicKey).ToLowerInvariant();
         }
-        catch (Native.BridgeLoadException e)
+        finally { CryptographicOperations.ZeroMemory(secret); }
+    }
+
+    private async void InitializeDeviceAfterFirstRender(object? sender, EventArgs e)
+    {
+        ContentRendered -= InitializeDeviceAfterFirstRender;
+        try
         {
-            Status.Text = e.Win32Code switch
+            DeviceKey.Text = await Task.Run(ReadDevicePublicKey);
+            _identityReady = true;
+        }
+        catch (Native.BridgeLoadException e2)
+        {
+            Status.Text = e2.Win32Code switch
             {
                 126 => "Не найден компонент YRL или его зависимость. Проверьте комплект и Visual C++ x64.",
                 193 => "Компонент YRL не подходит этой сборке. Проверьте комплект Windows x64.",
@@ -39,7 +52,13 @@ public partial class MainWindow : Window
         {
             Status.Text = "Ключ устройства недоступен. Подключение запрещено.";
         }
-        Busy(false);
+        finally
+        {
+            _starting = false;
+            StartupView.Visibility = Visibility.Collapsed;
+            ClientView.Visibility = Visibility.Visible;
+            Busy(false);
+        }
     }
 
     private void About_Click(object sender, RoutedEventArgs e)
@@ -162,6 +181,12 @@ public partial class MainWindow : Window
     private bool _closedAfterCleanup;
     private async void Window_Closing(object? sender, System.ComponentModel.CancelEventArgs e)
     {
+        if (_starting)
+        {
+            e.Cancel = true;
+            StartupStatus.Text = "Подготовка ключа ещё не завершена. Закройте окно после её завершения.";
+            return;
+        }
         if (_closedAfterCleanup) return;
         if (!_busy && _session == 0 && _terminal == 0) return;
         e.Cancel = true;

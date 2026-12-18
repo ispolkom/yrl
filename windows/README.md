@@ -87,3 +87,13 @@ The Windows workflow runs both before packaging, restricts runtime
 roll-forward to .NET 8 patches, and fails if either exits unsuccessfully.
 This verifies snapshot parsing and PTY transcript decoding, not the
 installed GUI, native DLL, transport, or installer.
+
+
+### Startup and device identity
+
+The regular GUI first displays the original YANDI mark and the full YRL
+name in its own window, then opens the connection form when local device
+identity initialization returns. There is no artificial display timer,
+second process, or added connection. Failure opens the same form with a
+specific diagnostic and leaves sign-in disabled. The two command-line
+probes do not show the startup view.

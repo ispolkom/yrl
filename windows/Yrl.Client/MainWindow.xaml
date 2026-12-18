@@ -1,7 +1,18 @@
 <Window x:Class="Yrl.Client.MainWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Style="{DynamicResource NodeWindowStyle}" Title="YANDI Remote Link (YRL)" Icon="Assets/Yrl.ico" Width="760" Height="620"
         MinWidth="600" MinHeight="520" Closing="Window_Closing">
-  <ScrollViewer VerticalScrollBarVisibility="Auto">
+  <Grid>
+    <StackPanel x:Name="StartupView" HorizontalAlignment="Center" VerticalAlignment="Center"
+                Margin="24" KeyboardNavigation.TabNavigation="None">
+      <Border Width="90" Height="90" CornerRadius="14" Background="#0D1117">
+        <Image Source="Assets/YandiLogo.png" Width="72" Height="72" Stretch="Uniform" />
+      </Border>
+      <TextBlock Text="YANDI Remote Link (YRL)" FontSize="26" FontWeight="SemiBold"
+                 Margin="0,14,0,8" TextAlignment="Center" TextWrapping="Wrap" />
+      <TextBlock x:Name="StartupStatus" Text="Подготовка ключа устройства…" TextAlignment="Center"
+                 TextWrapping="Wrap" />
+    </StackPanel>
+    <ScrollViewer x:Name="ClientView" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
     <StackPanel Margin="24" MaxWidth="650">
       <DockPanel Margin="0,0,0,10">
         <Button DockPanel.Dock="Right" Content="_О программе" Padding="10,5" Margin="8,0,0,0"
@@ -65,5 +76,6 @@
       <TextBlock Text="Проверка шлюза использует SPA и закреплённый ключ Gatekeeper. Ключ Executor проверяется при входе."
                  Margin="0,12,0,0" Opacity="0.7" TextWrapping="Wrap" />
     </StackPanel>
-  </ScrollViewer>
+    </ScrollViewer>
+  </Grid>
 </Window>
