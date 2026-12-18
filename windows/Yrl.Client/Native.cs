@@ -75,6 +75,10 @@ internal static class Native
     [DllImport("yrl_windows.dll", EntryPoint = "yrl_win_disconnect", CallingConvention = CallingConvention.Cdecl)]
     internal static extern void Disconnect(long handle);
 
+    [DllImport("yrl_windows.dll", EntryPoint = "yrl_win_directory_read", CallingConvention = CallingConvention.Cdecl)]
+    internal static extern int DirectoryRead(long session, [In] byte[] path, nuint pathLength,
+        [Out] byte[] output, nuint capacity);
+
     internal const int TerminalReadCapacity = 65536;
 
     [DllImport("yrl_windows.dll", EntryPoint = "yrl_win_terminal_open", CallingConvention = CallingConvention.Cdecl)]

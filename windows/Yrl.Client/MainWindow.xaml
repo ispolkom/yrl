@@ -37,6 +37,8 @@
         <Button x:Name="DisconnectButton" Content="Отключиться" Width="120" Height="34" Margin="10,0,0,0" IsEnabled="False" Click="Disconnect_Click" />
       </WrapPanel>
       <WrapPanel Margin="0,10,0,0">
+        <Button x:Name="OpenFilesButton" Content="_Файлы сервера" Width="140" Height="34"
+                Margin="0,0,10,0" IsEnabled="False" Click="OpenFiles_Click" />
         <Button x:Name="OpenTerminalButton" Content="Открыть терминал" Width="150" Height="34" IsEnabled="False" Click="OpenTerminal_Click" />
         <Button x:Name="CloseTerminalButton" Content="Закрыть терминал" Width="150" Height="34" Margin="10,0,0,0" IsEnabled="False" Click="CloseTerminal_Click" />
       </WrapPanel>

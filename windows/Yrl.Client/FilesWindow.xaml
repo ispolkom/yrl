@@ -1,0 +1,49 @@
+<Window x:Class="Yrl.Client.FilesWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Файлы сервера — YANDI Remote Link (YRL)" Icon="Assets/Yrl.ico"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False" Width="700" Height="510"
+        MinWidth="490" MinHeight="385" Loaded="Window_Loaded" Closed="Window_Closed">
+  <Grid Margin="18">
+    <Grid.RowDefinitions>
+      <RowDefinition Height="Auto" />
+      <RowDefinition Height="Auto" />
+      <RowDefinition Height="*" />
+      <RowDefinition Height="Auto" />
+      <RowDefinition Height="Auto" />
+    </Grid.RowDefinitions>
+    <DockPanel Grid.Row="0" Margin="0,0,0,10">
+      <Border Width="38" Height="38" CornerRadius="7" Background="#0D1117" Margin="0,0,10,0">
+        <Image Source="Assets/YandiLogo.png" Width="30" Height="30" Stretch="Uniform" />
+      </Border>
+      <TextBlock Text="Файлы сервера · только просмотр" FontSize="20" FontWeight="SemiBold"
+                 TextWrapping="Wrap" VerticalAlignment="Center" />
+    </DockPanel>
+    <StackPanel Grid.Row="1" Margin="0,0,0,8">
+      <Label Content="_Путь на сервере" Target="{Binding ElementName=PathDisplay}" />
+      <TextBox x:Name="PathDisplay" IsReadOnly="True" TextWrapping="NoWrap"
+               HorizontalScrollBarVisibility="Auto" />
+      <WrapPanel Margin="0,7,0,0">
+        <Button x:Name="HomeButton" Content="_Домой" Padding="9,4" Click="Home_Click" />
+        <Button x:Name="UpButton" Content="_Выше" Padding="9,4" Margin="7,0,0,0" Click="Up_Click" />
+        <Button x:Name="RefreshButton" Content="_Обновить" Padding="9,4" Margin="7,0,0,0" Click="Refresh_Click" />
+        <Button x:Name="EnterButton" Content="_Открыть папку" Padding="9,4" Margin="7,0,0,0" Click="Enter_Click" />
+      </WrapPanel>
+    </StackPanel>
+    <ListView Grid.Row="2" x:Name="DirectoryRows" SelectionMode="Single"
+              AutomationProperties.Name="Содержимое каталога на сервере"
+              SelectionChanged="Rows_SelectionChanged" MouseDoubleClick="Rows_DoubleClick">
+      <ListView.View>
+        <GridView>
+          <GridViewColumn Header="Имя" Width="300" DisplayMemberBinding="{Binding Name}" />
+          <GridViewColumn Header="Тип" Width="110" DisplayMemberBinding="{Binding Type}" />
+          <GridViewColumn Header="Байт" Width="105" DisplayMemberBinding="{Binding Bytes}" />
+        </GridView>
+      </ListView.View>
+    </ListView>
+    <TextBlock Grid.Row="3" x:Name="Result" Margin="0,8,0,6" TextWrapping="Wrap"
+               AutomationProperties.LiveSetting="Polite" />
+    <Button Grid.Row="4" Content="_Закрыть" IsCancel="True" HorizontalAlignment="Right"
+            Padding="10,5" Click="Close_Click" />
+  </Grid>
+</Window>

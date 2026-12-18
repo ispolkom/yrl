@@ -61,6 +61,7 @@ public partial class MainWindow : Window
         ProbeButton.IsEnabled = !busy && _session == 0;
         ConnectButton.IsEnabled = !busy && _session == 0;
         DisconnectButton.IsEnabled = !busy && _session != 0;
+        OpenFilesButton.IsEnabled = !busy && _session != 0;
         SetTerminalControls();
     }
 
@@ -116,6 +117,12 @@ public partial class MainWindow : Window
         }
         catch { Status.Text = "Подключение не выполнено."; }
         finally { Busy(false); }
+    }
+
+    private void OpenFiles_Click(object sender, RoutedEventArgs e)
+    {
+        if (_busy || _session == 0) return;
+        new FilesWindow(_session) { Owner = this }.ShowDialog();
     }
 
     private async void Disconnect_Click(object sender, RoutedEventArgs e)
