@@ -584,3 +584,7 @@ mod adjacent;
 
 #[path = "support/rev009_cp2_fence.rs"]
 mod fence;
+
+#[cfg(target_os = "linux")]
+#[path = "support/rev009_cp2_io.rs"]
+mod linux_io;

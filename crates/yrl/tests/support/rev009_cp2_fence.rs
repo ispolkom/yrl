@@ -1,16 +1,16 @@
 //! Test-only structural fence binding. Never opens a fence or waives external evidence.
 use super::{adjacent, *};
 
-const FENCE_MAGIC: &[u8] = b"YRL-ADMISSION-FENCE-1";
+pub(super) const FENCE_MAGIC: &[u8] = b"YRL-ADMISSION-FENCE-1";
 
 #[derive(Debug, PartialEq, Eq)]
-enum FenceObservation {
+pub(super) enum FenceObservation {
     ClosedMarker,
     OpenTupleNeedsExternalEvidence,
 }
 
 #[derive(Debug, PartialEq, Eq)]
-enum FenceError {
+pub(super) enum FenceError {
     MissingFence,
     FenceSyntax(SyntaxError),
     MissingSlot,
@@ -20,7 +20,7 @@ enum FenceError {
     TupleMismatch,
 }
 
-fn fence_shape(v: &Value) -> bool {
+pub(super) fn fence_shape(v: &Value) -> bool {
     fields(
         v,
         &["base_seq", "epoch", "generation", "mode", "transaction_id"],
@@ -33,7 +33,7 @@ fn fence_shape(v: &Value) -> bool {
 
 // Fixed array positions represent state.0 and state.1. No filesystem reads,
 // writes or authorization here. CLOSED does not validate intent or its origin.
-fn observe(
+pub(super) fn observe(
     fence: Option<&[u8]>,
     slots: [Option<&[u8]>; 2],
 ) -> Result<FenceObservation, FenceError> {
