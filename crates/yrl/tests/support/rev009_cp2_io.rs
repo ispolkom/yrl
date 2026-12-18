@@ -10,7 +10,7 @@ use std::path::Path;
 const FENCE: &CStr = c"fence";
 const EVEN: &CStr = c"state.0";
 const ODD: &CStr = c"state.1";
-const GATE: &CStr = c"gate.lock";
+const GATE: &CStr = c"activation.lock";
 const STAGING: &CStr = c".stage";
 
 struct FixtureDir(File);
@@ -251,5 +251,103 @@ fn evidence_fixture_is_examined_under_sh_and_cannot_override_reopened_closed() {
         dir.snapshot_with(|| dir.publish(FENCE, &closed).unwrap(), evaluate)
             .unwrap(),
         Finding::Closed
+    );
+}
+
+#[test]
+#[ignore = "subprocess fixture: invoked explicitly by activation_lock_stays_with_parent_after_exec"]
+fn exec_observer_child() {
+    use std::env;
+    let path = env::var_os("YRL_TEST_CP2_EXEC_PATH").expect("fixture path must be supplied");
+    // Sample the inherited descriptor table before opening anything
+    // ourselves: an upcoming open of the same fixture can reuse a slot.
+    let inherited = ["DIR", "LOCK"].map(|name| {
+        let n: i32 = env::var(format!("YRL_TEST_CP2_EXEC_{name}_FD"))
+            .unwrap()
+            .parse()
+            .unwrap();
+        match std::fs::metadata(format!("/proc/self/fd/{n}")) {
+            Ok(m) => Some((m.dev(), m.ino())),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => None,
+            Err(e) => panic!("descriptor inspection failed: {e}"),
+        }
+    });
+    let dir = FixtureDir::open(Path::new(&path)).unwrap();
+    let lock = dir.file(GATE, libc::O_RDONLY).unwrap();
+    for (observed, reference) in inherited.into_iter().zip([&dir.0, &lock]) {
+        let wanted = reference.metadata().unwrap();
+        assert_ne!(observed, Some((wanted.dev(), wanted.ino())));
+    }
+    assert_eq!(
+        unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) },
+        -1,
+        "an independent child open must not acquire EX under the parent's SH"
+    );
+    assert_eq!(io::Error::last_os_error().kind(), io::ErrorKind::WouldBlock);
+    println!("CP2_EXEC_OBSERVER_CONFIRMED");
+}
+
+#[test]
+fn activation_lock_stays_with_parent_after_exec() {
+    use std::{env, process::Command};
+    let (path, dir, _, _) = prepared();
+    let reader = dir.file(GATE, libc::O_RDONLY).unwrap();
+    assert_eq!(unsafe { libc::flock(reader.as_raw_fd(), libc::LOCK_SH | libc::LOCK_NB) }, 0);
+    for fd in [&dir.0, &reader] {
+        let flags = unsafe { libc::fcntl(fd.as_raw_fd(), libc::F_GETFD) };
+        assert!(flags >= 0 && flags & libc::FD_CLOEXEC != 0);
+    }
+    let output = Command::new(env::current_exe().unwrap())
+        .args(["--ignored", "--exact", "linux_io::exec_observer_child", "--nocapture"])
+        .env_clear()
+        .env("YRL_TEST_CP2_EXEC_PATH", path.path())
+        .env("YRL_TEST_CP2_EXEC_DIR_FD", dir.0.as_raw_fd().to_string())
+        .env("YRL_TEST_CP2_EXEC_LOCK_FD", reader.as_raw_fd().to_string())
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success()
+            && String::from_utf8_lossy(&output.stdout)
+                .lines()
+                .any(|line| line == "CP2_EXEC_OBSERVER_CONFIRMED"
+                    || line.ends_with(" ... CP2_EXEC_OBSERVER_CONFIRMED")),
+        "child did not finish its descriptor and lock checks: {:?}",
+        output
+    );
+    let writer = dir.file(GATE, libc::O_RDWR).unwrap();
+    assert_eq!(
+        unsafe { libc::flock(writer.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) },
+        -1
+    );
+    assert_eq!(io::Error::last_os_error().kind(), io::ErrorKind::WouldBlock);
+    drop(reader);
+    assert_eq!(
+        unsafe { libc::flock(writer.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) },
+        0
+    );
+}
+
+#[test]
+fn remaining_independent_holder_prevents_writer_after_first_reader_leaves() {
+    let (_path, dir, _, _) = prepared();
+    let first = dir.file(GATE, libc::O_RDONLY).unwrap();
+    let second = dir.file(GATE, libc::O_RDONLY).unwrap();
+    for reader in [&first, &second] {
+        assert_eq!(
+            unsafe { libc::flock(reader.as_raw_fd(), libc::LOCK_SH | libc::LOCK_NB) },
+            0
+        );
+    }
+    let writer = dir.file(GATE, libc::O_RDWR).unwrap();
+    drop(first);
+    assert_eq!(
+        unsafe { libc::flock(writer.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) },
+        -1
+    );
+    assert_eq!(io::Error::last_os_error().kind(), io::ErrorKind::WouldBlock);
+    drop(second);
+    assert_eq!(
+        unsafe { libc::flock(writer.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) },
+        0
     );
 }
