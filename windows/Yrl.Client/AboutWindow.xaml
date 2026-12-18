@@ -1,0 +1,18 @@
+<Window x:Class="Yrl.Client.AboutWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="О программе — YRL" Icon="Assets/Yrl.ico"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False" ResizeMode="NoResize"
+        SizeToContent="WidthAndHeight">
+  <StackPanel Width="310" Margin="22">
+    <Border Width="88" Height="88" CornerRadius="12" Background="#0D1117">
+      <Image Width="72" Height="72" Source="Assets/YandiLogo.png" Stretch="Uniform" />
+    </Border>
+    <TextBlock Text="YANDI Remote Link (YRL)" FontSize="20" FontWeight="SemiBold"
+               TextAlignment="Center" TextWrapping="Wrap" Margin="0,12,0,4" />
+    <TextBlock Text="Клиент удалённого доступа · предварительная версия"
+               TextAlignment="Center" TextWrapping="Wrap" />
+    <Button Content="Закрыть" IsCancel="True" IsDefault="True" HorizontalAlignment="Center"
+            MinWidth="100" Padding="8,5" Margin="0,16,0,0" Click="Close_Click" />
+  </StackPanel>
+</Window>

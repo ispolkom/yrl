@@ -3,8 +3,14 @@
     <OutputType>WinExe</OutputType>
     <TargetFramework>net8.0-windows</TargetFramework>
     <UseWPF>true</UseWPF>
+    <ApplicationIcon>Assets/Yrl.ico</ApplicationIcon>
+    <Product>YANDI Remote Link</Product>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
+  <ItemGroup>
+    <Resource Include="Assets/Yrl.ico" />
+    <Resource Include="../../docs/ux/yandi-node-logo.png" Link="Assets/YandiLogo.png" />
+  </ItemGroup>
 </Project>

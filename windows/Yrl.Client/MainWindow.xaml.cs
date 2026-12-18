@@ -31,6 +31,11 @@ public partial class MainWindow : Window
         }
     }
 
+    private void About_Click(object sender, RoutedEventArgs e)
+    {
+        new AboutWindow { Owner = this }.ShowDialog();
+    }
+
     private bool ReadRoute(out ushort tcp, out ushort udp, out ushort spa, out byte[] gate)
     {
         gate = Array.Empty<byte>();
