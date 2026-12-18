@@ -70,3 +70,20 @@ Copy-Item target/x86_64-pc-windows-msvc/release/yrl_windows.dll dist/windows-cli
 ```
 
 The GitHub Actions `Windows Rust core` workflow produces a short-lived unsigned artifact with the executable, DLL, a core-derived `build-capabilities.json` and `SHA256SUMS`. Verify the checksums before running. `Yrl.Client.exe build-capabilities` reports the linked Rust core plus `loaded_artifact_sha256` for the DLL loaded from its own directory; compare this hash to the DLL and manifest. It does not report installed server policy. Start `Yrl.Client.exe`, copy its device public key to the server administrator for enrollment, and enter the server address, TCP/SPA ports, Gatekeeper and Executor public keys, account and password. The preview has no installer or automatic server enrollment.
+
+
+### Offline .NET 8 helper checks
+
+The two smoke executables compile the same C# helper files as the WPF
+app and run on .NET 8 without a Windows desktop, device profile, or
+server. Use an installed .NET 8 SDK/runtime:
+
+```text
+dotnet run --project windows/tests/RemoteDirectorySnapshot.Smoke -c Release
+dotnet run --project windows/tests/TerminalTranscript.Smoke -c Release
+```
+
+The Windows workflow runs both before packaging, restricts runtime
+roll-forward to .NET 8 patches, and fails if either exits unsuccessfully.
+This verifies snapshot parsing and PTY transcript decoding, not the
+installed GUI, native DLL, transport, or installer.

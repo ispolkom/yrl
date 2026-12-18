@@ -8,6 +8,7 @@ on:
       - crates/yrl/**
       - crates/yrl_windows/**
       - windows/Yrl.Client/**
+      - windows/tests/**
       - windows/lab/**
       - docs/ux/yandi-node-logo.png
       - tools/build_manifest.py
@@ -22,6 +23,7 @@ on:
       - crates/yrl/**
       - crates/yrl_windows/**
       - windows/Yrl.Client/**
+      - windows/tests/**
       - windows/lab/**
       - docs/ux/yandi-node-logo.png
       - tools/build_manifest.py
@@ -55,6 +57,15 @@ jobs:
         run: cargo +1.96.0 build -p yrl_windows --locked --no-default-features
       - name: Build graphical Windows client
         run: dotnet build windows/Yrl.Client/Yrl.Client.csproj -c Release
+      - name: Test Windows client helpers on .NET 8
+        shell: pwsh
+        env:
+          DOTNET_ROLL_FORWARD: LatestPatch
+        run: |
+          dotnet run --project windows/tests/RemoteDirectorySnapshot.Smoke -c Release --framework net8.0
+          if ($LASTEXITCODE -ne 0) { throw 'Windows directory snapshot checks failed' }
+          dotnet run --project windows/tests/TerminalTranscript.Smoke -c Release --framework net8.0
+          if ($LASTEXITCODE -ne 0) { throw 'Windows terminal transcript checks failed' }
       - name: Build preview package
         shell: pwsh
         run: |
