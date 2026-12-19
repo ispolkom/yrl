@@ -85,9 +85,17 @@ fn atomic(path: &Path, bytes: &[u8]) -> Result<()> {
         .mode(0o600)
         .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC)
         .open(&tmp)?;
-    f.write_all(bytes)?;
-    f.sync_all()?;
-    fs::rename(&tmp, path)?;
+    let published = (|| -> std::io::Result<()> {
+        f.write_all(bytes)?;
+        f.sync_all()?;
+        fs::rename(&tmp, path)
+    })();
+    if let Err(error) = published {
+        // Only clean up a temporary file that this invocation created.
+        // Once rename succeeds, never undo publication on a later sync error.
+        let _ = fs::remove_file(&tmp);
+        return Err(error.into());
+    }
     File::open(path.parent().context("no parent")?)?.sync_all()?;
     Ok(())
 }
@@ -718,6 +726,33 @@ mod tests {
         let flags = unsafe { libc::fcntl(lock.as_raw_fd(), libc::F_GETFL) };
         assert!(flags >= 0);
         assert!(flags & libc::O_NONBLOCK != 0, "ledger open must be nonblocking before type validation");
+    }
+
+    #[test]
+    fn ledger_atomic_write_removes_its_temp_file_after_failed_publish() {
+        let temp = tempfile::tempdir().unwrap();
+        let state = temp.path().join("state");
+        fs::create_dir(&state).unwrap(); // Cannot replace a directory by renaming a file.
+        assert!(atomic(&state, b"synthetic new ledger").is_err());
+        assert!(state.is_dir());
+        assert!(
+            !entry_exists(&state.with_extension(format!("tmp-{}", std::process::id()))).unwrap(),
+            "updater left its temporary file after failed publication"
+        );
+        fs::remove_dir(&state).unwrap();
+        atomic(&state, b"synthetic ledger after retry").unwrap();
+        assert!(fs::read(state).unwrap() == b"synthetic ledger after retry");
+    }
+
+    #[test]
+    fn ledger_atomic_write_preserves_a_temp_file_it_did_not_create() {
+        let temp = tempfile::tempdir().unwrap();
+        let state = temp.path().join("state");
+        let existing = state.with_extension(format!("tmp-{}", std::process::id()));
+        fs::write(&existing, b"preexisting placeholder").unwrap();
+        assert!(atomic(&state, b"synthetic new ledger").is_err());
+        assert!(fs::read(existing).unwrap() == b"preexisting placeholder");
+        assert!(!entry_exists(&state).unwrap());
     }
 
     #[test]
