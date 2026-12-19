@@ -6,7 +6,7 @@ use crate::auditsign::{Public, Purpose, Sign, Verify};
 use ed25519_dalek::SigningKey;
 use std::collections::BTreeMap;
 use std::fs::{self, File, OpenOptions};
-use std::io::Write;
+use std::io::{ErrorKind, Read, Write};
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 
@@ -271,6 +271,25 @@ pub fn append_deletion(
     Ok(())
 }
 
+/// An optional Audit file is absent only on NotFound. A readable regular
+/// descriptor is mandatory whenever the file exists.
+pub(crate) fn read_optional_file(path: &Path) -> Result<Option<Vec<u8>>> {
+    let mut file = match OpenOptions::new().read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC | libc::O_NONBLOCK)
+        .open(path)
+    {
+        Ok(file) => file,
+        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(error).with_context(|| format!("opening Audit file {}", path.display())),
+    };
+    if !file.metadata()?.is_file() {
+        bail!("invalid Audit file type: {}", path.display());
+    }
+    let mut bytes = Vec::new();
+    file.read_to_end(&mut bytes).with_context(|| format!("reading Audit file {}", path.display()))?;
+    Ok(Some(bytes))
+}
+
 pub fn safe_regular(path: &Path) -> Result<()> {
     let m = fs::symlink_metadata(path)?;
     if !m.is_file() || m.nlink() != 1 {
@@ -491,7 +510,7 @@ pub fn verify_chain(dir: &Path, external: Option<&TrustAnchor>) -> Result<ChainR
                 if *blake3::hash(&bytes).as_bytes() != seal.file_hash {
                     bail!("Audit segment file hash mismatch");
                 }
-                let head = fs::read(archived(&base, journal, generation, "head")).ok();
+                let head = read_optional_file(&archived(&base, journal, generation, "head"))?;
                 let r = crate::auditlog::verify(&bytes, journal, &segment_key, head.as_deref());
                 if r.fault.is_some()
                     || r.records != seal.records
@@ -527,8 +546,8 @@ pub fn verify_chain(dir: &Path, external: Option<&TrustAnchor>) -> Result<ChainR
         if active.previous_seal != previous {
             bail!("active Audit segment is detached from its history");
         }
-        let bytes = fs::read(base.join(format!("{}.log", journal.file()))).unwrap_or_default();
-        let head = fs::read(base.join(format!("{}.head", journal.file()))).ok();
+        let bytes = read_optional_file(&base.join(format!("{}.log", journal.file())))?.unwrap_or_default();
+        let head = read_optional_file(&base.join(format!("{}.head", journal.file())))?;
         let r = crate::auditlog::verify(&bytes, journal, key, head.as_deref());
         if let Some(f) = r.fault {
             bail!("active Audit journal fault: {f:?}");
@@ -546,4 +565,36 @@ pub fn verify_chain(dir: &Path, external: Option<&TrustAnchor>) -> Result<ChainR
         out.active_records += r.records;
     }
     Ok(out)
+}
+
+#[cfg(test)]
+mod journal_read_diagnostic_tests {
+    use super::*;
+    use crate::{audit::AuditService, auditexport, auditlog};
+
+    #[test]
+    fn audit_absent_optional_files_still_verify_on_fresh_state() {
+        let temp = tempfile::tempdir().unwrap();
+        drop(AuditService::open(temp.path(), 10).unwrap());
+        assert_eq!(auditexport::verify(temp.path(), None).0, auditexport::Outcome::Full);
+        assert!(auditlog::verify_dir(temp.path(), Journal::Ordinary).is_ok());
+        AuditService::open(temp.path(), 10).unwrap();
+    }
+
+    #[test]
+    fn audit_file_io_errors_must_not_look_like_empty_journals() {
+        for name in ["ordinary.log", "ordinary.head"] {
+            let temp = tempfile::tempdir().unwrap();
+            drop(AuditService::open(temp.path(), 10).unwrap());
+            let path = temp.path().join("audit").join(name);
+            if path.exists() {
+                fs::remove_file(&path).unwrap();
+            }
+            fs::create_dir(path).unwrap(); // Deterministic local input error, not permissions-sensitive.
+            assert_eq!(auditexport::verify(temp.path(), None).0, auditexport::Outcome::Damaged,
+                       "offline verification must not turn a file read error into absence ({name})");
+            assert!(auditlog::verify_dir(temp.path(), Journal::Ordinary).is_err());
+            assert!(AuditService::open(temp.path(), 10).is_err());
+        }
+    }
 }
