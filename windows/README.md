@@ -104,7 +104,9 @@ wixl -a x64 -o YrlPreview-lab-x64.msi YrlPreview.wxs
 
 The MSI uses the original YANDI icon and installs under
 `%LOCALAPPDATA%\Programs\YANDI\YRL`, separately from the YRL profile and
-device identity. It does not install prerequisites, run the app, change
+device identity. It adds a **YANDI Remote Link Preview** shortcut to the
+installing user's Start menu; it does not start the app automatically.
+It does not install prerequisites, run the app, change
 system policy, or support automatic upgrades. Remove an existing distinct
 Preview version before installing another. Assign a new numeric MSI
 version to a changed payload rather than reusing a product identity.
