@@ -89,3 +89,30 @@ worker DEB depends on the exact matching UI package; the UI still works
 offline by itself. Neither package starts a service or changes system
 configuration. Use the paired packages only in the isolated acceptance
 lab until real sign-in and cleanup have been verified.
+
+### Terminal development: local framing only
+
+The experimental Python codec is covered offline. It is not in the installed
+UI, does not alter the current worker handshake, and does not open a terminal.
+A later matching Rust worker must agree on a new local interface version
+before either side interprets a terminal frame. No changes to the YRL network
+protocol are needed.
+
+Each terminal frame would have a one-byte kind, a two-byte big-endian payload
+length, then exactly that many bytes, on the private worker pipes. Current
+candidate kinds are OPEN (1, rows/columns), INPUT (2, 1–4096 bytes), RESIZE
+(3, rows/columns), CLOSE (4, empty), OUTPUT (17, 1–16384 bytes), EXIT (18,
+signed big-endian 32-bit process status), FAILED (19, empty), and LOST (20,
+empty). Geometry is two unsigned big-endian 16-bit integers, each 1–1000.
+Do not parse remote output as frame headers or worker status, and never
+interpolate it into errors or desktop commands.
+
+The worker still needs to enforce a single explicitly requested terminal on
+an already authenticated session and tag events to the owning UI attempt.
+Successful enqueue of a PTY request does not establish that the server opened
+a PTY. Closing the view must not wait on a stalled output pipe; terminal
+loss or session loss must not reopen a shell automatically. Keep terminal
+buffers bounded across the Python/Rust boundary. Clipboard writes, automatic
+links, and opening local files or launching local programs from terminal
+output are outside this first preview. These lifecycle and rendering
+requirements are not yet implemented or accepted.
