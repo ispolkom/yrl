@@ -353,14 +353,16 @@ fn verify_reader(reader: impl Read, journal: Journal, key: &impl Verify, head: O
 /// (where applicable) have been verified. A later fault still rejects the log.
 pub(crate) fn verify_reader_observing(
     reader: impl Read, journal: Journal, key: &impl Verify, head: Option<&[u8]>,
-    observe: impl FnMut(u64, Hash),
+    mut observe: impl FnMut(u64, Hash),
 ) -> io::Result<Report> {
-    verify_reader_detail(reader, journal, key, head, observe).map(|(report, _)| report)
+    verify_reader_detail(reader, journal, key, head, |record, hash| {
+        observe(record.seq, hash);
+    }).map(|(report, _)| report)
 }
 
 fn verify_reader_detail(
     mut reader: impl Read, journal: Journal, key: &impl Verify, head: Option<&[u8]>,
-    mut observe: impl FnMut(u64, Hash),
+    mut observe: impl FnMut(&Record, Hash),
 ) -> io::Result<(Report, Option<(u64, Hash)>)> {
     let mut rep = Report { records: 0, checkpoints: 0, sealed: None, unsealed: 0, last: None, fault: None };
     let head_claim = match head {
@@ -433,7 +435,7 @@ fn verify_reader_detail(
         }
         last_hash_before_cp = Some((rec.seq, prev));
         rep.last = Some((rec.seq, prev));
-        observe(rec.seq, prev);
+        observe(&rec, prev);
         expect += 1;
     }
     if let Some((hs, hh)) = head_claim {
@@ -542,7 +544,7 @@ fn verify_published_prefix_observing(
     head_path: &Path,
     journal: Journal,
     key: &impl Verify,
-    observe: impl FnMut(u64, Hash),
+    observe: impl FnMut(&Record, Hash),
 ) -> Result<Option<PublishedCheckpointPrefix>> {
     let file = crate::auditsegments::open_optional_file(path)?;
     let head = crate::auditsegments::read_optional_head(head_path)?;
@@ -591,10 +593,67 @@ pub fn verify_published_record(
     sequence: u64,
     record_hash: &Hash,
 ) -> Result<Option<PublishedRecordProof>> {
+    verify_published_record_matching(path, head_path, journal, key, sequence, record_hash, |_| true)
+}
+
+/// Expected event as persisted, after any producer or Audit normalization.
+/// Construct this from independent intent; do not reconstruct it from the
+/// same record being checked.
+pub struct ExpectedPublishedEvent<'a> {
+    pub sequence: u64,
+    pub record_hash: Hash,
+    pub source: Source,
+    pub event: &'a Event,
+}
+
+/// The expected contents matched, not only the chain position.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PublishedEventProof(PublishedRecordProof);
+
+impl PublishedEventProof {
+    pub fn location(&self) -> (Journal, u64, Hash) {
+        self.0.location()
+    }
+
+    pub fn covered_through(&self) -> (u64, Hash) {
+        self.0.covered_through()
+    }
+}
+
+/// Checks an exact event (not a checkpoint), including the responsible
+/// source and every persisted event field, in one verified checkpoint prefix.
+/// This read-only result is segment-local. As with `verify_published_record`,
+/// it does not select a segment, establish signer trust or prove a generation,
+/// transaction freshness, IPC acceptance, or power-loss durability.
+pub fn verify_published_event(
+    path: &Path,
+    head_path: &Path,
+    journal: Journal,
+    key: &impl Verify,
+    expected: &ExpectedPublishedEvent<'_>,
+) -> Result<Option<PublishedEventProof>> {
+    verify_published_record_matching(
+        path, head_path, journal, key, expected.sequence, &expected.record_hash,
+        |record| {
+            record.kind == KIND_EVENT && record.source == expected.source
+                && &record.ev == expected.event
+        },
+    ).map(|proof| proof.map(PublishedEventProof))
+}
+
+fn verify_published_record_matching(
+    path: &Path,
+    head_path: &Path,
+    journal: Journal,
+    key: &impl Verify,
+    sequence: u64,
+    record_hash: &Hash,
+    matches: impl Fn(&Record) -> bool,
+) -> Result<Option<PublishedRecordProof>> {
     let mut matched = false;
-    let prefix = verify_published_prefix_observing(path, head_path, journal, key, |seq, hash| {
-        if seq == sequence {
-            matched = &hash == record_hash;
+    let prefix = verify_published_prefix_observing(path, head_path, journal, key, |record, hash| {
+        if record.seq == sequence {
+            matched = &hash == record_hash && matches(record);
         }
     })?;
     Ok(prefix.filter(|p| matched && sequence <= p.last_seq).map(|p| PublishedRecordProof {
@@ -726,6 +785,58 @@ mod reader_tests {
         std::fs::write(&log, &incomplete).unwrap();
         assert!(check().unwrap_err().to_string().contains("DamagedTail"));
         assert!(verify_record(0, &h0).is_err(), "later fault invalidates earlier hit");
+    }
+
+    #[test]
+    fn published_event_binds_exact_contents_and_source_under_common_checkpoint() {
+        let sk = SigningKey::from_bytes(&[72; 32]);
+        let key = sk.verifying_key();
+        let journal = Journal::Security;
+        let temp = tempfile::tempdir().unwrap();
+        let log = temp.path().join("journal.log");
+        let head = temp.path().join("journal.head");
+        let expected = Event::new("update_activate", LEVEL_NONE, RESULT_OK)
+            .target("release=42").request(17);
+        let rec = Record {
+            kind: KIND_EVENT, journal, source: Source::Owner, seq: 0, time: 0,
+            flags: 0, ev: expected.clone(), extra: vec![],
+        };
+        let (first, h0) = frame(&rec, &[0; 32]).unwrap();
+        let seal = |seq, previous: &Hash| Record {
+            kind: KIND_CHECKPOINT, journal, source: Source::Audit, seq, time: 0, flags: 0,
+            ev: Event::new("checkpoint", LEVEL_NONE, RESULT_OK),
+            extra: sk.sign_bytes(&checkpoint_message(journal, seq - 1, previous)).unwrap(),
+        };
+        let cp = seal(1, &h0);
+        let (second, h1) = frame(&cp, &h0).unwrap();
+        let (third, _) = frame(&seal(2, &h1), &h1).unwrap();
+        let bytes = [first, second, third].concat();
+        std::fs::write(&log, &bytes).unwrap();
+        let verify = |sequence, record_hash, source, event: &Event| {
+            verify_published_event(&log, &head, journal, &key, &ExpectedPublishedEvent {
+                sequence, record_hash, source, event,
+            })
+        };
+        assert!(verify(0, h0, Source::Owner, &expected).unwrap().is_none(), "no head");
+        std::fs::write(&head, make_head(journal, 1, &h1, &sk)).unwrap();
+        let proof = verify(0, h0, Source::Owner, &expected).unwrap().unwrap();
+        assert_eq!(proof.location(), (journal, 0, h0));
+        assert_eq!(proof.covered_through(), (1, h1));
+        for other in [
+            expected.clone().target("release=43"),
+            expected.clone().request(18),
+            Event { result: RESULT_DENIED, ..expected.clone() },
+            Event { op: "update_rollback".into(), ..expected.clone() },
+            Event { cap: vec![42], ..expected.clone() },
+        ] {
+            assert!(verify(0, h0, Source::Owner, &other).unwrap().is_none(), "same locus is not same event");
+        }
+        assert!(verify(0, h0, Source::Executor, &expected).unwrap().is_none(), "source is bound");
+        assert!(verify(0, h1, Source::Owner, &expected).unwrap().is_none(), "chain hash is bound");
+        assert!(verify_published_record(&log, &head, journal, &key, 1, &h1).unwrap().is_some());
+        assert!(verify(1, h1, Source::Audit, &cp.ev).unwrap().is_none(), "a checkpoint is not an event");
+        std::fs::write(&log, &bytes[..bytes.len()-1]).unwrap();
+        assert!(verify(0, h0, Source::Owner, &expected).is_err(), "later fault invalidates a hit");
     }
 
     #[test]
