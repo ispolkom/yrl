@@ -4,6 +4,7 @@
 //! descriptor from the trusted bootstrap. This module does not select
 //! that authority, create state, parse either slot, or admit any action.
 use crate::activation_codec::{FenceMarker, MAX_RECORD as MAX_ACTIVATION_RECORD, SyntaxError};
+use crate::activation_slot::{SlotError, SlotRecord};
 use std::ffi::CStr;
 use std::fs::{File, Metadata};
 use std::io::{self, Read};
@@ -53,6 +54,12 @@ impl RawActivationSnapshot {
     /// must still be checked even if this returns an OPEN claim.
     pub fn fence_marker(&self) -> Result<FenceMarker, SyntaxError> {
         FenceMarker::parse(&self.fence)
+    }
+
+    /// Check each record in file order. This does not select a newer record
+    /// or verify the pair, parity, fence binding or any external reference.
+    pub fn individual_slot_records(&self) -> [Result<SlotRecord, SlotError>; 2] {
+        self.slots.each_ref().map(|bytes| SlotRecord::parse(bytes))
     }
 }
 
@@ -328,6 +335,22 @@ mod tests {
         assert_eq!(result.fence, b"fixture fence");
         assert_eq!(result.slots[0], b"fixture zero");
         assert_eq!(result.slots[1].len(), MAX_ACTIVATION_RECORD);
+    }
+
+    #[test]
+    fn snapshot_keeps_the_other_slot_error_in_file_order() {
+        let (temp, dir, _writer, expected) = fixture();
+        let guard = SharedActivationLock::acquire_owned_by(&dir, expected, test_uid()).unwrap();
+        record(&temp, "fence", b"fixture marker");
+        record(&temp, "state.0", b"not a CP0.3 record");
+        record(
+            &temp,
+            "state.1",
+            include_bytes!("../tests/fixtures/rev009_cp03_bootstrap.txt"),
+        );
+        let [even, odd] = guard.read_snapshot().unwrap().individual_slot_records();
+        assert_eq!(even, Err(SlotError::Syntax(SyntaxError::Envelope)));
+        assert_eq!(odd.unwrap().seq, 1);
     }
 
     #[test]

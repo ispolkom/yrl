@@ -106,3 +106,14 @@ the two slots' semantics and adjacency, the correspondence to the newest
 SERVING slot, and independent ledger, Audit and peer evidence still have
 to be checked. The checksum only checks consistency; it is not a trusted
 signature. Nothing uses the parser to allow service or mutate state.
+
+## Individual CP0.3 slots
+
+The same bounded envelope now decodes each slot with the exact
+`YRL-ACTIVATION-3` magic, canonical bytes and fixed schema. The reader
+checks the record-local consistency of phase, generation, checkpoint,
+Audit floor and ACK references, and rollback references. A structural
+SERVING claim is not permission. Neither adjacency, parity and fence
+binding nor the independent history, witness, ledger or peers are
+verified by `individual_slot_records`. The two results are in file order;
+a caller must not choose one valid record and discard the other error.

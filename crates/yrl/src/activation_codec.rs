@@ -92,6 +92,13 @@ pub(crate) fn parse_envelope(
     Ok(value)
 }
 
+pub(crate) fn decode<const N: usize>(v: &Value) -> Result<[u8; N], SyntaxError> {
+    let mut array = [0; N];
+    let encoded = v.as_str().ok_or(SyntaxError::Shape)?;
+    hex::decode_to_slice(encoded, &mut array).map_err(|_| SyntaxError::Shape)?;
+    Ok(array)
+}
+
 /// The tuple printed in an OPEN marker is only a claim. This parser does
 /// not validate slots, peers, freshness, ledger or Audit and grants no permit.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -137,12 +144,6 @@ impl FenceMarker {
         })?;
         if v["mode"] == "CLOSED" {
             return Ok(Self::Closed);
-        }
-        fn decode<const N: usize>(v: &Value) -> Result<[u8; N], SyntaxError> {
-            let mut array = [0; N];
-            let encoded = v.as_str().ok_or(SyntaxError::Shape)?;
-            hex::decode_to_slice(encoded, &mut array).map_err(|_| SyntaxError::Shape)?;
-            Ok(array)
         }
         Ok(Self::OpenClaim(ClaimedServingTuple {
             base_seq: v["base_seq"].as_u64().ok_or(SyntaxError::Shape)?,
