@@ -429,6 +429,51 @@ fn verify_rollback(root: &Path, n: u64, trust: &Path) -> Result<crate::release::
     verify_installed(root, n, trust, at)
 }
 
+/// Read-only preflight of the *legacy* source of a future CP2 migration.
+/// The operator must supply the pinned trust path and a root-controlled,
+/// quiescent installation (or its stable snapshot). This checks the
+/// existing ledger, pointer and signed release; it establishes no CP2
+/// authority, proves no process stopped, and never opens admission.
+pub fn inspect_activation_source(
+    trust: &Path,
+    root: &Path,
+    ledger: &Path,
+    now: u64,
+) -> Result<u64> {
+    check_dir(root)?;
+    // The local package bootstrap is generation zero, not a signed source.
+    // Diagnose it even on a fresh package with no update ledger.
+    if active_pointer(root)?.as_deref() == Some(pointer(0).as_path()) {
+        bail!("package bootstrap generation zero is not a signed activation source");
+    }
+    check_dir(&root.join("releases"))?;
+    check_dir(ledger)?;
+    let lock = read_private(&ledger.join("lock")).context("existing update lock required")?;
+    if unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_SH | libc::LOCK_NB) } != 0 {
+        return Err(std::io::Error::last_os_error()).context("update ledger is not quiescent");
+    }
+    if entry_exists(&ledger.join("transaction"))? {
+        bail!("pending update must be resolved before inspecting an activation source");
+    }
+    let bytes = read_metadata(&ledger.join("state"))?;
+    let state = State::parse(bytes.as_bytes())?;
+    if state.encode() != bytes.as_bytes() {
+        bail!("legacy update ledger is not canonical");
+    }
+    require_current(root, state.current)?;
+    let release = state.current.filter(|n| *n != 0).context("no signed active generation")?;
+    if now < state.time_floor {
+        bail!("system time moved behind the trusted update time floor");
+    }
+    let manifest = verify_installed(root, release, trust, now)?;
+    if manifest.data_target != state.data_format
+        || !(manifest.data_min..=manifest.data_max).contains(&state.data_format)
+    {
+        bail!("signed source is incompatible with the installed data format");
+    }
+    Ok(release)
+}
+
 pub async fn apply(
     bundle: &Path,
     trust: &Path,
@@ -976,6 +1021,72 @@ mod tests {
         save_state(&ledger, &state).unwrap();
         assert!(rollback_state(d.path(), &load_state(&ledger).unwrap(), 2, 1, 3).is_ok());
     }
+    #[test]
+    fn inspect_activation_source_refuses_unsigned_package_bootstrap_without_writing() {
+        let d = tempfile::tempdir().unwrap();
+        let root = d.path().join("install");
+        let ledger = d.path().join("ledger");
+        fs::create_dir(&root).unwrap();
+        switch(&root, Some(0)).unwrap();
+        let err = inspect_activation_source(&d.path().join("trust"), &root, &ledger, 30)
+            .unwrap_err();
+        assert!(err.to_string().contains("generation zero"));
+        assert!(!ledger.exists());
+        assert_eq!(fs::read_link(root.join("current")).unwrap(), pointer(0));
+    }
+
+    #[test]
+    fn inspect_activation_source_verifies_existing_signed_release_without_publishing() {
+        use crate::release::*;
+        let d = tempfile::tempdir().unwrap();
+        let root = d.path().join("install");
+        let ledger = d.path().join("ledger");
+        let trust = d.path().join("trust");
+        let release = release_dir(&root, 1);
+        let artifacts = release.join("artifacts");
+        let metadata = release.join("metadata");
+        fs::create_dir_all(&artifacts).unwrap();
+        fs::create_dir(&metadata).unwrap();
+        let (root_key, root_pub) = (d.path().join("root.key"), d.path().join("root.pub"));
+        let (delegate_key, delegate_pub) = (d.path().join("delegate.key"), d.path().join("delegate.pub"));
+        generate_key(&root_key, &root_pub).unwrap();
+        init_trust(&root_pub, &trust).unwrap();
+        generate_key(&delegate_key, &delegate_pub).unwrap();
+        let cert = metadata.join("delegation.txt");
+        let manifest = metadata.join("manifest.txt");
+        let signature = metadata.join("manifest.sig");
+        delegate(&trust, &root_key, &delegate_pub, 1, 10, 100, 1, 2, &cert).unwrap();
+        fs::write(artifacts.join("yrld"), b"synthetic release").unwrap();
+        create_manifest(&artifacts, 1, "1", "linux", std::env::consts::ARCH,
+            1, 1, 1, 20, 90, 1, &manifest).unwrap();
+        sign_manifest(&manifest, &cert, &delegate_key, &signature, &trust).unwrap();
+        fs::create_dir(&ledger).unwrap();
+        let before = State { max: 1, current: Some(1), time_floor: 25, metadata_expiry: 90,
+            ..State::default() }.encode();
+        atomic(&ledger.join("state"), &before).unwrap();
+        switch(&root, Some(1)).unwrap();
+        let check = |at| inspect_activation_source(&trust, &root, &ledger, at);
+        assert!(format!("{:#}", check(30).unwrap_err()).contains("existing update lock required"));
+        assert!(!ledger.join("lock").exists(), "inspection creates no lock");
+        let active_writer = lock_ledger(&ledger).unwrap();
+        assert!(format!("{:#}", check(30).unwrap_err()).contains("ledger is not quiescent"));
+        drop(active_writer);
+        assert_eq!(check(30).unwrap(), 1);
+        assert!(check(24).unwrap_err().to_string().contains("time floor"));
+        assert!(check(91).is_err(), "expired metadata is not accepted");
+        atomic(&ledger.join("transaction"), b"operator recovery pending").unwrap();
+        assert!(check(30).unwrap_err().to_string().contains("pending update"));
+        assert_eq!(fs::read(ledger.join("transaction")).unwrap(), b"operator recovery pending");
+        fs::remove_file(ledger.join("transaction")).unwrap();
+        switch(&root, Some(2)).unwrap();
+        assert!(check(30).unwrap_err().to_string().contains("pointer disagrees"));
+        switch(&root, Some(1)).unwrap();
+        assert_eq!(check(30).unwrap(), 1);
+        assert_eq!(fs::read(ledger.join("state")).unwrap(), before);
+        assert_eq!(fs::read_link(root.join("current")).unwrap(), pointer(1));
+        assert_eq!(fs::read_dir(&ledger).unwrap().count(), 2);
+    }
+
     #[test]
     fn rev009_recover_signed_rollback() {
         use crate::release::*;
