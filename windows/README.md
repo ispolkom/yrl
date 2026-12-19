@@ -130,9 +130,10 @@ generated test device identity byte-for-byte unchanged. No identity bytes were
 exported. A separate run confirmed that a distinct 0.0.1 installation blocks
 0.0.2 until the old version is uninstalled, as designed.
 
-These runs did not test a negotiated security-profile floor, a Windows
-upgrade in place, an authenticated session, another network, or a separately
-built CI package. They do not close CP2, CP4, or REV-009.
+Those offline installer runs did not test a negotiated security-profile
+floor, an upgrade in place, another network, or a separately built CI
+package. The separate installed session below tests the same MSI but does
+not close CP2, CP4, or REV-009.
 
 ### Choosing a server for the installed Windows lab build
 
@@ -140,15 +141,37 @@ Use the binaries' `build-capabilities` output, not just the YRL version
 number. The installed Windows 0.0.2 lab MSI (client source `b8ab358`) and
 the Debian 12 lab server built from `73e069a` declared the same compiled
 wire format (`legacy-v1`), profile (`0x00010001`), and device-key plus
-password authentication. This is a candidate pair for an isolated installed
-connection test. The captured server output did not report its effective
-runtime policy. Matching declarations do not establish device enrollment,
-either server pin, SPA, LOGIN, terminal access, or compatibility with a
-different build.
+password authentication. The captured server capability output did not
+report its effective runtime policy. Matching declarations alone do not
+establish device enrollment, either server pin, SPA, LOGIN, terminal access,
+or compatibility with a different build.
 
 If the server requires options this client does not support, select a
 compatible client build. Do not lower the server policy to make an older
 preview connect.
+
+### Installed session: Windows Preview 0.0.2 to Debian 12
+
+The exact MSI above was used under a standard Windows user against the
+isolated Debian server at `73e069a96e59b288415560b94ed12984f91996cb`.
+Only the two test guests were connected; there was no external route. The
+new test device was enrolled for shell access with a separate nonprivileged
+server account. The installed GUI completed login with both server keys
+pinned, opened the text terminal, and returned `YRL-WIN-MSI002` as remote
+output (the input command contained the two parts separately).
+
+After GUI Disconnect the server had no established test TCP session.
+Local Audit verification passed. For the same test account, device and
+session, its ordinary journal had one Executor open, one successful PTY
+operation and one close. The synthetic enrollment and account permissions
+were then revoked. This verifies one positive installed session, not
+Audit checkpoint coverage, retransmission, recovery, or WAN access.
+
+The standard-user fixture reported install, GUI close, uninstall and profile
+removal, but its parent process did not return a usable child exit code.
+The collector rejected that aggregate receipt (harness status 61). The
+independently observed GUI output, server TCP and Audit findings above
+do not represent an all-green installer harness.
 
 ### Offline .NET 8 helper checks
 
