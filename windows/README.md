@@ -173,6 +173,20 @@ The collector rejected that aggregate receipt (harness status 61). The
 independently observed GUI output, server TCP and Audit findings above
 do not represent an all-green installer harness.
 
+### Opening the terminal in a short window
+
+The internal MSI 0.0.3 for source `55b88f315496a368177cecbdffa154a0843809f5`
+was exercised by a standard user against the same isolated Debian 12 lab.
+After **Open Terminal**, the input appeared within the window and accepted
+a command without a scroll or another click. The server returned the
+split-command marker `YRL-WIN-FOCUS003`. After disconnect, the server had no
+established test TCP session and Audit verified one open, one PTY operation
+and one close for the same synthetic session. The synthetic enrollment was
+revoked. This is a focused installed usability check, not a release or
+a repeat of the full acceptance matrix. The outer installer test harness
+still did not obtain the Windows child-process exit code (status 61);
+the functional evidence was collected separately.
+
 ### Offline .NET 8 helper checks
 
 The two smoke executables compile the same C# helper files as the WPF
