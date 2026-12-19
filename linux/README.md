@@ -78,3 +78,14 @@ identity does not exist. Tests for the signed-in UI and cleanup use a separately
 injected synthetic process; they do not prove a real server login.
 The password field is cleared after each attempt. The mutable send buffer is
 erased, but this is not a guarantee of erasure inside GTK or Python.
+
+### Opt-in worker package (Debian amd64 preview)
+
+`linux/build-worker-deb.sh NEW-OUTPUT-DIR` builds an unsigned helper DEB
+from the same clean Git revision as the UI-only DEB. It requires Rust
+1.96.0, a populated offline Cargo cache, an absolute `CARGO_TARGET_DIR`
+outside the checkout, GNU binutils, Python 3.11+ and `dpkg-deb`. The
+worker DEB depends on the exact matching UI package; the UI still works
+offline by itself. Neither package starts a service or changes system
+configuration. Use the paired packages only in the isolated acceptance
+lab until real sign-in and cleanup have been verified.
