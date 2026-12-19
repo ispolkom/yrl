@@ -49,3 +49,23 @@ environment, or turn a transport probe into a signed-in indication.
 A cancelled or unconfirmed close means the client stopped locally;
 it is not proof of server-side cleanup. In the isolated two-peer lab
 verify the UI, connection state and actual session/PTY cleanup together.
+
+### Development-only Linux worker
+
+The worker is not installed by the UI-only DEB and the GTK form does not
+invoke it yet. Build it using
+`cargo build --locked --offline -p yrl --bin yrl-desktop-worker`.
+Test the pipe using
+`python3 -B linux/smoke_worker_pipe.py target/debug/yrl-desktop-worker`.
+The smoke test uses a nonexistent fixture identity and opens no network link.
+
+The one-shot Linux worker takes no arguments. The frontend keeps the
+anonymous stdin pipe open: the frame is `YRLD`, two big-endian unsigned
+16-bit lengths, bounded UTF-8 JSON settings, then raw password bytes.
+The JSON has exactly `host`, `tcp`, `udp`, `spa`, `gatekeeper`,
+`executor`, `identity_dir` and `account`. UDP and SPA may be null; the
+two role pins are hexadecimal. The password must not be in JSON, logs,
+arguments or environment. After the frame, one byte or EOF asks the
+helper to stop. Stdout carries only fixed status lines. This is a private
+local interface, not a change to the YRL network protocol. The helper is
+password-only, and disposal does not confirm server-side cleanup.
