@@ -190,6 +190,17 @@ fn write_ndjson(stage: &Path) -> Result<()> {
     Ok(())
 }
 
+fn hash_export_file(input: impl Read, expected: u64) -> Result<[u8; 32]> {
+    let mut input = input;
+    let mut hasher = blake3::Hasher::new();
+    if std::io::copy(&mut (&mut input).take(expected), &mut hasher)? != expected
+        || std::io::copy(&mut input.take(1), &mut std::io::sink())? != 0
+    {
+        bail!("Audit export file changed during hashing");
+    }
+    Ok(*hasher.finalize().as_bytes())
+}
+
 fn inventory(stage: &Path) -> Result<Vec<(String, u64, [u8; 32])>> {
     fn walk(base: &Path, at: &Path, out: &mut Vec<(String, u64, [u8; 32])>) -> Result<()> {
         for e in fs::read_dir(at)? {
@@ -205,7 +216,7 @@ fn inventory(stage: &Path) -> Result<Vec<(String, u64, [u8; 32])>> {
                     .context("non-UTF8 export path")?
                     .to_owned();
                 if rel != "manifest.txt" && rel != "manifest.auth" {
-                    out.push((rel, m.len(), *blake3::hash(&fs::read(&p)?).as_bytes()));
+                    out.push((rel, m.len(), hash_export_file(File::open(&p)?, m.len())?));
                 }
             } else {
                 bail!("special file in Audit export");
@@ -312,6 +323,45 @@ pub async fn export(
 mod snapshot_diagnostic_tests {
     use super::*;
     use crate::{audit::AuditService, auditlog::{Event, Source, LEVEL_USER, RESULT_OK}};
+
+    #[test]
+    fn audit_manifest_hash_matches_blake3_with_bounded_reads() {
+        struct BoundedReader<R>(R);
+        impl<R: Read> Read for BoundedReader<R> {
+            fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+                if buf.len() > 64 * 1024 {
+                    return Err(std::io::Error::other("manifest hash requested an oversized read"));
+                }
+                self.0.read(buf)
+            }
+        }
+        let bytes = (0..256).cycle().take(1024 * 1024 + 17)
+            .map(|n| n as u8).collect::<Vec<_>>();
+        let got = hash_export_file(BoundedReader(bytes.as_slice()), bytes.len() as u64).unwrap();
+        assert_eq!(got, *blake3::hash(&bytes).as_bytes());
+        assert_eq!(hash_export_file(&b""[..], 0).unwrap(), *blake3::hash(b"").as_bytes());
+    }
+
+    #[test]
+    fn audit_manifest_hash_refuses_changed_length() {
+        assert!(hash_export_file(&b"abc"[..], 4).is_err());
+        assert!(hash_export_file(&b"abc"[..], 2).is_err());
+    }
+
+    #[test]
+    fn audit_manifest_preserves_exact_sorted_encoding() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join("z"), b"last").unwrap();
+        fs::write(dir.path().join("a"), b"first").unwrap();
+        fs::write(dir.path().join("manifest.auth"), b"excluded").unwrap();
+        fs::write(dir.path().join("manifest.txt"), b"excluded").unwrap();
+        let exact = format!(
+            "YRL-AUDIT-EXPORT-MANIFEST-1\n5 {} a\n4 {} z\n",
+            blake3::hash(b"first").to_hex(),
+            blake3::hash(b"last").to_hex(),
+        );
+        assert_eq!(manifest(dir.path()).unwrap(), exact.as_bytes());
+    }
 
     #[test]
     fn audit_snapshot_copy_bounds_individual_writes() {
