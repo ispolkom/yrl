@@ -40,7 +40,7 @@ class MainActivity : Activity() {
     private var terminalPolling = false
     private var desiredRows = 24
     private var desiredCols = 80
-    private var selected = -1
+    private val sessionOwner = SessionOwner()
     private val pickerGate = DocumentPickerGate()
     private val verifiedDownloads = VerifiedDownloadGate()
     private val transferRegistration = Any()
@@ -135,7 +135,8 @@ class MainActivity : Activity() {
 
     private fun showServers() {
         panel("Servers")
-        if (handle != 0L && selected in 0 until profiles().length()) button("Active session") { showSession() }
+        if (sessionOwner.active != null) button("Active session") { showSession() }
+        if (sessionOwner.connecting) label("Signing in…")
         if (state.optString("identity").isEmpty()) {
             label("This device has no YRL identity. Generate it, then authorize its public key through the existing server enrollment procedure.")
             button("Generate device identity") {
@@ -149,15 +150,15 @@ class MainActivity : Activity() {
         }
         for (i in 0 until profiles().length()) {
             val p = profile(i)
-            button("${p.getString("name")}  ·  ${p.getString("host")}") { selected = i; showProfile(i) }
+            button("${p.getString("name")}  ·  ${p.getString("host")}") { showProfile(i) }
         }
-        button("Add server") { showEdit(-1) }
-        if (handle != 0L) button("Active session") { showSession() }
+        if (!sessionOwner.busy) button("Add server") { showEdit(-1) }
         button("Security settings") { showSecurity() }
         button("Diagnostics") { showDiagnostics() }
         button(getString(R.string.yrl_about_title)) { showAbout() }
     }
     private fun showEdit(index: Int) {
+        if (sessionOwner.busy) { message("End the current connection first"); return }
         val p = if (index >= 0) profile(index) else JSONObject()
         panel(if (index >= 0) "Edit server" else "Add server")
         val name = field("Name", p.optString("name"))
@@ -169,6 +170,7 @@ class MainActivity : Activity() {
         val executor = field("Pinned Executor X25519 public key · 64 hex", p.optString("executor"))
         label("Copy both keys from an independently verified server record. Changes are never accepted automatically.")
         button("Save profile") {
+            if (sessionOwner.busy) { message("End the current connection first"); return@button }
             val h = host.text.toString().trim()
             val t = port(tcp.text.toString(), false); val u = port(udp.text.toString(), true); val s = port(spa.text.toString(), true)
             val g = gate.text.toString().lowercase(); val e = executor.text.toString().lowercase()
@@ -183,27 +185,32 @@ class MainActivity : Activity() {
         label("${p.getString("host")}:${p.getInt("tcp")}")
         label("Gatekeeper: ${p.getString("gate")}")
         label("Executor: ${p.getString("executor")}")
-        button(if (handle != 0L && selected == index) "Active session" else "Connect") {
-            if (handle != 0L) { if (selected == index) showSession() else message("Disconnect the active session first") }
-            else showConnect(index)
+        when {
+            sessionOwner.active?.index == index -> button("Active session") { showSession() }
+            sessionOwner.connecting -> label("Signing in…")
+            sessionOwner.active != null -> label("Disconnect the active session before connecting to this server.")
+            else -> button("Connect") { showConnect(index) }
         }
-        button("Edit") { showEdit(index) }
-        button("Delete profile") {
-            AlertDialog.Builder(this).setMessage("Delete this profile and its pins?").setNegativeButton("Cancel", null).setPositiveButton("Delete") { _, _ ->
-                if (handle != 0L) disconnect()
-                profiles().remove(index); save(); showServers()
-            }.show()
+        // Keep indices and displayed identity stable until the attempt/session ends.
+        if (!sessionOwner.busy) {
+            button("Edit") { showEdit(index) }
+            button("Delete profile") {
+                AlertDialog.Builder(this).setMessage("Delete this profile and its pins?").setNegativeButton("Cancel", null).setPositiveButton("Delete") { _, _ ->
+                    if (!sessionOwner.busy) { profiles().remove(index); save(); showServers() }
+                }.show()
+            }
         }
     }
     private fun showConnect(index: Int) {
-        if (handle != 0L) { showSession(); return }
+        if (sessionOwner.busy) { message("End the current connection first"); return }
         if (state.optString("identity").isEmpty()) { message("Generate and enroll a device identity first"); return }
-        selected = index; panel("Connect · ${profile(index).getString("name")}")
+        panel("Connect · ${profile(index).getString("name")}")
         val account = field("Account")
         val password = field("Password", password = true)
         button("Authenticate") {
             if (account.text.isBlank()) { message("Enter account"); return@button }
-            val p = profile(index)
+            if (sessionOwner.busy) return@button
+            val p = JSONObject(profile(index).toString())
             val user = account.text.toString()
             val chars = CharArray(password.text.length) { password.text[it] }
             val encoded = Charsets.UTF_8.encode(java.nio.CharBuffer.wrap(chars))
@@ -213,22 +220,49 @@ class MainActivity : Activity() {
             chars.fill('\u0000')
             password.text.clear()
             val secret = hexToBytes(state.getString("identity"))
+            val attempt = sessionOwner.begin(ServerIdentity(index, p.getString("name"), p.getString("host"), p.getInt("tcp")))
+            if (attempt == null) { pass.fill(0); secret.fill(0); return@button }
+            account.isEnabled = false
+            password.isEnabled = false
             label("Connecting…")
             worker.execute {
-                val result = try { NativeBridge.connect(p.getString("host"), p.getInt("tcp"), p.getInt("udp"), p.getInt("spa"), p.getString("gate"), p.getString("executor"), secret, user, pass, File(filesDir, "profile-highwater").absolutePath) } finally { secret.fill(0); pass.fill(0) }
-                ui.post { if (!alive.get()) { if (result > 0L) Thread({ NativeBridge.disconnect(result) }, "yrl-late-disconnect").start(); return@post }; if (result <= 0L) { diagnostic = when (result) { -2L -> "Connection or server identity check failed"; -3L -> "Authentication refused"; -4L -> "Session capacity reached"; else -> "Invalid connection settings" }; message(diagnostic); showConnect(index) } else { handle = result; remoteDir = null; diagnostic = "Connected"; showSession() } }
+                val result = try { NativeBridge.connect(p.getString("host"), p.getInt("tcp"), p.getInt("udp"), p.getInt("spa"), p.getString("gate"), p.getString("executor"), secret, user, pass, File(filesDir, "profile-highwater").absolutePath) } catch (_: Exception) { -1L } finally { secret.fill(0); pass.fill(0) }
+                ui.post {
+                    if (!alive.get() || !sessionOwner.complete(attempt, result > 0L)) {
+                        if (result > 0L) Thread({ NativeBridge.disconnect(result) }, "yrl-late-disconnect").start()
+                        return@post
+                    }
+                    if (result <= 0L) {
+                        diagnostic = when (result) {
+                            -2L -> "Connection or server identity check failed"
+                            -3L -> "Authentication refused"
+                            -4L -> "Session capacity reached"
+                            else -> "Invalid connection settings"
+                        }
+                        message(diagnostic)
+                        showConnect(index)
+                    } else {
+                        handle = result
+                        remoteDir = null
+                        diagnostic = "Connected"
+                        showSession()
+                    }
+                }
             }
         }
     }
     private fun showSession() {
         panel("Active session")
         if (handle == 0L) { label("No session"); return }
-        label(profile(selected).getString("name"))
+        val server = sessionOwner.active ?: return
+        label(server.name)
+        label(server.endpoint())
         button("Terminal") { showTerminal() }
         button("Transfer files") { showFiles() }
         button("Disconnect") { disconnect(); showServers() }
     }
     private fun disconnect() {
+        sessionOwner.clear()
         pickerGate.clear()
         remoteDir = null
         cancelFileTransfer()
@@ -239,7 +273,8 @@ class MainActivity : Activity() {
     private fun showTerminal() {
         if (handle == 0L) { showSession(); return }
         // The IME shrinks this viewport; outer-page scrolling must not hide terminal output.
-        panel("Terminal", scrollBody = false)
+        val server = sessionOwner.active ?: return
+        panel("Terminal · ${server.name}", scrollBody = false)
         val terminalClient = object : TerminalSessionClient {
             override fun onTextChanged(changedSession: TerminalSession?) {}
             override fun onTitleChanged(changedSession: TerminalSession?) {}
@@ -387,6 +422,7 @@ class MainActivity : Activity() {
     private fun closeTerminal() { val t = terminal; terminal = 0; terminalPolling = false; terminalView = null; emulator = null; if (t != 0L) worker.execute { NativeBridge.terminalClose(t) } }
     private fun showFiles() {
         panel("Remote files")
+        sessionOwner.active?.let { label("${it.name} · ${it.endpoint()}") }
         if (handle == 0L) { label("Connect first"); return }
         val dir = remoteDir
         if (dir == null) {
