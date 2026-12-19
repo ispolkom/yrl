@@ -117,3 +117,14 @@ SERVING claim is not permission. Neither adjacency, parity and fence
 binding nor the independent history, witness, ledger or peers are
 verified by `individual_slot_records`. The two results are in file order;
 a caller must not choose one valid record and discard the other error.
+
+## Local fence and slot relationship
+
+A separate `observe_structure` path requires both individually valid
+records for OPEN, checks file order by seq parity, checks adjacency and
+the CP0.3 transition rules, and compares every OPEN field with the newer
+SERVING claim. It refuses to use an older valid record as a fallback.
+CLOSED is always a refusal, not validation of a recovery path. Even a
+locally bound OPEN claim is only a claim: authority, freshness, trusted
+Audit history, rollback witnesses, ledger and peer bindings are all still
+outside this API. No service is wired to use it as an authorization check.

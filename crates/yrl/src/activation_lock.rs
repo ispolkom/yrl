@@ -4,7 +4,7 @@
 //! descriptor from the trusted bootstrap. This module does not select
 //! that authority, create state, parse either slot, or admit any action.
 use crate::activation_codec::{FenceMarker, MAX_RECORD as MAX_ACTIVATION_RECORD, SyntaxError};
-use crate::activation_slot::{SlotError, SlotRecord};
+use crate::activation_slot::{SlotError, SlotRecord, SnapshotError, SnapshotObservation};
 use std::ffi::CStr;
 use std::fs::{File, Metadata};
 use std::io::{self, Read};
@@ -54,6 +54,12 @@ impl RawActivationSnapshot {
     /// must still be checked even if this returns an OPEN claim.
     pub fn fence_marker(&self) -> Result<FenceMarker, SyntaxError> {
         FenceMarker::parse(&self.fence)
+    }
+
+    /// Check the fence and its relationship to the locally observed slots.
+    /// A bound OPEN claim is not a service admission decision.
+    pub fn observe_structure(&self) -> Result<SnapshotObservation, SnapshotError> {
+        SnapshotObservation::parse(&self.fence, [&self.slots[0], &self.slots[1]])
     }
 
     /// Check each record in file order. This does not select a newer record

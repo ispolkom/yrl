@@ -4,6 +4,9 @@ use crate::activation_codec::{
 };
 use serde_json::Value;
 
+mod pair;
+pub use pair::{SnapshotError, SnapshotObservation};
+
 const STATE_MAGIC: &[u8] = b"YRL-ACTIVATION-3";
 const KEYS: &[&str] = &[
     "ack",
@@ -95,8 +98,11 @@ pub struct SlotRecord {
 
 impl SlotRecord {
     pub fn parse(bytes: &[u8]) -> Result<Self, SlotError> {
-        let v = parse_envelope(bytes, STATE_MAGIC, state_shape).map_err(SlotError::Syntax)?;
-        validate_fields(&v)?;
+        let v = checked_value(bytes)?;
+        Self::from_checked(&v)
+    }
+
+    fn from_checked(v: &Value) -> Result<Self, SlotError> {
         let phase = SlotPhase::parse(&v["phase"])?;
         let number = |v: &Value| v.as_u64().ok_or(SlotError::Syntax(SyntaxError::Shape));
         let seq = number(&v["seq"])?;
@@ -123,6 +129,12 @@ impl SlotRecord {
             serving_claim,
         })
     }
+}
+
+fn checked_value(bytes: &[u8]) -> Result<Value, SlotError> {
+    let v = parse_envelope(bytes, STATE_MAGIC, state_shape).map_err(SlotError::Syntax)?;
+    validate_fields(&v)?;
+    Ok(v)
 }
 
 fn fields(v: &Value, names: &[&str]) -> bool {
@@ -436,6 +448,168 @@ mod tests {
         assert_eq!(check(&wrong), Err(SlotError::Ack));
         v["epoch"] = json!(u64::MAX);
         assert_eq!(check(&v), Err(SlotError::Ack));
+    }
+
+    fn fence(v: &Value) -> Value {
+        json!({"base_seq":v["seq"], "epoch":v["epoch"], "generation":v["serving"],
+               "mode":"OPEN", "transaction_id":v["transaction_id"]})
+    }
+    fn marker(v: &Value) -> Vec<u8> {
+        let mut body = Vec::new();
+        canonical(v, &mut body).unwrap();
+        envelope("YRL-ADMISSION-FENCE-1", &body)
+    }
+    fn snapshot(
+        f: &Value,
+        even: &Value,
+        odd: &Value,
+    ) -> Result<SnapshotObservation, SnapshotError> {
+        SnapshotObservation::parse(&marker(f), [&encode(even), &encode(odd)])
+    }
+
+    #[test]
+    fn binds_open_to_newer_serving_in_either_slot_but_never_returns_a_permit() {
+        let a = model_boot();
+        let mut b = a.clone();
+        b["seq"] = json!(2);
+        let mut c = a.clone();
+        c["seq"] = json!(3);
+        for (f, odd) in [(fence(&b), &a), (fence(&c), &c)] {
+            assert!(matches!(
+                snapshot(&f, &b, odd),
+                Ok(SnapshotObservation::BoundOpenClaim(_))
+            ));
+        }
+        assert_eq!(
+            snapshot(&fence(&b), &b, &c),
+            Err(SnapshotError::FenceTupleMismatch)
+        );
+        assert_eq!(snapshot(&fence(&b), &a, &b), Err(SnapshotError::Parity));
+        c["seq"] = json!(5);
+        assert_eq!(snapshot(&fence(&c), &b, &c), Err(SnapshotError::Sequence));
+        assert!(matches!(
+            SnapshotObservation::parse(&marker(&fence(&b)), [&encode(&b), b""]),
+            Err(SnapshotError::Slot { index: 1, .. })
+        ));
+        assert!(matches!(
+            SnapshotObservation::parse(&marker(&fence(&b)), [b"", &encode(&a)]),
+            Err(SnapshotError::Slot { index: 0, .. })
+        ));
+    }
+
+    #[test]
+    fn binds_all_open_fields_and_rejects_modified_checkpoint_copies() {
+        let a = model_boot();
+        let mut b = a.clone();
+        b["seq"] = json!(2);
+        for (field, wrong) in [
+            ("base_seq", json!(1)),
+            ("epoch", json!(2)),
+            ("transaction_id", json!("a".repeat(32))),
+            (
+                "generation",
+                json!({"number":1,"manifest_sha256":"a".repeat(64)}),
+            ),
+        ] {
+            let mut f = fence(&b);
+            f[field] = wrong;
+            assert_eq!(
+                snapshot(&f, &b, &a),
+                Err(SnapshotError::FenceTupleMismatch),
+                "{field}"
+            );
+        }
+        b["time_floor"] = json!(b["time_floor"].as_u64().unwrap() + 1);
+        assert_eq!(snapshot(&fence(&b), &b, &a), Err(SnapshotError::Field));
+        let mut high = a;
+        high["time_floor"] = json!(b["time_floor"].as_u64().unwrap() + 1);
+        assert_eq!(snapshot(&fence(&b), &b, &high), Err(SnapshotError::Floor));
+    }
+
+    #[test]
+    fn pending_record_does_not_match_open_and_closed_is_refusal_even_without_slots() {
+        let a = model_boot();
+        let mut b = pending("PREPARED");
+        b["seq"] = json!(2);
+        assert_eq!(snapshot(&fence(&a), &b, &a), Err(SnapshotError::NotServing));
+        b["phase"] = json!("CLOSED");
+        assert_eq!(snapshot(&fence(&a), &b, &a), Err(SnapshotError::Edge));
+        let mut f = fence(&a);
+        f["mode"] = json!("CLOSED");
+        f["transaction_id"] = b["transaction_id"].clone();
+        assert_eq!(
+            SnapshotObservation::parse(&marker(&f), [b"", b""]),
+            Ok(SnapshotObservation::Closed)
+        );
+    }
+
+    #[test]
+    fn forward_transition_checks_the_canonical_ack_payload_and_still_needs_external_evidence() {
+        fn step(old: &Value, phase: &str) -> Value {
+            let mut v = old.clone();
+            v["phase"] = json!(phase);
+            v["seq"] = json!(old["seq"].as_u64().unwrap() + 1);
+            v
+        }
+        let boot = model_boot();
+        let mut prepared = pending("PREPARED");
+        prepared["seq"] = json!(2);
+        let closed = step(&prepared, "CLOSED");
+        let mut stopped = step(&closed, "OLD_STOPPED");
+        stopped["allowed_start"] = stopped["target"].clone();
+        let mut acked = step(&stopped, "AUDIT_H");
+        acked["audit_floor_seq"] = json!(8);
+        acked["audit_floor_sha256"] = json!("a".repeat(64));
+        let mut payload = acked.clone();
+        payload.as_object_mut().unwrap().remove("ack");
+        let mut canonical_payload = Vec::new();
+        canonical(&payload, &mut canonical_payload).unwrap();
+        acked["ack"] = json!({"audit_seq":8,"digest":acked["audit_floor_sha256"],"epoch":2,
+            "generation":acked["target"],"kind":"audit_ready","state_seq":acked["seq"],
+            "state_sha256":hex::encode(Sha256::digest(&canonical_payload)),
+            "transaction_id":acked["transaction_id"]});
+        let starting = step(&acked, "STARTING");
+        let ready = step(&starting, "READY");
+        let committing = step(&ready, "COMMITTING");
+        let mut serving = step(&committing, "SERVING");
+        serving["outcome"] = json!("forward");
+        serving["serving"] = serving["target"].clone();
+        serving["epoch"] = json!(2);
+        serving["max_release"] = json!(2);
+
+        let states = [
+            &boot,
+            &prepared,
+            &closed,
+            &stopped,
+            &acked,
+            &starting,
+            &ready,
+            &committing,
+            &serving,
+        ];
+        for window in states.windows(2) {
+            let old = checked_value(&encode(window[0])).unwrap();
+            let new = checked_value(&encode(window[1])).unwrap();
+            assert_eq!(
+                pair::pair_fields(&old, &new),
+                Ok(()),
+                "{} -> {}",
+                old["phase"],
+                new["phase"]
+            );
+        }
+        assert!(matches!(
+            snapshot(&fence(&serving), &committing, &serving),
+            Ok(SnapshotObservation::BoundOpenClaim(_))
+        ));
+        let mut wrong = acked.clone();
+        wrong["ack"]["state_sha256"] = json!("b".repeat(64));
+        let wrong = checked_value(&encode(&wrong)).unwrap();
+        assert_eq!(
+            pair::pair_fields(&checked_value(&encode(&stopped)).unwrap(), &wrong),
+            Err(SnapshotError::Binding)
+        );
     }
 
     #[test]
