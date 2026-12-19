@@ -69,25 +69,34 @@ impl CommandHeader {
     }
 }
 
-/// Blocking fixture entry point. Production pipes must provide their own
-/// cancellable bounded I/O; after any partial write, discard the stream.
-pub fn write_event(out: &mut impl Write, event: Event<'_>) -> io::Result<()> {
-    fn frame(out: &mut impl Write, kind: u8, data: &[u8]) -> io::Result<()> {
-        let [hi, lo] = (data.len() as u16).to_be_bytes();
-        out.write_all(&[kind, hi, lo])?;
-        out.write_all(data)
+impl Event<'_> {
+    pub fn parts<'a>(
+        &'a self,
+        status_bytes: &'a mut [u8; 4],
+    ) -> Result<(u8, &'a [u8]), FrameError> {
+        match self {
+            Event::Output(bytes) if (1..=MAX_OUTPUT).contains(&bytes.len()) => Ok((17, bytes)),
+            Event::Output(_) => Err(FrameError),
+            Event::Exit(status) => {
+                *status_bytes = status.to_be_bytes();
+                Ok((18, status_bytes))
+            }
+            Event::Failed => Ok((19, &[])),
+            Event::Lost => Ok((20, &[])),
+        }
     }
+}
 
-    match event {
-        Event::Output(bytes) if (1..=MAX_OUTPUT).contains(&bytes.len()) => frame(out, 17, bytes),
-        Event::Output(_) => Err(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            "invalid terminal frame length",
-        )),
-        Event::Exit(status) => frame(out, 18, &status.to_be_bytes()),
-        Event::Failed => frame(out, 19, &[]),
-        Event::Lost => frame(out, 20, &[]),
-    }
+/// Blocking fixture entry point, not used in the production worker.
+#[allow(dead_code)]
+pub fn write_event(out: &mut impl Write, event: Event<'_>) -> io::Result<()> {
+    let mut status_bytes = [0; 4];
+    let (kind, data) = event.parts(&mut status_bytes).map_err(|_| {
+        io::Error::new(io::ErrorKind::InvalidInput, "invalid terminal frame length")
+    })?;
+    let [hi, lo] = (data.len() as u16).to_be_bytes();
+    out.write_all(&[kind, hi, lo])?;
+    out.write_all(data)
 }
 
 #[cfg(test)]

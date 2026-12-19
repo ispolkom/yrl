@@ -94,7 +94,7 @@ lab until real sign-in and cleanup have been verified.
 
 The experimental Python codec is covered offline. It is not in the installed
 UI, does not alter the current worker handshake, and does not open a terminal.
-A later matching Rust worker must agree on a new local interface version
+Matching frontend and worker must agree on the new local interface version
 before either side interprets a terminal frame. No changes to the YRL network
 protocol are needed.
 
@@ -127,6 +127,21 @@ checkout, using a fresh local temporary directory:
     rustc --edition 2021 linux/terminal_frames_fixture.rs -o "$tmp/codec-fixture"
     python3 -B linux/smoke_terminal_frames.py "$tmp/codec-fixture"
 
-The fixture uses blocking I/O only with the bounded test subprocess. Live
-worker integration still needs cancellable I/O and a distinct version
-handshake before it can consume terminal commands.
+The fixture uses blocking I/O only with the bounded test subprocess. The
+experimental worker now also supports a separate opt-in mode. A parent first
+sends the exact eight bytes 59 52 4c 54 00 01 00 00 (hex). It must read the
+exact echo before sending the existing YRLD credential frame. A legacy helper
+rejects the probe before receiving any password. Do not retry with credentials
+after a failed or mismatched probe.
+
+In this mode, authenticated is frame kind 21 with empty payload. The worker
+may finish with kind 22 and one byte: 1 invalid settings, 2 identity error,
+3 connection or pin failure, 4 local profile error, 5 authentication failure,
+6 local stop, 7 connection ended. EOF can also end the mode. Do not assume a
+final frame exists when the parent closes the channel or I/O fails. This
+preview permits one terminal on the existing authenticated Client. Terminal
+exit or explicit close ends this local session. The worker stops on a full
+eight-command queue or stalled stdout and never retries a partially written
+frame. GTK does not select this mode yet. The real-worker offline smoke
+tests only version negotiation and failures before network access, not
+remote PTY behavior.

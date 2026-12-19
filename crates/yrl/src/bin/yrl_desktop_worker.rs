@@ -1,5 +1,10 @@
 //! Private Linux desktop helper. No credentials in argv and no network protocol changes.
 #[cfg(target_os = "linux")]
+mod desktop_terminal_frames;
+#[cfg(target_os = "linux")]
+mod desktop_terminal_worker;
+
+#[cfg(target_os = "linux")]
 mod linux {
     use serde_json::Value;
     use std::{
@@ -18,9 +23,16 @@ mod linux {
     const MAX_CONFIG: usize = 8192;
     const MAGIC: &[u8; 4] = b"YRLD";
 
-    fn read_request(mut input: impl Read) -> Option<DesktopPasswordLogin> {
+    pub(super) fn read_header(mut input: impl Read) -> Option<[u8; 8]> {
         let mut header = [0; 8];
         input.read_exact(&mut header).ok()?;
+        Some(header)
+    }
+
+    pub(super) fn read_request_body(
+        mut input: impl Read,
+        header: [u8; 8],
+    ) -> Option<DesktopPasswordLogin> {
         if &header[..4] != MAGIC {
             return None;
         }
@@ -115,7 +127,14 @@ mod linux {
         {
             return Err("invalid-settings");
         }
-        let request = read_request(&mut input).ok_or("invalid-settings")?;
+        let header = read_header(&mut input).ok_or("invalid-settings")?;
+        if header == super::desktop_terminal_worker::HELLO {
+            // Terminal mode is different from the legacy line protocol.
+            // After its hello, all replies are binary, including failures.
+            super::desktop_terminal_worker::run(input);
+            return Ok(());
+        }
+        let request = read_request_body(&mut input, header).ok_or("invalid-settings")?;
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()
@@ -152,6 +171,11 @@ mod linux {
     #[cfg(test)]
     mod tests {
         use super::*;
+
+        fn read_request(mut input: impl Read) -> Option<DesktopPasswordLogin> {
+            let header = read_header(&mut input)?;
+            read_request_body(input, header)
+        }
 
         fn config() -> &'static [u8] {
             br#"{"host":"node.example","tcp":2222,"udp":null,"spa":2224,"gatekeeper":"0101010101010101010101010101010101010101010101010101010101010101","executor":"0202020202020202020202020202020202020202020202020202020202020202","identity_dir":"/fixture","account":"fixture"}"#
