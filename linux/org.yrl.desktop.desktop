@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=YANDI Remote Link
+Comment=Inspect the installed YRL client without connecting to a server
+Exec=/usr/lib/yrl/desktop/yrl_desktop.py
+Icon=org.yrl.desktop
+Terminal=false
+Categories=Network;
+StartupNotify=true
