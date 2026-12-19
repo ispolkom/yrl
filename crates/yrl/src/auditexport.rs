@@ -4,7 +4,7 @@ use crate::auditsegments::{self, TrustAnchor};
 use anyhow::{bail, Context, Result};
 use crate::auditsign::{Public, Purpose, Verify};
 use std::fs::{self, File, OpenOptions};
-use std::io::{Read, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::Path;
 
@@ -47,21 +47,21 @@ fn json(s: &str) -> String {
     out
 }
 
-fn records(bytes: &[u8]) -> Result<Vec<Record>> {
-    let mut out = Vec::new();
-    let mut at = 0usize;
-    while at < bytes.len() {
-        if at + 4 > bytes.len() {
-            bail!("cut Audit frame");
+fn visit_records(input: impl Read, mut visit: impl FnMut(Record) -> Result<()>) -> Result<()> {
+    let mut input = BufReader::new(input);
+    let mut frame = Vec::new();
+    while !input.fill_buf()?.is_empty() {
+        let mut length = [0; 4];
+        input.read_exact(&mut length).context("cut Audit frame length")?;
+        let n = u32::from_be_bytes(length) as usize;
+        if !(64..=MAX_RECORD).contains(&n) {
+            bail!("invalid Audit frame length");
         }
-        let n = u32::from_be_bytes(bytes[at..at + 4].try_into().unwrap()) as usize;
-        if n < 64 || n > MAX_RECORD || at + 4 + n > bytes.len() {
-            bail!("invalid Audit frame");
-        }
-        out.push(Record::parse(&bytes[at + 4..at + 4 + n - 64])?);
-        at += 4 + n;
+        frame.resize(n, 0);
+        input.read_exact(&mut frame).context("cut Audit frame body")?;
+        visit(Record::parse(&frame[..n - 64])?)?;
     }
-    Ok(out)
+    Ok(())
 }
 
 // The export is an evidence format, not a backup of the Audit directory.
@@ -182,9 +182,10 @@ fn write_ndjson(stage: &Path) -> Result<()> {
         } else {
             Journal::Security
         };
-        for r in records(&fs::read(&path)?)? {
+        visit_records(File::open(&path)?, |r| {
             writeln!(out, "{{\"journal\":{},\"segment\":{},\"seq\":{},\"time\":{},\"kind\":{},\"source\":{},\"user\":{},\"op\":{},\"target_hex\":\"{}\",\"request_id\":{},\"result\":{},\"code\":{}}}", json(journal.file()), json(&path.file_name().unwrap().to_string_lossy()), r.seq, r.time, r.kind, json(r.source.name()), json(&r.ev.user), json(&r.ev.op), hex::encode(r.ev.target), r.ev.request_id, r.ev.result, r.ev.code)?;
-        }
+            Ok(())
+        })?;
     }
     out.sync_all()?;
     Ok(())
@@ -323,6 +324,52 @@ pub async fn export(
 mod snapshot_diagnostic_tests {
     use super::*;
     use crate::{audit::AuditService, auditlog::{Event, Source, LEVEL_USER, RESULT_OK}};
+
+    fn sample_audit_frame() -> Vec<u8> {
+        crate::auditlog::frame(&Record {
+            kind: crate::auditlog::KIND_EVENT,
+            journal: Journal::Ordinary,
+            source: Source::Executor,
+            seq: 1,
+            time: 0,
+            flags: 0,
+            ev: Event::new("exec", LEVEL_USER, RESULT_OK),
+            extra: vec![],
+        }, &[0; 32]).unwrap().0
+    }
+
+    #[test]
+    fn audit_ndjson_visits_records_before_reading_the_tail() {
+        struct ErrorAtEnd<'a>(&'a [u8]);
+        impl Read for ErrorAtEnd<'_> {
+            fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+                if self.0.is_empty() {
+                    return Err(std::io::Error::other("unexpected tail read"));
+                }
+                self.0.read(buf)
+            }
+        }
+        let bytes = sample_audit_frame();
+        let err = visit_records(ErrorAtEnd(&bytes), |record| {
+            assert_eq!(record.ev.op, "exec");
+            bail!("stop at first record")
+        }).unwrap_err();
+        assert_eq!(err.to_string(), "stop at first record");
+    }
+
+    #[test]
+    fn audit_ndjson_frame_boundaries_are_checked() {
+        let bytes = sample_audit_frame();
+        let mut count = 0;
+        visit_records(&bytes[..], |_| { count += 1; Ok(()) }).unwrap();
+        assert_eq!(count, 1);
+        for bad in [&bytes[..2], &bytes[..bytes.len() - 1]] {
+            let error = visit_records(bad, |_| Ok(())).unwrap_err();
+            assert!(error.to_string().contains("Audit frame"));
+        }
+        let out_of_bounds = ((MAX_RECORD + 1) as u32).to_be_bytes();
+        assert!(visit_records(&out_of_bounds[..], |_| Ok(())).is_err());
+    }
 
     #[test]
     fn audit_manifest_hash_matches_blake3_with_bounded_reads() {
