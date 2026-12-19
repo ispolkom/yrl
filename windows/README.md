@@ -134,6 +134,22 @@ These runs did not test a negotiated security-profile floor, a Windows
 upgrade in place, an authenticated session, another network, or a separately
 built CI package. They do not close CP2, CP4, or REV-009.
 
+### Choosing a server for the installed Windows lab build
+
+Use the binaries' `build-capabilities` output, not just the YRL version
+number. The installed Windows 0.0.2 lab MSI (client source `b8ab358`) and
+the Debian 12 lab server built from `73e069a` declared the same compiled
+wire format (`legacy-v1`), profile (`0x00010001`), and device-key plus
+password authentication. This is a candidate pair for an isolated installed
+connection test. The captured server output did not report its effective
+runtime policy. Matching declarations do not establish device enrollment,
+either server pin, SPA, LOGIN, terminal access, or compatibility with a
+different build.
+
+If the server requires options this client does not support, select a
+compatible client build. Do not lower the server policy to make an older
+preview connect.
+
 ### Offline .NET 8 helper checks
 
 The two smoke executables compile the same C# helper files as the WPF
