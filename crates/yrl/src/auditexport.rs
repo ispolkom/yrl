@@ -89,6 +89,16 @@ fn export_file(name: &str, depth: usize) -> bool {
     }
 }
 
+fn copy_snapshot_file(input: impl Read, mut output: impl Write, expected: u64) -> Result<()> {
+    let mut input = input;
+    if std::io::copy(&mut (&mut input).take(expected), &mut output)? != expected
+        || input.read(&mut [0u8; 1])? != 0
+    {
+        bail!("Audit file changed during export");
+    }
+    Ok(())
+}
+
 fn copy_snapshot(source: &Path, stage: &Path) -> Result<()> {
     fs::create_dir(stage)?;
     fs::set_permissions(stage, fs::Permissions::from_mode(0o700))?;
@@ -133,17 +143,12 @@ fn copy_snapshot(source: &Path, stage: &Path) -> Result<()> {
             if *count > 4096 || *total > 8 << 30 {
                 bail!("Audit export limit exceeded");
             }
-            let mut bytes = Vec::new();
-            (&mut input).take(meta.len() + 1).read_to_end(&mut bytes)?;
-            if bytes.len() as u64 != meta.len() {
-                bail!("Audit file changed during export");
-            }
             let mut f = OpenOptions::new()
                 .create_new(true)
                 .write(true)
                 .mode(0o600)
                 .open(dst.join(name))?;
-            f.write_all(&bytes)?;
+            copy_snapshot_file(&mut input, &mut f, meta.len())?;
             f.sync_all()?;
         }
         Ok(())
@@ -307,6 +312,32 @@ pub async fn export(
 mod snapshot_diagnostic_tests {
     use super::*;
     use crate::{audit::AuditService, auditlog::{Event, Source, LEVEL_USER, RESULT_OK}};
+
+    #[test]
+    fn audit_snapshot_copy_bounds_individual_writes() {
+        struct BoundedWriter(u64);
+        impl Write for BoundedWriter {
+            fn write(&mut self, data: &[u8]) -> std::io::Result<usize> {
+                if data.len() > 64 * 1024 {
+                    return Err(std::io::Error::other("snapshot copy requested an oversized write"));
+                }
+                self.0 += data.len() as u64;
+                Ok(data.len())
+            }
+            fn flush(&mut self) -> std::io::Result<()> { Ok(()) }
+        }
+        let size = 1024 * 1024;
+        let mut writer = BoundedWriter(0);
+        let source = std::io::repeat(0).take(size);
+        copy_snapshot_file(source, &mut writer, size).unwrap();
+        assert_eq!(writer.0, size);
+    }
+
+    #[test]
+    fn audit_snapshot_copy_refuses_changed_length() {
+        assert!(copy_snapshot_file(&b"abc"[..], std::io::sink(), 4).is_err());
+        assert!(copy_snapshot_file(&b"abc"[..], std::io::sink(), 2).is_err());
+    }
 
     #[test]
     fn audit_snapshot_exports_evidence_but_not_unrelated_operator_files() {
