@@ -75,6 +75,15 @@ class SessionGtkSmoke(unittest.TestCase):
         self.assertFalse(self.app.sign_in.get_sensitive())
         self.until(lambda: self.app.window is None and self.app.session.phase is Phase.IDLE)
 
+    def test_profile_store_failure_is_local_and_fixed(self):
+        self.begin(self.fixture(b"profile-store-unavailable\n"))
+        self.until(lambda: self.app.session.phase is Phase.IDLE)
+        message = self.app.session_result.get_text()
+        self.assertIn("local security profile", message)
+        self.assertIn("do not delete", message)
+        self.assertNotIn(str(self.directory), message)
+        self.assertTrue(self.app.sign_in.get_sensitive())
+
     def test_unrecognized_output_is_never_displayed(self):
         self.begin(self.fixture(b"synthetic-diagnostic\n"))
         self.until(lambda: self.app.session.phase is Phase.IDLE)

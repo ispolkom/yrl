@@ -5,7 +5,7 @@ use tokio::sync::watch;
 use zeroize::Zeroizing;
 
 use crate::{
-    client::{Client, ClientOptions, Knock},
+    client::{Client, ClientOptions, Knock, LocalProfileStoreFailure},
     keys, wire,
 };
 
@@ -28,6 +28,7 @@ pub enum DesktopSessionEnd {
     InvalidSettings,
     IdentityUnavailable,
     ConnectionFailed,
+    ProfileStoreUnavailable,
     AuthenticationFailed,
     StoppedLocally,
     SessionEnded,
@@ -93,6 +94,7 @@ impl DesktopPasswordLogin {
             connected = Client::connect_opts(&address, &identity, &gatekeeper, options) => {
                 match connected {
                     Ok(client) => client,
+                    Err(error) if error.is::<LocalProfileStoreFailure>() => return ProfileStoreUnavailable,
                     Err(_) => return ConnectionFailed,
                 }
             }
@@ -222,6 +224,37 @@ mod tests {
             settings(tmp.path().join("missing")).run(stop, never).await,
             DesktopSessionEnd::IdentityUnavailable
         );
+    }
+
+    #[tokio::test]
+    async fn damaged_local_profile_store_stops_before_network() {
+        use std::{io::Write, os::unix::fs::OpenOptionsExt};
+
+        let root = tempfile::tempdir().unwrap();
+        let identity = root.path().join("device");
+        let _ = keys::init(&identity).unwrap();
+        let store = identity.join("crypto-profiles");
+        let malformed = b"synthetic-damaged-local-store\n";
+        std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&store)
+            .unwrap()
+            .write_all(malformed)
+            .unwrap();
+
+        // A numeric documentation address avoids DNS. The typed profile error
+        // is returned by the client preflight before opening any route.
+        let mut login = settings(identity);
+        login.host = "192.0.2.1".into();
+        login.spa_port = Some(2223);
+        let (_owner, stop) = watch::channel(false);
+        assert_eq!(
+            login.run(stop, || panic!("must not authenticate")).await,
+            DesktopSessionEnd::ProfileStoreUnavailable
+        );
+        assert_eq!(std::fs::read(store).unwrap(), malformed);
     }
 
     #[tokio::test]

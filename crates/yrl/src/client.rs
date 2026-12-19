@@ -25,7 +25,7 @@ use tokio::sync::{mpsc, Mutex};
 /// A local high-water mark failure is terminal for this connection attempt.
 /// Retrying routes must not replace its cause with a network timeout.
 #[derive(Debug)]
-struct LocalProfileStoreFailure(anyhow::Error);
+pub(crate) struct LocalProfileStoreFailure(anyhow::Error);
 
 impl std::fmt::Display for LocalProfileStoreFailure {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {

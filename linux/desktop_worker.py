@@ -11,7 +11,7 @@ import time
 
 WORKER_PATH = Path("/usr/lib/yrl/desktop/yrl-desktop-worker")
 TERMINAL = frozenset({
-    b"invalid-settings", b"identity-unavailable", b"connection-failed",
+    b"invalid-settings", b"identity-unavailable", b"connection-failed", b"profile-store-unavailable",
     b"authentication-failed", b"stopped-locally", b"session-ended", b"worker-unavailable",
 })
 

@@ -88,6 +88,7 @@ mod linux {
             DesktopSessionEnd::InvalidSettings => "invalid-settings",
             DesktopSessionEnd::IdentityUnavailable => "identity-unavailable",
             DesktopSessionEnd::ConnectionFailed => "connection-failed",
+            DesktopSessionEnd::ProfileStoreUnavailable => "profile-store-unavailable",
             DesktopSessionEnd::AuthenticationFailed => "authentication-failed",
             DesktopSessionEnd::StoppedLocally => "stopped-locally",
             DesktopSessionEnd::SessionEnded => "session-ended",

@@ -207,6 +207,7 @@ class Desktop(Gtk.Application):
                     "invalid-settings": "Check the connection settings.",
                     "identity-unavailable": "Could not load the device identity folder.",
                     "connection-failed": "Could not connect or verify the pinned keys.",
+                    "profile-store-unavailable": "Could not read or save this identity’s local security profile. Ask your administrator to check the identity folder; do not delete the security profile.",
                     "authentication-failed": "Sign-in failed or timed out.",
                     "stopped-locally": "Stopped locally. Server cleanup was not confirmed.",
                     "session-ended": "The session ended.",
