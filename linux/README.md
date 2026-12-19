@@ -12,10 +12,10 @@ metadata is not publisher verification or a check of server policy.
 
 Run from the checkout with `/usr/bin/python3 -B linux/yrl_desktop.py` in a
 graphical Debian session with `python3-gi` and `gir1.2-gtk-3.0`.
-An absent managed CLI has an explicit local error. This preview does not
-ship or require the server or install a YRL CLI. It has no login, terminal
-sessions, saved profiles, tray or transfers. Native sessions should use the existing
-Rust client, not receive secrets as command-line arguments.
+An absent managed CLI has an explicit local error. The UI-only package does
+not ship the server, CLI, or session helper. Sign-in controls appear only
+with a root-controlled helper at its fixed installed path. This preview has
+no terminal, saved profiles, tray or transfers.
 
 ## Offline Debian package
 
@@ -52,8 +52,9 @@ verify the UI, connection state and actual session/PTY cleanup together.
 
 ### Development-only Linux worker
 
-The worker is not installed by the UI-only DEB and the GTK form does not
-invoke it yet. Build it using
+The worker is not installed by the UI-only DEB. The GTK form calls the
+worker only from the fixed managed path; tests inject an isolated path.
+Build it using
 `cargo build --locked --offline -p yrl --bin yrl-desktop-worker`.
 Test the pipe using
 `python3 -B linux/smoke_worker_pipe.py target/debug/yrl-desktop-worker`.
@@ -69,3 +70,11 @@ arguments or environment. After the frame, one byte or EOF asks the
 helper to stop. Stdout carries only fixed status lines. This is a private
 local interface, not a change to the YRL network protocol. The helper is
 password-only, and disposal does not confirm server-side cleanup.
+
+Test the GTK bridge with
+`xvfb-run -a /usr/bin/python3 -B linux/smoke_session_gtk.py target/debug/yrl-desktop-worker`.
+The actual helper test fails before any network access because the fixture
+identity does not exist. Tests for the signed-in UI and cleanup use a separately
+injected synthetic process; they do not prove a real server login.
+The password field is cleared after each attempt. The mutable send buffer is
+erased, but this is not a guarantee of erasure inside GTK or Python.

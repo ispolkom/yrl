@@ -43,7 +43,9 @@ icons="$stage/usr/share/icons/hicolor/512x512/apps"
 install -d -m 0755 "$stage/DEBIAN" "$app" "$doc" "$icons" "$stage/usr/share/applications"
 install -m 0755 "$root/linux/yrl_desktop.py" "$app/yrl_desktop.py"
 install -m 0644 "$root/linux/build_info.py" "$app/build_info.py"
-install -m 0644 "$root/linux/connection_profile.py" "$app/connection_profile.py"
+for module in connection_profile session_state desktop_worker; do
+    install -m 0644 "$root/linux/$module.py" "$app/$module.py"
+done
 install -m 0644 "$logo" "$app/yandi-node-logo.png"
 /usr/bin/python3 -B - "$logo" "$icons/org.yrl.desktop.png" <<'PYICON'
 import sys
