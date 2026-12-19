@@ -534,11 +534,21 @@ impl PublishedCheckpointPrefix {
 pub fn verify_published_checkpoint_prefix(
     path: &Path, head_path: &Path, journal: Journal, key: &impl Verify,
 ) -> Result<Option<PublishedCheckpointPrefix>> {
+    verify_published_prefix_observing(path, head_path, journal, key, |_, _| {})
+}
+
+fn verify_published_prefix_observing(
+    path: &Path,
+    head_path: &Path,
+    journal: Journal,
+    key: &impl Verify,
+    observe: impl FnMut(u64, Hash),
+) -> Result<Option<PublishedCheckpointPrefix>> {
     let file = crate::auditsegments::open_optional_file(path)?;
     let head = crate::auditsegments::read_optional_head(head_path)?;
     let (report, verified_head) = match file {
-        Some(file) => verify_reader_detail(BufReader::new(file), journal, key, head.as_deref(), |_, _| {}),
-        None => verify_reader_detail(&[][..], journal, key, head.as_deref(), |_, _| {}),
+        Some(file) => verify_reader_detail(BufReader::new(file), journal, key, head.as_deref(), observe),
+        None => verify_reader_detail(&[][..], journal, key, head.as_deref(), observe),
     }.context("reading Audit checkpoint prefix")?;
     if let Some(fault) = report.fault {
         bail!("Audit checkpoint prefix cannot be verified: {fault:?}");
@@ -546,6 +556,51 @@ pub fn verify_published_checkpoint_prefix(
     Ok(report.sealed.zip(verified_head).map(|(checkpoint, head)| {
         let (last_seq, last_hash) = if checkpoint.0 <= head.0 { checkpoint } else { head };
         PublishedCheckpointPrefix { journal, last_seq, last_hash }
+    }))
+}
+
+/// Exact record location within one independently selected Audit segment.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PublishedRecordProof {
+    prefix: PublishedCheckpointPrefix,
+    sequence: u64,
+    record_hash: Hash,
+}
+
+impl PublishedRecordProof {
+    pub fn location(&self) -> (Journal, u64, Hash) {
+        (self.prefix.journal(), self.sequence, self.record_hash)
+    }
+
+    pub fn covered_through(&self) -> (u64, Hash) {
+        self.prefix.covered_through()
+    }
+}
+
+/// Check an expected sequence and chain hash against the fully verified
+/// common in-log and head checkpoint prefix of a stable single-segment snapshot.
+/// None means "not proven", not "not written". A later fault rejects the
+/// whole scan, even if it already passed the requested position.
+/// Snapshot selection, segment identity, signer trust, event binding, Audit
+/// floor and power-loss durability are separate caller responsibilities.
+pub fn verify_published_record(
+    path: &Path,
+    head_path: &Path,
+    journal: Journal,
+    key: &impl Verify,
+    sequence: u64,
+    record_hash: &Hash,
+) -> Result<Option<PublishedRecordProof>> {
+    let mut matched = false;
+    let prefix = verify_published_prefix_observing(path, head_path, journal, key, |seq, hash| {
+        if seq == sequence {
+            matched = &hash == record_hash;
+        }
+    })?;
+    Ok(prefix.filter(|p| matched && sequence <= p.last_seq).map(|p| PublishedRecordProof {
+        prefix: p,
+        sequence,
+        record_hash: *record_hash,
     }))
 }
 
@@ -643,19 +698,34 @@ mod reader_tests {
         let (cp1, h1) = frame(&checkpoint(1, &h0), &h0).unwrap();
         let (second, h2) = frame(&event(2), &h1).unwrap();
         let (cp2, h3) = frame(&checkpoint(3, &h2), &h2).unwrap();
-        let (tail, _) = frame(&event(4), &h3).unwrap();
+        let (tail, h4) = frame(&event(4), &h3).unwrap();
+        let verify_record = |seq, hash: &Hash| {
+            verify_published_record(&log, &head, journal, &key, seq, hash)
+        };
         let bytes = [first, cp1, second, cp2, tail].concat();
         std::fs::write(&log, &bytes).unwrap();
         std::fs::remove_file(&head).unwrap();
         assert_eq!(check().unwrap(), None, "no persisted head");
+        assert!(verify_record(0, &h0).unwrap().is_none());
         std::fs::write(&head, make_head(journal, 0, &h0, &sk)).unwrap();
         assert_eq!(check().unwrap(), Some((0, h0)), "older checked head caps coverage");
+        assert!(verify_record(2, &h2).unwrap().is_none(), "intact beyond older head");
+        let proof = verify_record(0, &h0).unwrap().unwrap();
+        assert_eq!(proof.location(), (journal, 0, h0));
+        assert_eq!(proof.covered_through(), (0, h0));
         std::fs::write(&head, make_head(journal, 2, &h2, &sk)).unwrap();
         assert_eq!(check().unwrap(), Some((2, h2)), "tail is not covered");
+        let proof = verify_record(0, &h0).unwrap().unwrap();
+        assert_eq!(proof.location(), (journal, 0, h0));
+        assert_eq!(proof.covered_through(), (2, h2));
+        assert!(verify_record(4, &h4).unwrap().is_none(), "intact but no checkpoint");
+        assert!(verify_record(2, &h0).unwrap().is_none(), "different record");
+        assert!(verify_record(500, &h0).unwrap().is_none(), "no such record");
         let mut incomplete = bytes;
         incomplete.pop();
         std::fs::write(&log, &incomplete).unwrap();
         assert!(check().unwrap_err().to_string().contains("DamagedTail"));
+        assert!(verify_record(0, &h0).is_err(), "later fault invalidates earlier hit");
     }
 
     #[test]
