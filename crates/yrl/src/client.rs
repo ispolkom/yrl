@@ -300,6 +300,16 @@ async fn try_resume(id: &Ident, route: usize, sid: &[u8], link: &link::Link, dia
     }
 }
 
+/// Cancellation is checked first so a closed local session cannot start
+/// another recovery attempt, even if the operation is immediately ready.
+async fn while_link_open<T>(link: &link::Link, operation: impl std::future::Future<Output = T>) -> Option<T> {
+    tokio::select! {
+        biased;
+        _ = link.wait_closed() => None,
+        result = operation => Some(result),
+    }
+}
+
 /// keeps the session alive over as many connections as it takes
 async fn manage(link: Arc<link::Link>, id: Ident, sid: Vec<u8>, first: Pre, sink: mpsc::Sender<Frame>, lost: Arc<std::sync::atomic::AtomicBool>) {
     let o = id.opts.clone();
@@ -336,13 +346,18 @@ async fn manage(link: Arc<link::Link>, id: Ident, sid: Vec<u8>, first: Pre, sink
         }
         if failed_in_cycle >= id.routes.len() {
             let jitter = Duration::from_millis(rand_ms(backoff.as_millis() as u64 / 4 + 1));
-            tokio::time::sleep(backoff + jitter).await;
+            if while_link_open(&link, tokio::time::sleep(backoff + jitter)).await.is_none() {
+                break;
+            }
             backoff = (backoff * 2).min(o.retry_max);
             failed_in_cycle = 0;
         }
         let route = next_route;
         next_route = (next_route + 1) % id.routes.len();
-        match try_resume(&id, route, &sid, &link, &diagnostics).await {
+        let Some(resume) = while_link_open(&link, try_resume(&id, route, &sid, &link, &diagnostics)).await else {
+            break;
+        };
+        match resume {
             Resume::Ok(rd, wr, sec, e) => {
                 let mut d = diagnostics.lock().unwrap();
                 d.resumes += 1;
@@ -485,18 +500,14 @@ impl Client {
         self.link.push(f).await.map_err(|_| if self.session_lost() { anyhow::Error::new(SessionLost) } else { anyhow::anyhow!("the session is closed") })
     }
 
-    /// ends the session on the server (terminals hung up, tunnels closed), politely
+    /// Best-effort orderly server close, followed by bounded local link closure.
+    /// Returning does not prove that the server received CLOSE.
     pub async fn close(&self) {
-        if self.running.load(std::sync::atomic::Ordering::SeqCst) && !self.link.is_closed() {
-            let _ = self.link.push(&Frame::new(wire::CLOSE, 0, vec![])).await;
-            for _ in 0..50 {
-                if self.link.unconfirmed().0 == 0 {
-                    break;
-                }
-                tokio::time::sleep(Duration::from_millis(20)).await;
-            }
+        if self.running.load(std::sync::atomic::Ordering::SeqCst) {
+            close_active_link(&self.link).await;
+        } else {
+            self.link.close();
         }
-        self.link.close();
     }
 
     /// the second factor: after the key is accepted the server wants a login and a password. Returns the rights granted to this session.
@@ -1342,24 +1353,101 @@ fn part_path(p: &std::path::Path) -> std::path::PathBuf {
     s.into()
 }
 
+const CLOSE_GRACE: Duration = Duration::from_secs(2);
+
+/// Best-effort wire CLOSE; bound both queue admission and draining. Transport
+/// confirmation is not proof of server-side resource deletion.
+async fn close_active_link(link: &link::Link) {
+    if !link.is_closed() {
+        let _ = tokio::time::timeout(CLOSE_GRACE, async {
+            if link.push(&Frame::new(wire::CLOSE, 0, vec![])).await.is_ok() {
+                for _ in 0..50 {
+                    if link.unconfirmed().0 == 0 {
+                        break;
+                    }
+                    tokio::time::sleep(Duration::from_millis(20)).await;
+                }
+            }
+        }).await;
+        link.close();
+    }
+}
+
 impl Drop for Client {
     fn drop(&mut self) {
-        // leaving politely ends the session on the server at once; a broken network does not come through here
         if self.running.load(std::sync::atomic::Ordering::SeqCst) && !self.link.is_closed() {
-            let link = self.link.clone();
-            if let Ok(h) = tokio::runtime::Handle::try_current() {
-                h.spawn(async move {
-                    let _ = link.push(&Frame::new(wire::CLOSE, 0, vec![])).await;
-                    for _ in 0..50 {
-                        if link.unconfirmed().0 == 0 {
-                            break;
-                        }
-                        tokio::time::sleep(Duration::from_millis(20)).await;
-                    }
-                    link.close();
-                });
+            if let Ok(runtime) = tokio::runtime::Handle::try_current() {
+                let link = self.link.clone();
+                runtime.spawn(async move { close_active_link(&link).await });
+            } else {
+                // There is no runtime on this thread to drive a wire close.
+                self.link.close();
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod close_budget_tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn recovery_work_does_not_start_on_closed_link() {
+        let link = link::Link::new(100);
+        assert_eq!(while_link_open(&link, async { 7 }).await, Some(7));
+        link.close();
+        assert_eq!(while_link_open::<u8>(&link, async { panic!("closed operation polled") }).await, None);
+    }
+
+    #[tokio::test]
+    async fn local_close_wakes_pending_recovery_work() {
+        let link = link::Link::new(100);
+        let close = link.clone();
+        let (entered, observed) = tokio::sync::oneshot::channel();
+        let pending = tokio::spawn(async move {
+            while_link_open(&link, async {
+                let _ = entered.send(());
+                std::future::pending::<()>().await;
+            }).await
+        });
+        tokio::time::timeout(Duration::from_secs(2), observed).await.unwrap().unwrap();
+        close.close();
+        assert_eq!(tokio::time::timeout(Duration::from_secs(2), pending).await.unwrap().unwrap(), None);
+    }
+
+
+    #[tokio::test(start_paused = true)]
+    async fn local_close_is_bounded_even_if_existing_output_cannot_drain() {
+        let link = link::Link::new(8);
+        link.push(&Frame::new(wire::PTY_IN, 1, vec![1, 2, 3])).await.unwrap();
+        assert_eq!(link.unconfirmed(), (1, 8));
+        let before = tokio::time::Instant::now();
+        tokio::time::timeout(CLOSE_GRACE + Duration::from_secs(1), close_active_link(&link))
+            .await.expect("client close must not wait indefinitely for queued output");
+        assert!(before.elapsed() <= CLOSE_GRACE + Duration::from_millis(10));
+        assert!(link.is_closed());
+        assert_eq!(link.unconfirmed(), (0, 0));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn no_peer_confirmation_still_releases_local_queue() {
+        let link = link::Link::new(100);
+        let before = tokio::time::Instant::now();
+        tokio::time::timeout(CLOSE_GRACE + Duration::from_secs(1), close_active_link(&link))
+            .await.expect("client close must return without peer confirmation");
+        assert!(before.elapsed() <= CLOSE_GRACE + Duration::from_millis(10));
+        assert!(link.is_closed());
+        assert_eq!(link.unconfirmed(), (0, 0));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn closing_an_already_closed_link_does_not_wait() {
+        let link = link::Link::new(100);
+        link.close();
+        let before = tokio::time::Instant::now();
+        close_active_link(&link).await;
+        assert_eq!(before.elapsed(), Duration::ZERO);
+        assert!(link.is_closed());
     }
 }
 

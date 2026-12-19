@@ -34,3 +34,15 @@ python3 -B -m unittest discover -s linux
 python3 -OB -m unittest discover -s linux
 desktop-file-validate linux/org.yrl.desktop.desktop
 ```
+
+## Next step: a session, not a second protocol
+
+The first live GUI slice should connect through the existing Rust Client
+and require independent Gatekeeper and Executor pins. The GTK thread
+should not own the connection or wait synchronously for authentication;
+one session owner runs the existing login, retains the handle and closes
+it even if the window closes. Do not send passwords in arguments or
+environment, or turn a transport probe into a signed-in indication.
+A cancelled or unconfirmed close means the client stopped locally;
+it is not proof of server-side cleanup. In the isolated two-peer lab
+verify the UI, connection state and actual session/PTY cleanup together.
