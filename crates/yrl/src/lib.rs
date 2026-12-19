@@ -49,6 +49,8 @@ pub mod identity;
 #[cfg(unix)]
 pub mod install;
 #[cfg(target_os = "linux")]
+pub mod activation_codec;
+#[cfg(target_os = "linux")]
 pub mod activation_lock;
 #[cfg(unix)]
 pub mod keys;

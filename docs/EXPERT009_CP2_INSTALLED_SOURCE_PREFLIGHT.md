@@ -93,3 +93,16 @@ for the EX barrier before changing slots; a caller must apply the canonical
 parser, external evidence and final admission discipline before acting.
 The Linux namespace test above tested the lock acquisition base; the
 snapshot follow-up is covered by targeted offline Rust tests.
+
+## Canonical fence observation
+
+The product [activation codec](../crates/yrl/src/activation_codec.rs) now
+decodes the fence from a bounded snapshot. It uses the CP0.3 envelope's
+fixed magic, exact length, SHA-256 checksum and byte-for-byte canonical
+JSON, then checks the exact field set and the positive integers and
+lowercase hex values. A valid CLOSED marker requires a transaction ID.
+The returned OPEN tuple is a **claim**, not an admission decision:
+the two slots' semantics and adjacency, the correspondence to the newest
+SERVING slot, and independent ledger, Audit and peer evidence still have
+to be checked. The checksum only checks consistency; it is not a trusted
+signature. Nothing uses the parser to allow service or mutate state.

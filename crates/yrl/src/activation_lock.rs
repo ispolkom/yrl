@@ -3,6 +3,7 @@
 //! The caller supplies an independently pinned layout and a directory
 //! descriptor from the trusted bootstrap. This module does not select
 //! that authority, create state, parse either slot, or admit any action.
+use crate::activation_codec::{FenceMarker, MAX_RECORD as MAX_ACTIVATION_RECORD, SyntaxError};
 use std::ffi::CStr;
 use std::fs::{File, Metadata};
 use std::io::{self, Read};
@@ -39,14 +40,20 @@ pub struct SharedActivationLock<'a> {
     owner_uid: u32,
 }
 
-const MAX_ACTIVATION_RECORD: usize = 4200;
-
 /// Bounded raw records only. Parsing, checkpoint matching and external
 /// evidence are independent prerequisites for a service decision.
 #[derive(Debug)]
 pub struct RawActivationSnapshot {
     pub fence: Vec<u8>,
     pub slots: [Vec<u8>; 2],
+}
+
+impl RawActivationSnapshot {
+    /// Parse only the fence marker. The two slots and independent evidence
+    /// must still be checked even if this returns an OPEN claim.
+    pub fn fence_marker(&self) -> Result<FenceMarker, SyntaxError> {
+        FenceMarker::parse(&self.fence)
+    }
 }
 
 impl<'a> SharedActivationLock<'a> {
@@ -308,11 +315,13 @@ mod tests {
         );
         assert!(!temp.path().join("state.1").exists());
         record(&temp, "state.1", &vec![b'x'; MAX_ACTIVATION_RECORD + 1]);
-        assert!(guard
-            .read_snapshot()
-            .unwrap_err()
-            .to_string()
-            .contains("read limit"));
+        assert!(
+            guard
+                .read_snapshot()
+                .unwrap_err()
+                .to_string()
+                .contains("read limit")
+        );
         fs::remove_file(temp.path().join("state.1")).unwrap();
         record(&temp, "state.1", &vec![b'x'; MAX_ACTIVATION_RECORD]);
         let result = guard.read_snapshot().unwrap();
