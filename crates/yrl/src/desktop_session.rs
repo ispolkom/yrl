@@ -1,0 +1,262 @@
+//! Frontend-neutral lifetime for one password-login attempt. No protocol changes.
+use std::{net::IpAddr, path::PathBuf, time::Duration};
+
+use tokio::sync::watch;
+use zeroize::Zeroizing;
+
+use crate::{
+    client::{Client, ClientOptions, Knock},
+    keys, wire,
+};
+
+/// Explicit user-selected settings. Deliberately not Debug or serializable.
+pub struct DesktopPasswordLogin {
+    pub host: String,
+    pub tcp_port: u16,
+    pub udp_port: Option<u16>,
+    pub spa_port: Option<u16>,
+    pub gatekeeper: [u8; 32],
+    pub executor: [u8; 32],
+    pub identity_dir: PathBuf,
+    pub account: String,
+    pub password: Zeroizing<Vec<u8>>,
+}
+
+/// Fixed outcomes suitable for a UI; never include underlying errors or inputs.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum DesktopSessionEnd {
+    InvalidSettings,
+    IdentityUnavailable,
+    ConnectionFailed,
+    AuthenticationFailed,
+    StoppedLocally,
+    SessionEnded,
+}
+
+impl DesktopPasswordLogin {
+    /// Runs on the session worker, never on a UI thread. A signalled stop
+    /// or loss of the owner (sender dropped) stops the attempt. Returning
+    /// indicates local disposal only, not a confirmed server-side CLOSE.
+    pub async fn run(
+        self,
+        mut stop: watch::Receiver<bool>,
+        authenticated: impl FnOnce(),
+    ) -> DesktopSessionEnd {
+        use DesktopSessionEnd::*;
+        let Self {
+            host,
+            tcp_port,
+            udp_port,
+            spa_port,
+            gatekeeper,
+            executor,
+            identity_dir,
+            account,
+            password,
+        } = self;
+
+        if should_stop(&stop) {
+            return StoppedLocally;
+        }
+        let Some(host) = endpoint_host(&host) else {
+            return InvalidSettings;
+        };
+        if !identity_dir.is_absolute()
+            || tcp_port == 0
+            || udp_port == Some(0)
+            || spa_port == Some(0)
+            || account.is_empty()
+            || account.len() > wire::MAX_LOGIN
+            || password.len() > wire::MAX_PASSWORD
+        {
+            return InvalidSettings;
+        }
+
+        let Ok(identity) = keys::load(&identity_dir) else {
+            return IdentityUnavailable;
+        };
+        let address = format!("{host}:{tcp_port}");
+        let options = ClientOptions {
+            executor_public: Some(executor.to_vec()),
+            crypto_profile_store: Some(identity_dir.join("crypto-profiles")),
+            connect_timeout: Duration::from_secs(if spa_port.is_some() { 15 } else { 5 }),
+            udp: udp_port.map(|port| format!("{host}:{port}")),
+            knock: spa_port.map(|port| Knock {
+                udp: format!("{host}:{port}"),
+                settle: Duration::from_millis(300),
+            }),
+            ..ClientOptions::default()
+        };
+        let client = tokio::select! {
+            biased;
+            () = stop_requested(&mut stop) => return StoppedLocally,
+            connected = Client::connect_opts(&address, &identity, &gatekeeper, options) => {
+                match connected {
+                    Ok(client) => client,
+                    Err(_) => return ConnectionFailed,
+                }
+            }
+        };
+        drop(identity);
+
+        let outcome = tokio::select! {
+            biased;
+            () = stop_requested(&mut stop) => Some(StoppedLocally),
+            result = tokio::time::timeout(
+                Duration::from_secs(22), client.login(&account, &password, Duration::from_secs(10))
+            ) => {
+                if matches!(result, Ok(Ok(_))) { None } else { Some(AuthenticationFailed) }
+            }
+        };
+        drop(password);
+        let outcome = if let Some(outcome) = outcome {
+            outcome
+        } else if should_stop(&stop) {
+            StoppedLocally
+        } else {
+            // Client::login returns success only after LOGIN_OK and SESSION.
+            // Frontends must still disregard queued notices from a cancelled attempt.
+            authenticated();
+            tokio::select! {
+                biased;
+                () = stop_requested(&mut stop) => StoppedLocally,
+                () = client.wait_for_local_close() => SessionEnded,
+            }
+        };
+        client.close().await;
+        outcome
+    }
+}
+
+fn endpoint_host(host: &str) -> Option<String> {
+    if let Ok(ip) = host.parse::<IpAddr>() {
+        return Some(match ip {
+            IpAddr::V4(ip) => ip.to_string(),
+            IpAddr::V6(ip) => format!("[{ip}]"),
+        });
+    }
+    let labels = host.strip_suffix('.').unwrap_or(host);
+    if labels.len() <= 253
+        && !labels
+            .split('.')
+            .all(|label| label.bytes().all(|b| b.is_ascii_digit()))
+        && labels.split('.').all(|label| {
+            let bytes = label.as_bytes();
+            (1..=63).contains(&bytes.len())
+                && bytes[0].is_ascii_alphanumeric()
+                && bytes[bytes.len() - 1].is_ascii_alphanumeric()
+                && bytes
+                    .iter()
+                    .all(|b| b.is_ascii_alphanumeric() || *b == b'-')
+        })
+    {
+        Some(host.to_owned())
+    } else {
+        None
+    }
+}
+
+fn should_stop(stop: &watch::Receiver<bool>) -> bool {
+    let requested = *stop.borrow();
+    requested || stop.has_changed().is_err()
+}
+
+async fn stop_requested(stop: &mut watch::Receiver<bool>) {
+    while !should_stop(stop) {
+        if stop.changed().await.is_err() {
+            break;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn settings(dir: PathBuf) -> DesktopPasswordLogin {
+        DesktopPasswordLogin {
+            host: "invalid.example".into(),
+            tcp_port: 2222,
+            udp_port: None,
+            spa_port: None,
+            gatekeeper: [1; 32],
+            executor: [2; 32],
+            identity_dir: dir,
+            account: "fixture".into(),
+            password: Zeroizing::new(b"synthetic".to_vec()),
+        }
+    }
+
+    #[tokio::test]
+    async fn cancellation_wins_before_settings_or_identity() {
+        let (owner, stop) = watch::channel(true);
+        assert_eq!(
+            settings("not-absolute".into())
+                .run(stop, || panic!("must not authenticate"))
+                .await,
+            DesktopSessionEnd::StoppedLocally
+        );
+        drop(owner);
+        let (owner, stop) = watch::channel(false);
+        drop(owner);
+        assert_eq!(
+            settings("not-absolute".into())
+                .run(stop, || panic!("must not authenticate"))
+                .await,
+            DesktopSessionEnd::StoppedLocally
+        );
+    }
+
+    #[tokio::test]
+    async fn input_and_missing_identity_fail_before_network() {
+        let (_owner, stop) = watch::channel(false);
+        let tmp = tempfile::tempdir().unwrap();
+        let mut malformed = settings(tmp.path().join("missing"));
+        malformed.spa_port = Some(0);
+        let never = || panic!("must not authenticate");
+        assert_eq!(
+            malformed.run(stop.clone(), never).await,
+            DesktopSessionEnd::InvalidSettings
+        );
+        assert_eq!(
+            settings(tmp.path().join("missing")).run(stop, never).await,
+            DesktopSessionEnd::IdentityUnavailable
+        );
+    }
+
+    #[tokio::test]
+    async fn waiting_worker_observes_stop_or_owner_drop() {
+        let (owner, mut stop) = watch::channel(false);
+        let worker = tokio::spawn(async move { stop_requested(&mut stop).await });
+        owner.send(true).unwrap();
+        worker.await.unwrap();
+        let (owner, mut stop) = watch::channel(false);
+        let worker = tokio::spawn(async move { stop_requested(&mut stop).await });
+        drop(owner);
+        worker.await.unwrap();
+    }
+
+    #[test]
+    fn endpoint_keeps_host_and_port_separate() {
+        assert_eq!(
+            endpoint_host("2001:db8::1").as_deref(),
+            Some("[2001:db8::1]")
+        );
+        assert_eq!(
+            endpoint_host("node.example.").as_deref(),
+            Some("node.example.")
+        );
+        for bad in [
+            "https://node",
+            "node:443",
+            "[::1]",
+            "node/path",
+            ".node",
+            "node..test",
+            "127.1",
+            "999.1.1.1",
+        ] {
+            assert!(endpoint_host(bad).is_none());
+        }
+    }
+}

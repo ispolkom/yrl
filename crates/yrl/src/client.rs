@@ -500,6 +500,11 @@ impl Client {
         self.link.push(f).await.map_err(|_| if self.session_lost() { anyhow::Error::new(SessionLost) } else { anyhow::anyhow!("the session is closed") })
     }
 
+    #[cfg(target_os = "linux")]
+    pub(crate) async fn wait_for_local_close(&self) {
+        self.link.wait_closed().await;
+    }
+
     /// Best-effort orderly server close, followed by bounded local link closure.
     /// Returning does not prove that the server received CLOSE.
     pub async fn close(&self) {
