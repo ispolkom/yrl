@@ -115,6 +115,25 @@ manifest verification alone does not establish that behavior. The MSI
 authoring path makes no claim of publisher authentication.
 
 
+### Installed lab result
+
+The internal MSI 0.0.2 built from client and installer source
+`b8ab358462713b77166925ba6ef005e6ee58fff7` was tested on an isolated
+Windows 11 Pro guest with its network disconnected. MSI SHA-256:
+`63bf1846a5730b60c0325216bb07534d6136b46196367a1a493f3ecdec37c3f3`.
+This identifies the tested artifact, not a public release or a signature.
+
+A standard user installed it, opened the actual GUI from the per-user Start
+shortcut, and closed the window. The installed client reported the expected
+native DLL digest. Uninstall removed the program and shortcut and left the
+generated test device identity byte-for-byte unchanged. No identity bytes were
+exported. A separate run confirmed that a distinct 0.0.1 installation blocks
+0.0.2 until the old version is uninstalled, as designed.
+
+These runs did not test a negotiated security-profile floor, a Windows
+upgrade in place, an authenticated session, another network, or a separately
+built CI package. They do not close CP2, CP4, or REV-009.
+
 ### Offline .NET 8 helper checks
 
 The two smoke executables compile the same C# helper files as the WPF
