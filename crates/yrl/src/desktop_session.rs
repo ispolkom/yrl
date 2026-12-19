@@ -1,5 +1,5 @@
 //! Frontend-neutral lifetime for one password-login attempt. No protocol changes.
-use std::{net::IpAddr, path::PathBuf, time::Duration};
+use std::{future::Future, net::IpAddr, path::PathBuf, sync::Arc, time::Duration};
 
 use tokio::sync::watch;
 use zeroize::Zeroizing;
@@ -40,9 +40,30 @@ impl DesktopPasswordLogin {
     /// indicates local disposal only, not a confirmed server-side CLOSE.
     pub async fn run(
         self,
-        mut stop: watch::Receiver<bool>,
+        stop: watch::Receiver<bool>,
         authenticated: impl FnOnce(),
     ) -> DesktopSessionEnd {
+        self.run_with_authenticated_task(stop, |_| async {
+            authenticated();
+            std::future::pending::<()>().await;
+        })
+        .await
+    }
+
+    /// Drive one frontend-owned task on the exact client that completed LOGIN
+    /// and SESSION. No task is polled on failed authentication. Stop or a
+    /// closed client cancels the task, then this owner closes the connection.
+    /// The task must be cancellation-safe and must not detach work or retain
+    /// the client beyond its own lifetime.
+    pub async fn run_with_authenticated_task<F, T>(
+        self,
+        mut stop: watch::Receiver<bool>,
+        authenticated_task: F,
+    ) -> DesktopSessionEnd
+    where
+        F: FnOnce(Arc<Client>) -> T,
+        T: Future<Output = ()>,
+    {
         use DesktopSessionEnd::*;
         let Self {
             host,
@@ -116,17 +137,31 @@ impl DesktopPasswordLogin {
         } else if should_stop(&stop) {
             StoppedLocally
         } else {
-            // Client::login returns success only after LOGIN_OK and SESSION.
-            // Frontends must still disregard queued notices from a cancelled attempt.
-            authenticated();
-            tokio::select! {
-                biased;
-                () = stop_requested(&mut stop) => StoppedLocally,
-                () = client.wait_for_local_close() => SessionEnded,
-            }
+            // The one task shares the authenticated client, never a new login.
+            // Frontends must still disregard queued notices from prior attempts.
+            let client = Arc::new(client);
+            let end = drive_authenticated(&mut stop, client.wait_for_local_close(), async {
+                authenticated_task(Arc::clone(&client)).await
+            })
+            .await;
+            client.close().await;
+            return end;
         };
         client.close().await;
         outcome
+    }
+}
+
+async fn drive_authenticated(
+    stop: &mut watch::Receiver<bool>,
+    disconnected: impl Future<Output = ()>,
+    task: impl Future<Output = ()>,
+) -> DesktopSessionEnd {
+    tokio::select! {
+        biased;
+        () = stop_requested(stop) => DesktopSessionEnd::StoppedLocally,
+        () = disconnected => DesktopSessionEnd::SessionEnded,
+        () = task => DesktopSessionEnd::StoppedLocally,
     }
 }
 
@@ -267,6 +302,71 @@ mod tests {
         let worker = tokio::spawn(async move { stop_requested(&mut stop).await });
         drop(owner);
         worker.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn attached_task_is_never_polled_when_stop_or_close_is_ready() {
+        let (_owner, mut stop) = watch::channel(true);
+        assert_eq!(
+            drive_authenticated(&mut stop, std::future::ready(()), async {
+                panic!("stopped task must not be polled");
+            })
+            .await,
+            DesktopSessionEnd::StoppedLocally
+        );
+        let (_owner, mut stop) = watch::channel(false);
+        assert_eq!(
+            drive_authenticated(&mut stop, std::future::ready(()), async {
+                panic!("closed task must not be polled");
+            })
+            .await,
+            DesktopSessionEnd::SessionEnded
+        );
+    }
+
+    #[tokio::test]
+    async fn stopping_drops_an_active_task_before_returning() {
+        struct Cleanup(Option<tokio::sync::oneshot::Sender<()>>);
+        impl Drop for Cleanup {
+            fn drop(&mut self) {
+                if let Some(done) = self.0.take() {
+                    let _ = done.send(());
+                }
+            }
+        }
+        let (owner, mut stop) = watch::channel(false);
+        let (began_tx, began_rx) = tokio::sync::oneshot::channel();
+        let (finished_tx, finished_rx) = tokio::sync::oneshot::channel();
+        let end = tokio::spawn(async move {
+            drive_authenticated(&mut stop, std::future::pending(), async move {
+                let _lifetime = Cleanup(Some(finished_tx));
+                began_tx.send(()).unwrap();
+                std::future::pending().await
+            })
+            .await
+        });
+        tokio::time::timeout(Duration::from_secs(2), began_rx)
+            .await
+            .unwrap()
+            .unwrap();
+        drop(owner);
+        assert_eq!(
+            tokio::time::timeout(Duration::from_secs(2), end)
+                .await
+                .unwrap()
+                .unwrap(),
+            DesktopSessionEnd::StoppedLocally
+        );
+        finished_rx.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn completed_task_requests_only_local_disposal() {
+        let (_owner, mut stop) = watch::channel(false);
+        assert_eq!(
+            drive_authenticated(&mut stop, std::future::pending(), std::future::ready(())).await,
+            DesktopSessionEnd::StoppedLocally
+        );
     }
 
     #[test]
