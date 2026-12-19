@@ -17,6 +17,7 @@ struct Ticket {
     epoch: u64,
     state_seq: u64,
     state_digest: [u8; 32],
+    expected_event_digest: [u8; 32],
     previous_audit_floor: u64,
     event: Event,
 }
@@ -24,7 +25,9 @@ struct Ticket {
 struct Ack {
     ticket: Ticket,
     sequence: u64,
-    digest: [u8; 32],
+    // Independently observed in the fixture, not echoed from Ticket.
+    observed_event_digest: [u8; 32],
+    record_chain_digest: [u8; 32],
 }
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum Progress {
@@ -136,9 +139,11 @@ impl Coordinator<'_> {
         if *ledger != Progress::Awaiting(ticket) || !self.fixture.closed.load(Ordering::Acquire) {
             return Err(Refusal::Changed);
         }
-        let Some(ack) =
-            observed.filter(|a| a.ticket == ticket && a.sequence > ticket.previous_audit_floor)
-        else {
+        let Some(ack) = observed.filter(|a| {
+            a.ticket == ticket
+                && a.sequence > ticket.previous_audit_floor
+                && a.observed_event_digest == ticket.expected_event_digest
+        }) else {
             // No external response is not proof of no write. Preserve
             // the transaction and CLOSED; don't open and don't resend.
             return Ok(Outcome::NeedsRecovery);
@@ -154,6 +159,7 @@ fn ticket() -> Ticket {
         epoch: 2,
         state_seq: 31,
         state_digest: [4; 32],
+        expected_event_digest: [7; 32],
         previous_audit_floor: 122,
         event: Event::Closed,
     }
@@ -162,7 +168,8 @@ fn ack(ticket: Ticket) -> Ack {
     Ack {
         ticket,
         sequence: 123,
-        digest: [6; 32],
+        observed_event_digest: [7; 32],
+        record_chain_digest: [6; 32],
     }
 }
 
@@ -282,6 +289,35 @@ fn acknowledgments_from_other_contexts_leave_original_checkpoint_closed() {
         assert_eq!(*c.legacy_ledger.lock().unwrap(), Progress::Awaiting(t));
         assert!(c.reader().is_none());
     }
+}
+
+#[test]
+fn matching_ticket_and_position_do_not_substitute_for_observed_event() {
+    let c = Scenario::new();
+    let tx = c.coordinate().unwrap();
+    let t = ticket();
+    let correct = ack(t);
+    tx.stage_closed_wait(t).unwrap();
+
+    // Same echoed ticket, position, and chain digest. The independent
+    // observer found other event bytes; neither outer value supplies them.
+    let wrong = Ack {
+        observed_event_digest: correct.record_chain_digest,
+        ..correct
+    };
+    assert_eq!(tx.reconcile(t, Some(wrong)), Ok(Outcome::NeedsRecovery));
+    assert_eq!(*c.legacy_ledger.lock().unwrap(), Progress::Awaiting(t));
+    assert!(c.reader().is_none());
+
+    assert_eq!(
+        tx.reconcile(t, Some(correct)),
+        Ok(Outcome::EvidenceRecordedNotOpened)
+    );
+    assert_eq!(
+        *c.legacy_ledger.lock().unwrap(),
+        Progress::EvidenceRecorded(correct)
+    );
+    assert!(c.reader().is_none());
 }
 
 #[test]
