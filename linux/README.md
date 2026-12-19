@@ -3,7 +3,9 @@
 This is the initial native GTK 3 surface of M6, not an accepted GUI client.
 It displays the original YANDI image and has an About dialog and one working
 offline operation: check the managed client's public compile-time build
-metadata. It only calls `/opt/yrl/current/yrl build-capabilities` when the
+metadata. A separate form checks the syntax of a host, ports and two public
+keys without resolving, connecting, verifying trust, or saving any fields.
+The build check only calls `/opt/yrl/current/yrl build-capabilities` when the
 user presses the check button. It does not open network connections, read
 credentials, use a shell, or expose the child process's raw output. Matching
 metadata is not publisher verification or a check of server policy.
@@ -12,7 +14,7 @@ Run from the checkout with `/usr/bin/python3 -B linux/yrl_desktop.py` in a
 graphical Debian session with `python3-gi` and `gir1.2-gtk-3.0`.
 An absent managed CLI has an explicit local error. This preview does not
 ship or require the server or install a YRL CLI. It has no login, terminal
-sessions, profiles, tray or transfers. Native sessions should use the existing
+sessions, saved profiles, tray or transfers. Native sessions should use the existing
 Rust client, not receive secrets as command-line arguments.
 
 ## Offline Debian package
@@ -33,6 +35,7 @@ Local checks:
 python3 -B -m unittest discover -s linux
 python3 -OB -m unittest discover -s linux
 desktop-file-validate linux/org.yrl.desktop.desktop
+xvfb-run -a /usr/bin/python3 -B linux/smoke_profile_gtk.py
 ```
 
 ## Next step: a session, not a second protocol

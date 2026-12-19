@@ -10,6 +10,7 @@ gi.require_version("GdkPixbuf", "2.0")
 from gi.repository import GdkPixbuf, GLib, Gtk, Pango
 
 from build_info import BuildInfoError, inspect_managed_client
+from connection_profile import ConnectionProfile, ProfileError
 
 NAME = "YANDI Remote Link"
 APP_ID = "org.yrl.desktop"
@@ -31,7 +32,7 @@ class Desktop(Gtk.Application):
             return
         window = Gtk.ApplicationWindow(application=self, title=f"{NAME} · YRL")
         self.window = window
-        window.set_default_size(580, 400)
+        window.set_default_size(680, 640)
         window.set_icon_from_file(str(LOGO))
         window.connect("destroy", lambda *_: setattr(self, "window", None))
         header = Gtk.HeaderBar(title=NAME, subtitle="YRL · Linux Desktop Preview",
@@ -42,7 +43,9 @@ class Desktop(Gtk.Application):
         window.set_titlebar(header)
 
         page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12, margin=24)
-        window.add(page)
+        scroll = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER)
+        scroll.add(page)
+        window.add(scroll)
         brand = GdkPixbuf.Pixbuf.new_from_file_at_scale(str(LOGO), 96, 96, True)
         emblem = Gtk.EventBox()
         emblem.get_style_context().add_class("yrl-emblem")
@@ -52,6 +55,7 @@ class Desktop(Gtk.Application):
         css.load_from_data(b".yrl-emblem { background-color: #111827; border-radius: 12px; }")
         emblem.get_style_context().add_provider(css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
         page.pack_start(emblem, False, False, 0)
+        self.add_profile_form(page)
         self.add_label(page, "Installed client")
         self.add_label(page, "Inspect public build information without connecting to a server. "
                              "Use the existing CLI for sessions; this preview does not sign in.")
@@ -63,6 +67,47 @@ class Desktop(Gtk.Application):
         self.result = self.add_label(page, "No build check has been run.", selectable=True)
         self.result.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR)
         window.show_all()
+
+    def add_profile_form(self, page):
+        self.add_label(page, "Connection settings · offline")
+        grid = Gtk.Grid(column_spacing=12, row_spacing=6)
+        page.pack_start(grid, False, False, 0)
+        self.profile_fields = []
+        for row, (label, placeholder) in enumerate((
+            ("_Host", "server.example.org or IPv6 address"),
+            ("_TCP port", "Required"),
+            ("_UDP port", "Optional"),
+            ("_SPA port", "Optional"),
+            ("_Gatekeeper public key", "64 hexadecimal digits"),
+            ("_Executor public key", "64 hexadecimal digits"),
+        )):
+            field = Gtk.Entry(placeholder_text=placeholder,
+                              hexpand=True, width_chars=20)
+            title = Gtk.Label.new_with_mnemonic(label)
+            title.set_xalign(0)
+            title.set_mnemonic_widget(field)
+            grid.attach(title, 0, row, 1, 1)
+            grid.attach(field, 1, row, 1, 1)
+            self.profile_fields.append(field)
+        self.profile_check = Gtk.Button.new_with_mnemonic("_Validate settings")
+        self.profile_check.set_halign(Gtk.Align.START)
+        self.profile_check.connect("clicked", self.check_profile)
+        page.pack_start(self.profile_check, False, False, 0)
+        self.profile_result = self.add_label(page, "Not checked. This form does not connect.")
+        for field in self.profile_fields:
+            field.connect("changed", self.profile_edited)
+            field.connect("activate", self.check_profile)
+
+    def profile_edited(self, *_):
+        self.profile_result.set_text("Not checked. This form does not connect.")
+
+    def check_profile(self, *_):
+        try:
+            ConnectionProfile.parse(*(field.get_text() for field in self.profile_fields))
+        except ProfileError as error:
+            self.profile_result.set_text(str(error))
+        else:
+            self.profile_result.set_text("Format valid. Server and keys have not been verified.")
 
     @staticmethod
     def add_label(parent, text, selectable=False):
