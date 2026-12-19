@@ -116,3 +116,17 @@ buffers bounded across the Python/Rust boundary. Clipboard writes, automatic
 links, and opening local files or launching local programs from terminal
 output are outside this first preview. These lifecycle and rendering
 requirements are not yet implemented or accepted.
+
+The standalone Rust fixture verifies that the two implementations interpret
+the same bytes. It is not a Cargo binary or part of either package. From the
+checkout, using a fresh local temporary directory:
+
+    tmp=$(mktemp -d)
+    rustc --edition 2021 --test crates/yrl/src/bin/desktop_terminal_frames/mod.rs -o "$tmp/codec-tests"
+    "$tmp/codec-tests"
+    rustc --edition 2021 linux/terminal_frames_fixture.rs -o "$tmp/codec-fixture"
+    python3 -B linux/smoke_terminal_frames.py "$tmp/codec-fixture"
+
+The fixture uses blocking I/O only with the bounded test subprocess. Live
+worker integration still needs cancellable I/O and a distinct version
+handshake before it can consume terminal commands.
