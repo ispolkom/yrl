@@ -1,0 +1,110 @@
+"""Offline GTK checks for the optional local terminal-mode bridge."""
+from pathlib import Path
+import struct
+import sys
+import tempfile
+import time
+import unittest
+
+from terminal_bridge import HELLO
+from terminal_frames import Command, Event, encode
+from yrl_desktop import Desktop, GLib, Phase
+
+
+class TerminalGtkSmoke(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.directory = Path(temp.name)
+
+    def wait(self, condition):
+        context = GLib.MainContext.default()
+        deadline = time.monotonic() + 5
+        while not condition() and time.monotonic() < deadline:
+            while context.pending():
+                context.iteration(False)
+            time.sleep(.005)
+        self.assertTrue(condition(), "GTK terminal transition timed out")
+
+    def destroy(self):
+        if self.app.window is not None:
+            self.app.window.destroy()
+        self.wait(lambda: self.app.session.phase is Phase.IDLE)
+
+    def start(self, worker):
+        self.app = Desktop(worker_detector=lambda: worker)
+        self.assertTrue(self.app.register())
+        self.app.activate()
+        self.addCleanup(self.destroy)
+        host, tcp, udp, spa, gate, executor = self.app.profile_fields
+        for field, text in ((host, "192.0.2.1"), (tcp, "2222"),
+                            (gate, "01" * 32), (executor, "02" * 32),
+                            (self.app.account, "fixture"), (self.app.password, "synthetic-only"),
+                            (self.app.identity, str(self.directory / "missing"))):
+            field.set_text(text)
+        self.app.terminal_mode.set_active(True)
+        self.app.sign_in.emit("clicked")
+        self.assertFalse(self.app.terminal_open.get_sensitive())
+        self.assertEqual(self.app.password.get_text(), "")
+
+    def test_real_worker_missing_identity(self):
+        self.start(WORKER)
+        self.wait(lambda: self.app.session.phase is Phase.IDLE)
+        self.assertEqual(self.app.session_result.get_text(), "Could not load the device identity folder.")
+        self.assertFalse(self.app.terminal_open.get_sensitive())
+        self.assertTrue(self.app.sign_in.get_sensitive())
+
+    def test_explicit_open_plain_text_and_remote_exit(self):
+        fixture = self.directory / "fixture"
+        recorded = self.directory / "transcript-commands"
+        pending_utf8 = "Я".encode()
+        first = encode(Event.OUTPUT, b"\x1b[31m<literal>\xe2\x80\xae" + pending_utf8[:1])
+        second = encode(Event.OUTPUT, pending_utf8[1:] + b"\n")
+        exit_frame = encode(Event.EXIT, struct.pack("!i", 9)) + encode(Event.SESSION_END, b"\x06")
+        fixture.write_text(f"""#!/usr/bin/python3
+import sys
+from pathlib import Path
+inp=sys.stdin.buffer
+out=sys.stdout.buffer
+assert inp.read(8)=={HELLO!r}
+out.write({HELLO!r}); out.flush()
+h=inp.read(8)
+assert h[:4]==b'YRLD'
+n=int.from_bytes(h[4:6],'big')+int.from_bytes(h[6:8],'big')
+assert len(inp.read(n))==n
+out.write({encode(Event.AUTHENTICATED)!r}); out.flush()
+command=inp.read(7)
+assert command=={encode(Command.OPEN, struct.pack("!HH", 24, 80))!r}
+out.write({first + second!r}); out.flush()
+commands=inp.read(3+4+3+1+3)
+Path({str(recorded)!r}).write_bytes(command+commands)
+out.write({exit_frame!r}); out.flush()
+""", encoding="utf-8")
+        fixture.chmod(0o700)
+        self.start(fixture)
+        self.wait(lambda: self.app.terminal_open.get_sensitive())
+        self.assertFalse(self.app.terminal_input.get_sensitive())
+        self.app.terminal_open.emit("clicked")
+        self.wait(lambda: self.app.terminal_received)
+        self.app.terminal_input.set_text("abc")
+        self.app.terminal_input.emit("activate")
+        self.app.terminal_interrupt.emit("clicked")
+        self.app.terminal_close.emit("clicked")
+        self.wait(lambda: self.app.session.phase is Phase.IDLE)
+        buf = self.app.terminal_view.get_buffer()
+        self.assertEqual(buf.get_text(buf.get_start_iter(), buf.get_end_iter(), True),
+                         "␛[31m<literal>Я\n")
+        self.assertEqual(self.app.terminal_note.get_text(), "Remote terminal exited (status 9).")
+        self.assertEqual(recorded.read_bytes(),
+                         encode(Command.OPEN, struct.pack("!HH", 24, 80))
+                         + encode(Command.INPUT, b"abc\n") + encode(Command.INPUT, b"\x03")
+                         + encode(Command.CLOSE))
+        self.assertTrue(self.app.sign_in.get_sensitive())
+        self.assertFalse(self.app.terminal_input.get_sensitive())
+
+
+if __name__ == "__main__":
+    if len(sys.argv) != 3:
+        raise SystemExit("usage: smoke_terminal_gtk.py PATH-TO-YRL-DESKTOP-WORKER TEST-NAME")
+    WORKER = Path(sys.argv.pop(1)).resolve(strict=True)
+    unittest.main()

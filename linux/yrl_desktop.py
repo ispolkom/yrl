@@ -1,6 +1,9 @@
 #!/usr/bin/python3
 """Native GTK 3 desktop preview with an optional managed session helper."""
+import codecs
+import struct
 import sys
+import unicodedata
 import threading
 from pathlib import Path
 
@@ -13,6 +16,8 @@ from build_info import BuildInfoError, inspect_managed_client
 from connection_profile import ConnectionProfile, ProfileError
 from desktop_worker import Worker, managed_worker, settings_frame, wipe
 from session_state import Phase, SessionState
+from terminal_bridge import TerminalBridge
+from terminal_frames import Command, Event, FrameError
 
 NAME = "YANDI Remote Link"
 APP_ID = "org.yrl.desktop"
@@ -31,6 +36,9 @@ class Desktop(Gtk.Application):
         self.closing = False
         self.window = None
         self.about_dialog = None
+        self.terminal_active = False
+        self.terminal_requested = False
+        self.terminal_received = False
 
     def do_activate(self):
         if self.window:
@@ -149,6 +157,137 @@ class Desktop(Gtk.Application):
         buttons.add(self.sign_in)
         buttons.add(self.stop_button)
         self.session_result = self.add_label(page, "Not signed in. Settings are not saved.")
+        self.terminal_mode = Gtk.CheckButton.new_with_mnemonic("Sign in for _terminal preview")
+        self.terminal_mode.set_tooltip_text("Optional. Uses the same sign-in and opens nothing automatically.")
+        page.pack_start(self.terminal_mode, False, False, 0)
+        self.add_terminal_view(page)
+
+    def add_terminal_view(self, page):
+        panel = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        self.terminal_panel = panel
+        panel.set_no_show_all(True)
+        page.pack_start(panel, True, True, 0)
+        self.terminal_note = self.add_label(panel, "Remote terminal preview · plain text only")
+        self.terminal_open = Gtk.Button.new_with_mnemonic("_Open remote terminal")
+        self.terminal_open.connect("clicked", self.open_terminal)
+        panel.pack_start(self.terminal_open, False, False, 0)
+        self.terminal_view = Gtk.TextView(editable=False, cursor_visible=False,
+                                          monospace=True, wrap_mode=Gtk.WrapMode.CHAR)
+        self.terminal_view.get_accessible().set_name("Remote terminal output")
+        scroller = Gtk.ScrolledWindow(min_content_height=180)
+        scroller.add(self.terminal_view)
+        panel.pack_start(scroller, True, True, 0)
+        row = Gtk.Box(spacing=8)
+        panel.pack_start(row, False, False, 0)
+        self.terminal_input = Gtk.Entry(placeholder_text="Type a line and press Enter", max_length=1024)
+        self.terminal_input.get_accessible().set_name("Remote terminal input")
+        self.terminal_input.connect("activate", self.send_terminal_line)
+        row.pack_start(self.terminal_input, True, True, 0)
+        self.terminal_interrupt = Gtk.Button(label="Ctrl+C")
+        self.terminal_interrupt.connect("clicked", self.interrupt_terminal)
+        row.pack_start(self.terminal_interrupt, False, False, 0)
+        self.terminal_close = Gtk.Button(label="Close terminal")
+        self.terminal_close.connect("clicked", self.close_terminal)
+        row.pack_start(self.terminal_close, False, False, 0)
+        for widget in panel.get_children():
+            widget.show_all()
+        self.terminal_controls(False, False)
+
+    def terminal_controls(self, opening, input_enabled):
+        self.terminal_open.set_sensitive(opening)
+        self.terminal_input.set_sensitive(input_enabled)
+        self.terminal_interrupt.set_sensitive(input_enabled)
+        self.terminal_close.set_sensitive(input_enabled)
+        if not input_enabled:
+            self.terminal_input.set_text("")
+
+    def open_terminal(self, *_):
+        if (self.terminal_active and self.session.phase is Phase.CONNECTED
+                and not self.terminal_requested and self.worker is not None
+                and self.worker.submit(Command.OPEN, struct.pack("!HH", 24, 80))):
+            self.terminal_requested = True
+            self.terminal_note.set_text("Open requested. Waiting for remote terminal output…")
+            self.terminal_controls(False, True)
+            self.terminal_input.grab_focus()
+
+    def send_terminal_line(self, *_):
+        line = self.terminal_input.get_text()
+        # One deliberate line per Enter. Embedded controls/line breaks from
+        # pasting are not sent as additional submissions.
+        if any(unicodedata.category(char).startswith("C") or char in "\u2028\u2029" for char in line):
+            self.terminal_note.set_text("Paste one line without control characters.")
+            return
+        sent = self.submit_terminal_input(line.encode("utf-8") + b"\n")
+        if sent:
+            self.terminal_input.set_text("")
+
+    def interrupt_terminal(self, *_):
+        self.submit_terminal_input(b"\x03")
+
+    def submit_terminal_input(self, data):
+        if (not self.terminal_active or not self.terminal_input.get_sensitive()
+                or self.session.phase is not Phase.CONNECTED or self.worker is None):
+            return False
+        try:
+            sent = self.worker.submit(Command.INPUT, data)
+        except FrameError:
+            self.terminal_note.set_text("The line is too long to send.")
+            return False
+        if not sent:
+            self.terminal_note.set_text("Terminal busy or closed. The line was not sent.")
+        return sent
+
+    def close_terminal(self, *_):
+        if (self.terminal_active and self.session.phase is Phase.CONNECTED
+                and self.worker is not None and self.worker.submit(Command.CLOSE)):
+            self.terminal_controls(False, False)
+            self.terminal_note.set_text("Close requested. Waiting for the session to finish…")
+
+    def terminal_text(self, data, final=False):
+        text = self.terminal_utf8.decode(data, final)
+        # Keep payload strictly as text. No VTE commands, markup,
+        # clipboard operations, hyperlinks or bidirectional formatting.
+        text = "".join(char if char in "\n\t" or not unicodedata.category(char).startswith("C")
+                       else "␛" if char == "\x1b" else "" for char in text)
+        if text:
+            buf = self.terminal_view.get_buffer()
+            buf.insert(buf.get_end_iter(), text)
+            excess = buf.get_char_count() - 32768
+            if excess > 0:
+                buf.delete(buf.get_start_iter(), buf.get_iter_at_offset(excess))
+            mark = buf.get_insert()
+            buf.place_cursor(buf.get_end_iter())
+            self.terminal_view.scroll_mark_onscreen(mark)
+
+    def poll_terminal(self, attempt, bridge):
+        if self.worker is not bridge:
+            return GLib.SOURCE_REMOVE
+        for kind, data in bridge.drain():
+            if self.window is None or self.session.phase is Phase.STOPPING:
+                continue
+            if kind is Event.AUTHENTICATED:
+                self.session_authenticated(attempt)
+                if self.session.phase is Phase.CONNECTED:
+                    self.terminal_controls(True, False)
+                    self.terminal_note.set_text("Signed in. Choose Open remote terminal to continue.")
+            elif self.session.phase is Phase.CONNECTED:
+                if kind is Event.OUTPUT:
+                    if not self.terminal_received:
+                        self.terminal_received = True
+                        self.terminal_note.set_text("Remote terminal output · plain text")
+                    self.terminal_text(data)
+                elif kind in (Event.EXIT, Event.FAILED, Event.LOST):
+                    self.terminal_text(b"", final=True)
+                    self.terminal_controls(False, False)
+                    if kind is Event.EXIT:
+                        self.terminal_note.set_text(f"Remote terminal exited (status {struct.unpack('!i', data)[0]}).")
+                    elif kind is Event.LOST:
+                        self.terminal_note.set_text("Remote terminal session was lost.")
+                    else:
+                        self.terminal_note.set_text("Remote terminal unavailable. Check your shell permission.")
+        if bridge.finished is not None:
+            return self.session_finished(attempt, bridge.finished)
+        return GLib.SOURCE_CONTINUE
 
     def set_active(self, active):
         self.sign_in.set_sensitive(not active)
@@ -156,6 +295,7 @@ class Desktop(Gtk.Application):
         for field in [*self.profile_fields, self.identity, self.account, self.password]:
             field.set_sensitive(not active)
         self.profile_check.set_sensitive(not active)
+        self.terminal_mode.set_sensitive(not active)
 
     def start_session(self, *_):
         if self.session.phase is not Phase.IDLE or self.closing:
@@ -180,10 +320,23 @@ class Desktop(Gtk.Application):
         self.hold()
         self.set_active(True)
         self.session_result.set_text("Signing in…")
+        self.terminal_active = self.terminal_mode.get_active()
+        self.terminal_requested = False
+        self.terminal_received = False
+        self.terminal_utf8 = codecs.getincrementaldecoder("utf-8")("replace")
+        self.terminal_view.get_buffer().set_text("")
+        self.terminal_controls(False, False)
+        self.terminal_panel.set_visible(self.terminal_active)
+        if self.terminal_active:
+            self.terminal_note.set_text("Waiting for sign-in. No terminal is open.")
         try:
-            self.worker = Worker(path, frame, raw,
-                lambda: GLib.idle_add(self.session_authenticated, attempt),
-                lambda result: GLib.idle_add(self.session_finished, attempt, result))
+            if self.terminal_active:
+                self.worker = TerminalBridge(frame, raw, worker_detector=lambda: path)
+                GLib.timeout_add(25, self.poll_terminal, attempt, self.worker)
+            else:
+                self.worker = Worker(path, frame, raw,
+                    lambda: GLib.idle_add(self.session_authenticated, attempt),
+                    lambda result: GLib.idle_add(self.session_finished, attempt, result))
         except (OSError, RuntimeError):
             wipe(raw)
             self.session_finished(attempt, "worker-unavailable")
@@ -216,11 +369,13 @@ class Desktop(Gtk.Application):
                     result = "stopped-locally"
                 self.session_result.set_text(messages.get(result, "The session helper could not complete the request."))
                 self.set_active(False)
+                self.terminal_controls(False, False)
         return GLib.SOURCE_REMOVE
 
     def stop_session(self, *_):
         if self.session.request_stop() is not None:
             self.stop_button.set_sensitive(False)
+            self.terminal_controls(False, False)
             self.session_result.set_text("Stopping locally…")
             if self.worker is not None:
                 self.worker.stop()

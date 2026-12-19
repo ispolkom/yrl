@@ -14,8 +14,9 @@ Run from the checkout with `/usr/bin/python3 -B linux/yrl_desktop.py` in a
 graphical Debian session with `python3-gi` and `gir1.2-gtk-3.0`.
 An absent managed CLI has an explicit local error. The UI-only package does
 not ship the server, CLI, or session helper. Sign-in controls appear only
-with a root-controlled helper at its fixed installed path. This preview has
-no terminal, saved profiles, tray or transfers.
+with a root-controlled helper at its fixed installed path. Its optional
+line-oriented terminal preview is not a full terminal emulator. Saved profiles,
+a system tray, and transfers are not available in this Linux preview.
 
 ## Offline Debian package
 
@@ -90,12 +91,12 @@ offline by itself. Neither package starts a service or changes system
 configuration. Use the paired packages only in the isolated acceptance
 lab until real sign-in and cleanup have been verified.
 
-### Terminal development: local framing only
+### Optional remote terminal preview
 
-The experimental Python codec is covered offline. It is not in the installed
-UI, does not alter the current worker handshake, and does not open a terminal.
-Matching frontend and worker must agree on the new local interface version
-before either side interprets a terminal frame. No changes to the YRL network
+Select terminal preview before signing in, then choose Open remote terminal
+after sign-in. This is a separate opt-in mode; default sign-in still uses the
+legacy worker handshake. Matching frontend and worker must agree on the new
+local interface version before either side interprets a terminal frame. No changes to the YRL network
 protocol are needed.
 
 Each terminal frame would have a one-byte kind, a two-byte big-endian payload
@@ -107,15 +108,12 @@ empty). Geometry is two unsigned big-endian 16-bit integers, each 1–1000.
 Do not parse remote output as frame headers or worker status, and never
 interpolate it into errors or desktop commands.
 
-The worker still needs to enforce a single explicitly requested terminal on
-an already authenticated session and tag events to the owning UI attempt.
-Successful enqueue of a PTY request does not establish that the server opened
-a PTY. Closing the view must not wait on a stalled output pipe; terminal
-loss or session loss must not reopen a shell automatically. Keep terminal
-buffers bounded across the Python/Rust boundary. Clipboard writes, automatic
-links, and opening local files or launching local programs from terminal
-output are outside this first preview. These lifecycle and rendering
-requirements are not yet implemented or accepted.
+The preview opens at most one explicitly requested terminal on the existing
+authenticated session. Successful enqueue of a PTY request does not prove that
+the server opened a PTY. The output is bounded plain text; the preview does not
+interpret remote cursor sequences, markup, clipboard writes, links, or desktop
+actions. Enter sends one line, and Ctrl+C is an explicit input action. Remote
+PTY operation and installed acceptance have not yet been verified.
 
 The standalone Rust fixture verifies that the two implementations interpret
 the same bytes. It is not a Cargo binary or part of either package. From the
@@ -142,14 +140,15 @@ final frame exists when the parent closes the channel or I/O fails. This
 preview permits one terminal on the existing authenticated Client. Terminal
 exit or explicit close ends this local session. The worker stops on a full
 eight-command queue or stalled stdout and never retries a partially written
-frame. GTK does not select this mode yet. The real-worker offline smoke
-tests only version negotiation and failures before network access, not
-remote PTY behavior.
+frame. The real-worker offline smoke tests version negotiation and failures before
+network access, not remote PTY behavior.
 
 The experimental Python bridge uses a dedicated I/O thread and bounded queues
 of eight commands and eight display events. The UI can poll a bounded batch;
 there is no callback queued on GTK for every byte or line. The bridge sends
 credentials only after the exact version echo and accepts one explicit OPEN
 after the worker's typed authentication event. No input is accepted after
-local close or a terminal-end event. The UI still needs controls, display,
-and session-state integration; this bridge is not yet included in the DEB.
+local close or a terminal-end event. The UI DEB includes the bridge modules
+but does not install or run the worker. GTK tests use an isolated virtual
+screen with the actual worker for the pre-network refusal and a synthetic
+worker for terminal interaction; they do not prove a real remote terminal.
