@@ -396,6 +396,14 @@ fn verify_installed(
 }
 
 fn verify_staged(dir: &Path, trust: &Path, now: u64) -> Result<crate::release::Manifest> {
+    verify_staged_with_manifest_bytes(dir, trust, now).map(|(manifest, _)| manifest)
+}
+
+fn verify_staged_with_manifest_bytes(
+    dir: &Path,
+    trust: &Path,
+    now: u64,
+) -> Result<(crate::release::Manifest, Vec<u8>)> {
     for path in [
         dir.to_path_buf(),
         dir.join("metadata"),
@@ -404,7 +412,7 @@ fn verify_staged(dir: &Path, trust: &Path, now: u64) -> Result<crate::release::M
         check_dir(&path)?;
     }
     let meta = dir.join("metadata");
-    crate::release::verify_release(
+    crate::release::verify_release_with_manifest_bytes(
         &dir.join("artifacts"),
         &meta.join("manifest.txt"),
         &meta.join("manifest.sig"),
@@ -440,6 +448,51 @@ pub fn inspect_activation_source(
     ledger: &Path,
     now: u64,
 ) -> Result<u64> {
+    observe_activation_source(trust, root, ledger, now).map(|source| source.release)
+}
+
+/// Read-only comparison input from the independently pinned legacy source.
+/// The verified signature binds the exact manifest bytes, not the unsigned
+/// local ledger and not a running process. This is not a service permit.
+#[derive(Debug)]
+pub struct VerifiedActivationSource {
+    release: u64,
+    manifest_sha256: [u8; 32],
+    ledger_sha256: [u8; 32],
+    max_release: u64,
+    time_floor: u64,
+    metadata_expiry: u64,
+    data_format: u32,
+}
+
+impl VerifiedActivationSource {
+    pub fn release_identity(&self) -> (u64, [u8; 32]) {
+        (self.release, self.manifest_sha256)
+    }
+
+    /// The digest and parsed limits of the current canonical legacy ledger.
+    /// These are observations of the supplied installation, not signed floors.
+    pub fn ledger_snapshot(&self) -> ([u8; 32], u64, u64, u64, u32) {
+        (
+            self.ledger_sha256,
+            self.max_release,
+            self.time_floor,
+            self.metadata_expiry,
+            self.data_format,
+        )
+    }
+}
+
+/// Inspect the active release and its current ledger on a trusted quiescent
+/// installation or immutable snapshot. Do not call under a CP2 gate as
+/// part of service admission: this performs synchronous verification.
+pub fn observe_activation_source(
+    trust: &Path,
+    root: &Path,
+    ledger: &Path,
+    now: u64,
+) -> Result<VerifiedActivationSource> {
+    use sha2::{Digest, Sha256};
     check_dir(root)?;
     // The local package bootstrap is generation zero, not a signed source.
     // Diagnose it even on a fresh package with no update ledger.
@@ -461,17 +514,32 @@ pub fn inspect_activation_source(
         bail!("legacy update ledger is not canonical");
     }
     require_current(root, state.current)?;
-    let release = state.current.filter(|n| *n != 0).context("no signed active generation")?;
+    let release = state
+        .current
+        .filter(|n| *n != 0)
+        .context("no signed active generation")?;
     if now < state.time_floor {
         bail!("system time moved behind the trusted update time floor");
     }
-    let manifest = verify_installed(root, release, trust, now)?;
+    let (manifest, signed_bytes) =
+        verify_staged_with_manifest_bytes(&release_dir(root, release), trust, now)?;
+    if manifest.number != release {
+        bail!("release directory number differs from signed metadata");
+    }
     if manifest.data_target != state.data_format
         || !(manifest.data_min..=manifest.data_max).contains(&state.data_format)
     {
         bail!("signed source is incompatible with the installed data format");
     }
-    Ok(release)
+    Ok(VerifiedActivationSource {
+        release,
+        manifest_sha256: Sha256::digest(&signed_bytes).into(),
+        ledger_sha256: Sha256::digest(bytes.as_bytes()).into(),
+        max_release: state.max,
+        time_floor: state.time_floor,
+        metadata_expiry: state.metadata_expiry,
+        data_format: state.data_format,
+    })
 }
 
 pub async fn apply(
@@ -1084,6 +1152,152 @@ mod tests {
         assert_eq!(check(30).unwrap(), 1);
         assert_eq!(fs::read(ledger.join("state")).unwrap(), before);
         assert_eq!(fs::read_link(root.join("current")).unwrap(), pointer(1));
+        assert_eq!(fs::read_dir(&ledger).unwrap().count(), 2);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn activation_source_bootstrap_matches_exact_signed_bytes_and_legacy_ledger() {
+        use crate::activation_codec::canonical;
+        use crate::activation_slot::{BootstrapSourceError, BootstrapSourceObservation};
+        use crate::release::*;
+        use serde_json::{Value, json};
+        use sha2::{Digest, Sha256};
+
+        fn envelope(magic: &str, value: &Value) -> Vec<u8> {
+            let mut body = Vec::new();
+            canonical(value, &mut body).unwrap();
+            let mut bytes = format!(
+                "{magic}\n{}\n{}\n",
+                body.len(),
+                hex::encode(Sha256::digest(&body))
+            )
+            .into_bytes();
+            bytes.extend_from_slice(&body);
+            bytes.push(b'\n');
+            bytes
+        }
+        let d = tempfile::tempdir().unwrap();
+        let root = d.path().join("install");
+        let ledger = d.path().join("ledger");
+        let trust = d.path().join("trust");
+        let release = release_dir(&root, 1);
+        let artifacts = release.join("artifacts");
+        let metadata = release.join("metadata");
+        fs::create_dir_all(&artifacts).unwrap();
+        fs::create_dir(&metadata).unwrap();
+        let (root_key, root_pub) = (d.path().join("root.key"), d.path().join("root.pub"));
+        let (delegate_key, delegate_pub) =
+            (d.path().join("delegate.key"), d.path().join("delegate.pub"));
+        generate_key(&root_key, &root_pub).unwrap();
+        init_trust(&root_pub, &trust).unwrap();
+        generate_key(&delegate_key, &delegate_pub).unwrap();
+        let cert = metadata.join("delegation.txt");
+        let manifest = metadata.join("manifest.txt");
+        let signature = metadata.join("manifest.sig");
+        delegate(&trust, &root_key, &delegate_pub, 1, 10, 100, 1, 2, &cert).unwrap();
+        fs::write(artifacts.join("yrld"), b"synthetic release").unwrap();
+        create_manifest(
+            &artifacts,
+            1,
+            "1",
+            "linux",
+            std::env::consts::ARCH,
+            1,
+            1,
+            1,
+            20,
+            90,
+            1,
+            &manifest,
+        )
+        .unwrap();
+        let usual_encoding = fs::read(&manifest).unwrap();
+        let signed_encoding = [b" ".as_slice(), &usual_encoding].concat();
+        // Alternate whitespace is already supported by the legacy format.
+        // The digest must refer to the bytes verified, not the re-encoding.
+        fs::write(&manifest, &signed_encoding).unwrap();
+        sign_manifest(&manifest, &cert, &delegate_key, &signature, &trust).unwrap();
+        fs::create_dir(&ledger).unwrap();
+        let original = State {
+            max: 1,
+            current: Some(1),
+            time_floor: 25,
+            metadata_expiry: 90,
+            ..State::default()
+        }
+        .encode();
+        atomic(&ledger.join("state"), &original).unwrap();
+        switch(&root, Some(1)).unwrap();
+        drop(lock_ledger(&ledger).unwrap());
+
+        let source = observe_activation_source(&trust, &root, &ledger, 30).unwrap();
+        assert_eq!(
+            hex::encode(source.manifest_sha256),
+            hex::encode(Sha256::digest(&signed_encoding))
+        );
+        assert_ne!(
+            hex::encode(source.manifest_sha256),
+            hex::encode(Sha256::digest(&usual_encoding))
+        );
+        assert_eq!(
+            hex::encode(source.ledger_sha256),
+            hex::encode(Sha256::digest(&original))
+        );
+        let generation =
+            json!({"manifest_sha256":hex::encode(Sha256::digest(&signed_encoding)),"number":1});
+        let original_slot = json!({
+            "ack":null,"allowed_start":generation,"audit_floor_seq":0,"audit_floor_sha256":null,
+            "data_format":1,"epoch":1,"ledger_sha256":hex::encode(Sha256::digest(&original)),
+            "max_release":1,"metadata_expiry":90,"outcome":"bootstrap","phase":"SERVING",
+            "resume_phase":null,"rollback_closed_seq":null,"rollback_sha256":null,"seq":1,
+            "serving":generation,"source":null,"target":null,"time_floor":25,"transaction_id":null,
+            "trust_sha256":"a".repeat(64)
+        });
+        let compare = |odd: &Value| {
+            let mut even = odd.clone();
+            even["seq"] = json!(2);
+            let fence = json!({"base_seq":2,"epoch":1,"generation":odd["serving"],
+                "mode":"OPEN","transaction_id":null});
+            BootstrapSourceObservation::compare(
+                &envelope("YRL-ADMISSION-FENCE-1", &fence),
+                [
+                    &envelope("YRL-ACTIVATION-3", &even),
+                    &envelope("YRL-ACTIVATION-3", odd),
+                ],
+                &source,
+            )
+        };
+        assert!(matches!(
+            compare(&original_slot),
+            Ok(BootstrapSourceObservation::MatchesCurrentBootstrapSource(_))
+        ));
+        let mut v = original_slot.clone();
+        let generation =
+            json!({"manifest_sha256":hex::encode(Sha256::digest(&usual_encoding)),"number":1});
+        v["serving"] = generation.clone();
+        v["allowed_start"] = generation;
+        assert_eq!(compare(&v), Err(BootstrapSourceError::Release));
+        for (field, value) in [
+            ("ledger_sha256", json!("b".repeat(64))),
+            ("time_floor", json!(26)),
+            ("max_release", json!(2)),
+            ("metadata_expiry", json!(91)),
+            ("data_format", json!(2)),
+        ] {
+            let mut v = original_slot.clone();
+            v[field] = value;
+            assert_eq!(compare(&v), Err(BootstrapSourceError::Ledger), "{field}");
+        }
+        let mut historical = original_slot;
+        historical["audit_floor_seq"] = json!(2);
+        historical["audit_floor_sha256"] = json!("c".repeat(64));
+        assert_eq!(
+            compare(&historical),
+            Err(BootstrapSourceError::HistoricalEvidenceRequired)
+        );
+        assert_eq!(fs::read(ledger.join("state")).unwrap(), original);
+        assert_eq!(fs::read(&manifest).unwrap(), signed_encoding);
         assert_eq!(fs::read_dir(&ledger).unwrap().count(), 2);
     }
 

@@ -5,7 +5,9 @@ use crate::activation_codec::{
 use serde_json::Value;
 
 mod pair;
-pub use pair::{SnapshotError, SnapshotObservation};
+pub use pair::{
+    BootstrapSourceError, BootstrapSourceObservation, SnapshotError, SnapshotObservation,
+};
 
 const STATE_MAGIC: &[u8] = b"YRL-ACTIVATION-3";
 const KEYS: &[&str] = &[

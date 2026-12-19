@@ -4,7 +4,11 @@
 //! descriptor from the trusted bootstrap. This module does not select
 //! that authority, create state, parse either slot, or admit any action.
 use crate::activation_codec::{FenceMarker, MAX_RECORD as MAX_ACTIVATION_RECORD, SyntaxError};
-use crate::activation_slot::{SlotError, SlotRecord, SnapshotError, SnapshotObservation};
+use crate::activation_slot::{
+    BootstrapSourceError, BootstrapSourceObservation, SlotError, SlotRecord, SnapshotError,
+    SnapshotObservation,
+};
+use crate::update::VerifiedActivationSource;
 use std::ffi::CStr;
 use std::fs::{File, Metadata};
 use std::io::{self, Read};
@@ -60,6 +64,15 @@ impl RawActivationSnapshot {
     /// A bound OPEN claim is not a service admission decision.
     pub fn observe_structure(&self) -> Result<SnapshotObservation, SnapshotError> {
         SnapshotObservation::parse(&self.fence, [&self.slots[0], &self.slots[1]])
+    }
+
+    /// Optional offline comparison against a separately observed trusted
+    /// legacy source. A match does not establish CP2 trust or admission.
+    pub fn compare_bootstrap_source(
+        &self,
+        source: &VerifiedActivationSource,
+    ) -> Result<BootstrapSourceObservation, BootstrapSourceError> {
+        BootstrapSourceObservation::compare(&self.fence, [&self.slots[0], &self.slots[1]], source)
     }
 
     /// Check each record in file order. This does not select a newer record

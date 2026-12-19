@@ -128,3 +128,20 @@ CLOSED is always a refusal, not validation of a recovery path. Even a
 locally bound OPEN claim is only a claim: authority, freshness, trusted
 Audit history, rollback witnesses, ledger and peer bindings are all still
 outside this API. No service is wired to use it as an authorization check.
+
+## Comparison with a separately verified legacy bootstrap source
+
+For an offline diagnostic, the legacy source inspector can return the
+release number and SHA-256 of exactly the manifest bytes verified by the
+existing signature verifier, plus the digest and fields of the current
+canonical legacy ledger. It does not reopen the manifest to compute that
+digest. The ledger is local state, not itself signed by the release key.
+
+The comparison requires two locally consistent bootstrap records and
+checks the release identity and both ledger references and floors against
+that separately observed source. It explicitly refuses a nonzero Audit
+floor or a non-bootstrap outcome; current legacy state is not a history
+of prior ledger, Audit or rollback decisions. A match does not bind the
+CP2 trust digest, authenticate live peers, attest service state or grant
+admission. Run this only as a diagnostic against trusted, stable inputs;
+the synchronous source verifier is not a service-gate callback.

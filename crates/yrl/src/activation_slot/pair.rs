@@ -1,6 +1,7 @@
 //! Check CP0.3 local structure without granting service admission.
 use super::{KEYS, PHASES, SlotError, SlotRecord, checked_value};
 use crate::activation_codec::{ClaimedServingTuple, FenceMarker, SyntaxError, canonical};
+use crate::update::VerifiedActivationSource;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
@@ -31,34 +32,102 @@ impl SnapshotObservation {
     /// This does not verify ledger, trusted Audit history, rollback
     /// witnesses, current process/peer identity, or freshness.
     pub fn parse(fence: &[u8], slots: [&[u8]; 2]) -> Result<Self, SnapshotError> {
-        let marker = FenceMarker::parse(fence).map_err(SnapshotError::Fence)?;
-        let FenceMarker::OpenClaim(open) = marker else {
+        Ok(match read_open_pair(fence, slots)? {
+            Some(pair) => Self::BoundOpenClaim(pair.serving),
+            None => Self::Closed,
+        })
+    }
+}
+
+struct OpenPair {
+    serving: ClaimedServingTuple,
+    slots: [Value; 2],
+}
+
+fn read_open_pair(fence: &[u8], slots: [&[u8]; 2]) -> Result<Option<OpenPair>, SnapshotError> {
+    let marker = FenceMarker::parse(fence).map_err(SnapshotError::Fence)?;
+    let FenceMarker::OpenClaim(open) = marker else {
+        return Ok(None);
+    };
+    let read = |index: usize| {
+        checked_value(slots[index]).map_err(|source| SnapshotError::Slot { index, source })
+    };
+    let even = read(0)?;
+    let odd = read(1)?;
+    let sequence = |v: &Value| v["seq"].as_u64().expect("checked shape");
+    if sequence(&even) % 2 != 0 || sequence(&odd) % 2 != 1 {
+        return Err(SnapshotError::Parity);
+    }
+    let (old, new) = if sequence(&even) < sequence(&odd) {
+        (&even, &odd)
+    } else {
+        (&odd, &even)
+    };
+    pair_fields(old, new)?;
+    let record = SlotRecord::from_checked(new).map_err(|source| SnapshotError::Slot {
+        index: (sequence(new) % 2) as usize,
+        source,
+    })?;
+    let serving = record.serving_claim.ok_or(SnapshotError::NotServing)?;
+    if serving != open {
+        return Err(SnapshotError::FenceTupleMismatch);
+    }
+    Ok(Some(OpenPair {
+        serving: open,
+        slots: [even, odd],
+    }))
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum BootstrapSourceObservation {
+    Closed,
+    MatchesCurrentBootstrapSource(ClaimedServingTuple),
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum BootstrapSourceError {
+    Structure(SnapshotError),
+    HistoricalEvidenceRequired,
+    Release,
+    Ledger,
+}
+
+impl BootstrapSourceObservation {
+    /// Compare only a pure bootstrap pair with one independently checked
+    /// legacy installation snapshot. Transitional records, historical
+    /// ledger/ACKs and rollback outcomes are not evaluated here.
+    /// This does not authenticate the CP2 trust field, Audit or live peers.
+    pub fn compare(
+        fence: &[u8],
+        slots: [&[u8]; 2],
+        source: &VerifiedActivationSource,
+    ) -> Result<Self, BootstrapSourceError> {
+        let Some(pair) = read_open_pair(fence, slots).map_err(BootstrapSourceError::Structure)?
+        else {
             return Ok(Self::Closed);
         };
-        let read = |index: usize| {
-            checked_value(slots[index]).map_err(|source| SnapshotError::Slot { index, source })
-        };
-        let even = read(0)?;
-        let odd = read(1)?;
-        let sequence = |v: &Value| v["seq"].as_u64().expect("checked shape");
-        if sequence(&even) % 2 != 0 || sequence(&odd) % 2 != 1 {
-            return Err(SnapshotError::Parity);
+        if pair.slots.iter().any(|slot| {
+            slot["outcome"] != "bootstrap" || slot["audit_floor_seq"].as_u64() != Some(0)
+        }) {
+            return Err(BootstrapSourceError::HistoricalEvidenceRequired);
         }
-        let (old, new) = if sequence(&even) < sequence(&odd) {
-            (&even, &odd)
-        } else {
-            (&odd, &even)
-        };
-        pair_fields(old, new)?;
-        let record = SlotRecord::from_checked(new).map_err(|source| SnapshotError::Slot {
-            index: (sequence(new) % 2) as usize,
-            source,
-        })?;
-        let serving = record.serving_claim.ok_or(SnapshotError::NotServing)?;
-        if serving != open {
-            return Err(SnapshotError::FenceTupleMismatch);
+        if (pair.serving.generation, pair.serving.manifest_sha256) != source.release_identity() {
+            return Err(BootstrapSourceError::Release);
         }
-        Ok(Self::BoundOpenClaim(open))
+        let (ledger_sha256, max_release, time_floor, metadata_expiry, data_format) =
+            source.ledger_snapshot();
+        let ledger_digest = hex::encode(ledger_sha256);
+        for slot in &pair.slots {
+            if slot["ledger_sha256"] != ledger_digest
+                || slot["max_release"].as_u64() != Some(max_release)
+                || slot["time_floor"].as_u64() != Some(time_floor)
+                || slot["metadata_expiry"].as_u64() != Some(metadata_expiry)
+                || slot["data_format"].as_u64() != Some(u64::from(data_format))
+            {
+                return Err(BootstrapSourceError::Ledger);
+            }
+        }
+        Ok(Self::MatchesCurrentBootstrapSource(pair.serving))
     }
 }
 

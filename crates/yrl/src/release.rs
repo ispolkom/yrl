@@ -690,6 +690,20 @@ pub fn verify_release(
     trust: &Path,
     now: u64,
 ) -> Result<Manifest> {
+    verify_release_with_manifest_bytes(artifacts, manifest, signature, delegation, trust, now)
+        .map(|(manifest, _)| manifest)
+}
+
+/// Returns exactly the serialized manifest bytes checked by the signature
+/// verifier. Callers must not reopen or reserialize a manifest for this binding.
+pub(crate) fn verify_release_with_manifest_bytes(
+    artifacts: &Path,
+    manifest: &Path,
+    signature: &Path,
+    delegation: &Path,
+    trust: &Path,
+    now: u64,
+) -> Result<(Manifest, Vec<u8>)> {
     let store = load_trust(trust)?;
     let d = parse_delegation(delegation, &store)?;
     if now < d.valid_from || now > d.valid_until {
@@ -731,7 +745,7 @@ pub fn verify_release(
             bail!("release artifact mismatch: {path}");
         }
     }
-    Ok(m)
+    Ok((m, bytes))
 }
 
 #[cfg(test)]
