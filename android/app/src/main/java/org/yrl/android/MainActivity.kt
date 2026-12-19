@@ -34,7 +34,8 @@ class MainActivity : Activity() {
     private lateinit var body: LinearLayout
     private lateinit var panelRoot: LinearLayout
     @Volatile private var handle = 0L
-    @Volatile private var terminal = 0L
+    private val terminalOpens = TerminalOpenOwner()
+    private var terminal = 0L
     private var emulator: TerminalEmulator? = null
     private var terminalView: RemoteTerminalView? = null
     private var terminalPolling = false
@@ -266,7 +267,7 @@ class MainActivity : Activity() {
         pickerGate.clear()
         remoteDir = null
         cancelFileTransfer()
-        val t = terminal; terminal = 0; terminalPolling = false; terminalView = null; emulator = null
+        val t = clearTerminal()
         val h = handle; handle = 0
         worker.execute { if (t != 0L) NativeBridge.terminalClose(t); if (h != 0L) NativeBridge.disconnect(h) }
     }
@@ -335,10 +336,37 @@ class MainActivity : Activity() {
         panelRoot.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = true; addView(row) }, 1, LinearLayout.LayoutParams(-1, -2))
         body.addView(input, LinearLayout.LayoutParams(-1, -2))
         body.addView(screen, LinearLayout.LayoutParams(-1, 0, 1f))
-        if (terminal == 0L) worker.execute {
-            val t = NativeBridge.terminalOpen(handle, desiredRows, desiredCols)
-            ui.post { if (alive.get()) { terminal = t; if (t == 0L) message("Terminal refused") else startTerminalPolling(t) } else if (t != 0L) NativeBridge.terminalClose(t) }
-        } else startTerminalPolling(terminal)
+        if (terminal == 0L) requestTerminal()
+        else startTerminalPolling(terminal)
+    }
+    private fun requestTerminal() {
+        val attempt = terminalOpens.begin(handle, desiredRows, desiredCols)
+        if (attempt == null) {
+            if (terminalOpens.cancelling) message("Previous terminal request is closing. Try again shortly.")
+            return
+        }
+        worker.execute {
+            val t = try {
+                NativeBridge.terminalOpen(attempt.session, attempt.rows, attempt.cols)
+            } catch (_: Exception) { 0L }
+            ui.post {
+                val current = terminalOpens.finish(attempt, handle)
+                if (!alive.get() || !current) {
+                    if (t > 0L) retireTerminal(t)
+                    return@post
+                }
+                if (t <= 0L) message("Terminal refused")
+                else {
+                    terminal = t
+                    startTerminalPolling(t)
+                }
+            }
+        }
+    }
+    private fun retireTerminal(id: Long) {
+        // JNI close may block; never call it on the Activity thread.
+        if (worker.isShutdown) Thread({ NativeBridge.terminalClose(id) }, "yrl-late-terminal-close").start()
+        else worker.execute { NativeBridge.terminalClose(id) }
     }
     private fun showTerminalSize() {
         val t = terminal
@@ -419,7 +447,21 @@ class MainActivity : Activity() {
             }
         }
     }
-    private fun closeTerminal() { val t = terminal; terminal = 0; terminalPolling = false; terminalView = null; emulator = null; if (t != 0L) worker.execute { NativeBridge.terminalClose(t) } }
+    private fun clearTerminal(): Long {
+        terminalOpens.cancel()
+        val previous = terminal
+        terminal = 0L
+        terminalPolling = false
+        terminalView = null
+        emulator = null
+        ctrlNext = false
+        altNext = false
+        return previous
+    }
+    private fun closeTerminal() {
+        val previous = clearTerminal()
+        if (previous != 0L) retireTerminal(previous)
+    }
     private fun showFiles() {
         panel("Remote files")
         sessionOwner.active?.let { label("${it.name} · ${it.endpoint()}") }
