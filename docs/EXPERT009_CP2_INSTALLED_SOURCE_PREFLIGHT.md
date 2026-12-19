@@ -38,3 +38,40 @@ their cgroups are empty; verify the signed source, trusted floors, and exact
 identity of the stable lock; then let the pinned coordinator verify the
 inputs again and establish CLOSED. Only then test gate-aware startup and
 the real Audit handoff. CP2 and CP4 remain open; REV-009 remains RED.
+
+## Opening an already established CP2 lock
+
+The Linux product module [activation_lock](../crates/yrl/src/activation_lock.rs)
+is a descriptor-level reader. The caller must pass the directory descriptor
+from the trusted bootstrap, and independent expected identities
+(device/inode and serving group). Do not obtain the expected identities
+from the same current path that this operation is meant to check.
+A mount or device change that makes those identities unavailable is a refusal,
+not a reason to learn a replacement on first read.
+
+It validates the root-owned 0750 directory and root-owned 0640 lock, with the
+dedicated group and one link. It opens only the fixed leaf relative to the
+trusted directory descriptor, with no follow, close-on-exec and no create.
+Each call takes a separate nonblocking SH lock and reopens the leaf to check
+the expected identity before returning. Release is the guard's lifetime,
+not an explicit unlock against a sharing descriptor. Missing, mismatched,
+or busy lock means no guard. The established inode is never repaired here.
+
+This read-only file descriptor does **not** make a root service's directory
+view read-only. The installed Executor still needs a verified read-only
+mount and no inherited writable descriptor. The returned guard is not a
+service permit: a future caller must check the actual fence, both slots,
+trusted evidence and process identity under it, and keep it through the
+dependent action. Close-on-exec is not a proof of safety across fork.
+The old update lock and the new activation lock are separate. No
+coordinator, initial provisioning, service, or installer calls this module
+in this patch.
+
+The product module was also exercised in a disconnected Debian 12 lab guest.
+A transient root unit and a transient non-root Gatekeeper UID, both using a
+read-only bind and a stand-in read group, each acquired two independent
+shared guards over the same synthetic lock. The inode, ownership and mode
+were unchanged. The executable was separate from the noexec data mount;
+no mount flags were relaxed. The installed YRL services remained off.
+This verifies the descriptor, ownership and namespace mechanism, not the
+actual installed service units, bootstrap or admission.
