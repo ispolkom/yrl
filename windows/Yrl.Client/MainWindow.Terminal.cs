@@ -1,6 +1,7 @@
 using System.Text;
 using System.Windows;
 using System.Windows.Input;
+using System.Windows.Threading;
 
 namespace Yrl.Client;
 
@@ -28,6 +29,7 @@ public partial class MainWindow
     {
         if (_busy || _session == 0 || _terminal != 0) return;
         long session = _session;
+        long opened = 0;
         Busy(true);
         try
         {
@@ -44,9 +46,23 @@ public partial class MainWindow
             _terminalCancel = stop;
             _terminalPump = Task.Run(() => ReadTerminalAsync(handle, stop.Token));
             Status.Text = "Канал терминала открыт. Ожидание вывода.";
+            opened = handle;
         }
         catch { Status.Text = "Терминал недоступен для этой версии клиента."; }
         finally { Busy(false); }
+
+        if (opened != 0)
+        {
+            // Wait for the newly visible panel to be laid out. Do not steal
+            // focus after disconnect, an early terminal end or a window switch.
+            _ = Dispatcher.InvokeAsync(() =>
+            {
+                if (_session != session || _terminal != opened || !IsActive || !TerminalInput.IsEnabled)
+                    return;
+                TerminalInput.BringIntoView();
+                TerminalInput.Focus();
+            }, DispatcherPriority.Loaded);
+        }
     }
 
     private async Task ReadTerminalAsync(long handle, CancellationToken stop)
