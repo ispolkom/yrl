@@ -1,4 +1,4 @@
-"""Experimental local desktop PTY framing. Not used by the session worker yet.
+"""Experimental framing for the optional local desktop PTY mode.
 
 This is not the YRL network protocol. In particular, output is opaque data:
 only the worker's outer frame kind can deliver a terminal state transition.
@@ -25,6 +25,8 @@ class Event(IntEnum):
     EXIT = 18
     FAILED = 19
     LOST = 20
+    AUTHENTICATED = 21
+    SESSION_END = 22
 
 
 # CLOSE/FAILED/LOST do not carry text. EXIT carries one signed i32.
@@ -32,7 +34,8 @@ _RULES = {
     Command: {Command.OPEN: (4, 4), Command.INPUT: (1, MAX_INPUT),
               Command.RESIZE: (4, 4), Command.CLOSE: (0, 0)},
     Event: {Event.OUTPUT: (1, MAX_OUTPUT), Event.EXIT: (4, 4),
-            Event.FAILED: (0, 0), Event.LOST: (0, 0)},
+            Event.FAILED: (0, 0), Event.LOST: (0, 0),
+            Event.AUTHENTICATED: (0, 0), Event.SESSION_END: (1, 1)},
 }
 
 
@@ -44,6 +47,8 @@ def _validate_payload(direction, kind, payload):
     if direction is Command and kind in (Command.OPEN, Command.RESIZE):
         if not all(1 <= dim <= 1000 for dim in struct.unpack("!HH", payload)):
             raise FrameError("invalid terminal dimensions")
+    if direction is Event and kind == Event.SESSION_END and not 1 <= payload[0] <= 7:
+        raise FrameError("invalid terminal session status")
 
 
 def encode(kind, payload=b""):

@@ -145,3 +145,11 @@ eight-command queue or stalled stdout and never retries a partially written
 frame. GTK does not select this mode yet. The real-worker offline smoke
 tests only version negotiation and failures before network access, not
 remote PTY behavior.
+
+The experimental Python bridge uses a dedicated I/O thread and bounded queues
+of eight commands and eight display events. The UI can poll a bounded batch;
+there is no callback queued on GTK for every byte or line. The bridge sends
+credentials only after the exact version echo and accepts one explicit OPEN
+after the worker's typed authentication event. No input is accepted after
+local close or a terminal-end event. The UI still needs controls, display,
+and session-state integration; this bridge is not yet included in the DEB.
