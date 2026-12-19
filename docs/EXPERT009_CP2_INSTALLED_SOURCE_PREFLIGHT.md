@@ -75,3 +75,21 @@ were unchanged. The executable was separate from the noexec data mount;
 no mount flags were relaxed. The installed YRL services remained off.
 This verifies the descriptor, ownership and namespace mechanism, not the
 actual installed service units, bootstrap or admission.
+
+## Bounded raw snapshot held under the existing lock
+
+The returned shared guard can read the fixed names `fence`, `state.0` and
+`state.1` through the same pinned directory descriptor. Every read validates
+root/group ownership, mode and single link on the opened object and is
+bounded to 4,200 bytes. Both slots must be present. The reader rechecks
+lock identity and reads the fence both before and after the slots: a
+normal concurrent publication of CLOSED is not allowed to produce a
+mixed snapshot. It creates no missing file and tolerates no oversized
+record.
+
+The result is raw, not a decoded state. In particular a returned CLOSED
+record is **not** a permit to serve. A compliant writer still has to wait
+for the EX barrier before changing slots; a caller must apply the canonical
+parser, external evidence and final admission discipline before acting.
+The Linux namespace test above tested the lock acquisition base; the
+snapshot follow-up is covered by targeted offline Rust tests.
