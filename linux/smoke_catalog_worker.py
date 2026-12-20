@@ -107,6 +107,12 @@ source.read()
         self.until(lambda: "exceeds" in self.app.catalog_note.get_text())
         self.assertIs(self.app.catalog_pane.catalog, catalog)
         self.assertFalse(self.app.terminal_panel.get_visible())
+        self.assertEqual(self.app.workspace_stack.get_visible_child_name(), "catalog")
+        self.assertFalse(self.app.password.get_mapped())
+        self.app.catalog_stop.emit("clicked")
+        self.until(lambda: self.app.session.phase is Phase.IDLE)
+        self.assertEqual(self.app.workspace_stack.get_visible_child_name(), "connection")
+        self.assertIsNone(self.app.catalog_pane.catalog)
 
     def test_incomplete_listing_never_publishes_any_rows(self):
         data = snapshot(b"/srv/fixture", record(b"private-synthetic-name"))

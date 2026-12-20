@@ -65,7 +65,9 @@ class Desktop(Gtk.Application):
         page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12, margin=24)
         scroll = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER)
         scroll.add(page)
-        window.add(scroll)
+        self.workspace_stack = Gtk.Stack()
+        self.workspace_stack.add_named(scroll, "connection")
+        window.add(self.workspace_stack)
         brand = GdkPixbuf.Pixbuf.new_from_file_at_scale(str(LOGO), 96, 96, True)
         emblem = Gtk.EventBox()
         emblem.get_style_context().add_class("yrl-emblem")
@@ -171,15 +173,26 @@ class Desktop(Gtk.Application):
         self.catalog_mode.connect("toggled", self.exclusive_mode, self.terminal_mode)
         page.pack_start(self.catalog_mode, False, False, 0)
         self.add_terminal_view(page)
-        self.catalog_panel = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
-        self.catalog_note = self.add_label(self.catalog_panel, "Remote files · read-only")
+        self.catalog_panel = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        self.catalog_panel.get_style_context().add_class("yrl-catalog-workspace")
+        content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, margin=18)
+        self.catalog_panel.pack_start(content, True, True, 0)
+        bar = Gtk.Box(spacing=8)
+        content.pack_start(bar, False, False, 0)
+        bar.pack_start(Gtk.Image.new_from_pixbuf(GdkPixbuf.Pixbuf.new_from_file_at_scale(str(LOGO), 36, 36, True)), False, False, 0)
+        self.catalog_note = Gtk.Label(label="Remote files · read-only", xalign=0, wrap=True)
+        bar.pack_start(self.catalog_note, True, True, 0)
+        self.catalog_stop = Gtk.Button.new_with_label("Disconnect")
+        self.catalog_stop.connect("clicked", self.stop_session)
+        bar.pack_end(self.catalog_stop, False, False, 0)
         self.catalog_pane = CatalogPane("Сервер", self.request_catalog)
-        self.catalog_pane.set_size_request(-1, 295)
-        self.catalog_panel.pack_start(self.catalog_pane, True, True, 0)
+        self.catalog_pane.set_size_request(-1, 260)
+        content.pack_start(self.catalog_pane, True, True, 0)
+        self.workspace_stack.add_named(self.catalog_panel, "catalog")
         self.catalog_panel.show_all()
         self.catalog_panel.set_no_show_all(True)
         self.catalog_panel.hide()
-        page.pack_start(self.catalog_panel, True, True, 0)
+        self.workspace_stack.set_visible_child_name("connection")
 
     @staticmethod
     def exclusive_mode(active, other):
@@ -200,7 +213,11 @@ class Desktop(Gtk.Application):
                 continue
             if kind is CatalogEvent.AUTHENTICATED:
                 self.session_authenticated(attempt)
-                self.request_catalog(b".")
+                if self.session.phase is Phase.CONNECTED:
+                    self.catalog_stop.set_sensitive(True)
+                    self.catalog_panel.show()
+                    self.workspace_stack.set_visible_child_name("catalog")
+                    self.request_catalog(b".")
             elif self.session.phase is Phase.CONNECTED:
                 self.catalog_pane.set_busy(False)
                 if kind is CatalogEvent.COMPLETE:
@@ -463,7 +480,7 @@ class Desktop(Gtk.Application):
         self.terminal_active = self.terminal_mode.get_active() and not self.catalog_active
         self.catalog_pane.clear()
         self.catalog_pane.set_busy(self.catalog_active)
-        self.catalog_panel.set_visible(self.catalog_active)
+        self.catalog_panel.hide()
         if self.catalog_active:
             self.catalog_note.set_text("Waiting for sign-in. No directory is open.")
         self.terminal_requested = False
@@ -521,6 +538,7 @@ class Desktop(Gtk.Application):
                 self.set_active(False)
                 self.terminal_controls(False, False)
                 self.catalog_pane.clear()
+                self.workspace_stack.set_visible_child_name("connection")
                 self.catalog_panel.hide()
         return GLib.SOURCE_REMOVE
 
@@ -529,6 +547,9 @@ class Desktop(Gtk.Application):
             self.stop_button.set_sensitive(False)
             self.terminal_controls(False, False)
             self.catalog_pane.set_busy(True)
+            self.catalog_stop.set_sensitive(False)
+            if self.catalog_active:
+                self.catalog_note.set_text("Disconnecting…")
             self.session_result.set_text("Stopping locally…")
             if self.worker is not None:
                 self.worker.stop()

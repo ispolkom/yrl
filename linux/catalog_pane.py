@@ -10,7 +10,12 @@ _NODE = b"""
   box-shadow: none; border-color: #707E8F;
 }
 .yrl-catalog-header label { color: #E6EDF3; }
-.yrl-catalog-header button { color: #E6EDF3; }
+.yrl-catalog-header button, .yrl-catalog-workspace button {
+  background-image: none; background-color: #161B22; color: #E6EDF3;
+  border-color: #707E8F;
+}
+.yrl-catalog-workspace { background-color: #0D1117; }
+.yrl-catalog-workspace label { color: #E6EDF3; }
 .yrl-catalog-pane { background-color: #121922; color: #E6EDF3; }
 .yrl-catalog-pane .title { font-weight: bold; color: #E6EDF3; }
 .yrl-catalog-pane entry, .yrl-catalog-pane button {
