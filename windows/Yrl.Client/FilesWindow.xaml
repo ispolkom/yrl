@@ -37,13 +37,25 @@
               SelectionChanged="Rows_SelectionChanged" MouseDoubleClick="Rows_DoubleClick">
       <ListView.View>
         <GridView>
-          <GridViewColumn Header="Имя" Width="300" DisplayMemberBinding="{Binding Name}" />
+          <GridViewColumn Header="Имя" Width="300">
+            <GridViewColumn.CellTemplate>
+              <DataTemplate>
+                <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis"
+                           ToolTip="{Binding Name}" AutomationProperties.Name="{Binding Name}" />
+              </DataTemplate>
+            </GridViewColumn.CellTemplate>
+          </GridViewColumn>
           <GridViewColumn Header="Тип" Width="110" DisplayMemberBinding="{Binding Type}" />
           <GridViewColumn Header="Байт" Width="105" DisplayMemberBinding="{Binding Bytes}" />
         </GridView>
       </ListView.View>
     </ListView>
     <StackPanel Grid.Row="3" Margin="0,8,0,6">
+      <Label Content="Полный путь _выбранного элемента" Target="{Binding ElementName=SelectionPath}" />
+      <TextBox x:Name="SelectionPath" IsReadOnly="True" TextWrapping="NoWrap"
+               HorizontalScrollBarVisibility="Auto" Margin="0,0,0,6"
+               ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"
+               AutomationProperties.Name="Полный путь выбранного элемента" />
       <TextBlock x:Name="Result" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
       <TextBlock x:Name="DownloadStatus" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
       <TextBlock x:Name="DownloadBytes" Visibility="Collapsed" />

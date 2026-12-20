@@ -97,6 +97,7 @@ public partial class FilesWindow : Window
             _current = snapshot;
             PathDisplay.Text = RemoteDirectorySnapshot.DisplayBytes(snapshot.RawPath);
             DirectoryRows.ItemsSource = snapshot.Entries.Select(row => new DisplayRow(row)).ToArray();
+            UpdateSelectionPath();
             Result.Text = snapshot.Entries.Length == 0 ? "Папка пуста." : $"Элементов: {snapshot.Entries.Length}";
         }
         catch (EntryPointNotFoundException)
@@ -271,7 +272,17 @@ public partial class FilesWindow : Window
     }
 
     private void CancelDownload_Click(object sender, RoutedEventArgs e) => RequestCancel();
-    private void Rows_SelectionChanged(object sender, SelectionChangedEventArgs e) => UpdateControls();
+    private void UpdateSelectionPath()
+    {
+        SelectionPath.Text = _current is not null && DirectoryRows.SelectedItem is DisplayRow row
+            ? _current.DisplayChildPath(row.Entry) : "";
+    }
+
+    private void Rows_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        UpdateSelectionPath();
+        UpdateControls();
+    }
     private void Window_Closed(object? sender, EventArgs e) => _closed = true;
     private void Close_Click(object sender, RoutedEventArgs e) => Close();
 }
