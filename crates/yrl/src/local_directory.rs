@@ -1,19 +1,19 @@
-//! Local Windows ABI envelope only. This is not a YRL wire frame.
-use yrl::fswire::{DirEntry, Kind};
+//! Local desktop directory envelope only. This is not a YRL wire frame.
+use crate::fswire::{DirEntry, Kind};
 
-pub(crate) const MAX_ROWS: usize = 512;
-pub(crate) const MAX_RESULT: usize = 256 * 1024;
-pub(crate) const MAX_PATH: usize = 4096;
+pub const MAX_ROWS: usize = 512;
+pub const MAX_RESULT: usize = 256 * 1024;
+pub const MAX_PATH: usize = 4096;
 const MAX_NAME: usize = 1024;
 const ENTRY_HEADER: usize = 1 + 8 + 8 + 2 + 2;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum DirectoryError {
+pub enum DirectoryError {
     Invalid,
     Limit,
 }
 
-pub(crate) fn path_input_ok(path: &[u8]) -> bool {
+pub fn path_input_ok(path: &[u8]) -> bool {
     !path.is_empty() && path.len() <= MAX_PATH && !path.contains(&0)
 }
 fn leaf_ok(name: &[u8]) -> bool {
@@ -25,7 +25,7 @@ fn leaf_ok(name: &[u8]) -> bool {
         && name != b".."
 }
 
-pub(crate) fn encode(canonical: &[u8], rows: &[DirEntry]) -> Result<Vec<u8>, DirectoryError> {
+pub fn encode(canonical: &[u8], rows: &[DirEntry]) -> Result<Vec<u8>, DirectoryError> {
     if !path_input_ok(canonical) || canonical.first() != Some(&b'/') {
         return Err(DirectoryError::Invalid);
     }

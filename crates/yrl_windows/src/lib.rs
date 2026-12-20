@@ -1,7 +1,7 @@
 //! Narrow native bridge for the Windows GUI. All network protocol work remains in yrl.
 #![cfg(windows)]
 
-mod directory_snapshot;
+use yrl::local_directory as directory_snapshot;
 mod windows_handles;
 mod windows_save;
 mod windows_save_path;

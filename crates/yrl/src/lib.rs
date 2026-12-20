@@ -46,6 +46,7 @@ pub mod files;
 #[cfg(unix)]
 pub mod fsops;
 pub mod fswire;
+pub mod local_directory;
 #[cfg(unix)]
 pub mod identity;
 #[cfg(unix)]
