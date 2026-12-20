@@ -526,6 +526,68 @@ pub(crate) fn hash_archived_log(path: &Path) -> Result<Hash> {
     hash_log(open_archived_log(path)?, path)
 }
 
+/// Result bound to one exact, independently pinned archive, not merely a
+/// sequence number that can recur after rotation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SealedEventProof {
+    generation: u64,
+    seal_digest: Hash,
+    event: crate::auditlog::PublishedEventProof,
+}
+
+impl SealedEventProof {
+    pub fn location(&self) -> (Journal, u64, Hash) {
+        self.event.location()
+    }
+
+    pub fn archive(&self) -> (u64, Hash) {
+        (self.generation, self.seal_digest)
+    }
+
+    pub fn covered_through(&self) -> (u64, Hash) {
+        self.event.covered_through()
+    }
+}
+
+/// Read-only verification against one immutable archive snapshot. The
+/// caller must independently supply the exact seal digest and trusted signer.
+/// Does not discover trust, prove continuity to the current chain, prove
+/// retention or durability, or serve as an updater receipt.
+pub fn verify_sealed_event(
+    base: &Path, journal: Journal, generation: u64, seal_digest: &Hash, key: &Public,
+    expected: &crate::auditlog::ExpectedPublishedEvent<'_>,
+) -> Result<Option<SealedEventProof>> {
+    // The seal has one bounded signature plus fixed-width metadata.
+    let path = archived(base, journal, generation, "seal");
+    let file = open_archived_log(&path)?;
+    let limit = 2 * crate::auditlog::MAX_FIELD + 512;
+    let mut bytes = Vec::new();
+    file.take((limit + 1) as u64).read_to_end(&mut bytes)?;
+    if bytes.len() > limit || blake3::hash(&bytes).as_bytes() != seal_digest {
+        bail!("Audit archive seal does not match the independent pin");
+    }
+    let seal = SegmentSeal::decode(&bytes, key)?;
+    if seal.journal != journal || seal.generation != generation {
+        bail!("Audit archive seal identity mismatch");
+    }
+
+    let log = archived(base, journal, generation, "log");
+    let head = read_optional_head(&archived(base, journal, generation, "head"))?;
+    let file = open_archived_log(&log)?;
+    let mut reader = BufReader::new(DigestReader { inner: file, digest: blake3::Hasher::new() });
+    let outcome = crate::auditlog::verify_event_reader(&mut reader, journal, key, head.as_deref(), expected);
+    // Compare the entire file seen by the scanner, including any unread suffix.
+    io::copy(&mut reader, &mut io::sink())?;
+    if reader.get_ref().digest.finalize().as_bytes() != &seal.file_hash {
+        bail!("Audit segment file hash mismatch");
+    }
+    let (report, proof) = outcome?;
+    if report.records != seal.records || report.last != Some((seal.last_seq, seal.last_hash)) {
+        bail!("Audit segment records do not match its seal");
+    }
+    Ok(proof.map(|event| SealedEventProof { generation, seal_digest: *seal_digest, event }))
+}
+
 fn verify_archived_log(
     path: &Path,
     head_path: &Path,
@@ -673,6 +735,69 @@ pub fn verify_chain(dir: &Path, external: Option<&TrustAnchor>) -> Result<ChainR
 mod journal_read_diagnostic_tests {
     use super::*;
     use crate::{audit::AuditService, auditexport, auditlog};
+
+    #[test]
+    fn exact_sealed_event_is_bound_to_archive_across_rotation() {
+        let temp = tempfile::tempdir().unwrap();
+        let base = temp.path().join("audit");
+        let service = AuditService::open_with_policy(temp.path(), 100, RotationPolicy::default()).unwrap();
+        let key = service.verifying_key();
+        let journal = Journal::Ordinary;
+        let source = auditlog::Source::Executor;
+        let first = auditlog::Event::new("pty", auditlog::LEVEL_NONE, auditlog::RESULT_OK).request(11);
+        let second = first.clone().request(12);
+        let active_hash = |sequence| {
+            let mut observed = None;
+            let report = auditlog::verify_file(
+                &base.join("ordinary.log"), &base.join("ordinary.head"), journal, &key,
+                |seq, hash| if seq == sequence { observed = Some(hash) },
+            ).unwrap();
+            assert!(report.fault.is_none());
+            observed.unwrap()
+        };
+        let sequence = service.append(source, first.clone()).unwrap();
+        let first_hash = active_hash(sequence);
+        service.rotate_all().unwrap();
+        let pin = |generation| *blake3::hash(
+            &fs::read(archived(&base, journal, generation, "seal")).unwrap()
+        ).as_bytes();
+        let first_pin = pin(0);
+        let reused = service.append(source, second.clone()).unwrap();
+        assert_eq!(sequence, reused, "legacy sequence starts again after rotation");
+        let second_hash = active_hash(reused);
+        service.rotate_all().unwrap();
+        let second_pin = pin(1);
+        drop(service);
+
+        let expected = auditlog::ExpectedPublishedEvent {
+            sequence, record_hash: first_hash, source, event: &first,
+        };
+        let snapshot = || {
+            (0..2).flat_map(|generation| ["log", "head", "seal"].map(|ext| {
+                fs::read(archived(&base, journal, generation, ext)).unwrap()
+            })).collect::<Vec<_>>()
+        };
+        let before = snapshot();
+        let verify = |generation, digest, expected| verify_sealed_event(
+            &base, journal, generation, digest, &key, expected,
+        );
+        let first_proof = verify(0, &first_pin, &expected).unwrap().unwrap();
+        assert_eq!(first_proof.archive(), (0, first_pin));
+        assert_eq!(first_proof.location(), (journal, sequence, first_hash));
+        assert!(verify(1, &first_pin, &expected).is_err());
+        assert!(verify(1, &second_pin, &expected).unwrap().is_none());
+        let next = auditlog::ExpectedPublishedEvent { record_hash: second_hash, event: &second, ..expected };
+        assert_eq!(verify(1, &second_pin, &next).unwrap().unwrap().archive(), (1, second_pin));
+        let other_key = Public::Classical(SigningKey::from_bytes(&[23; 32]).verifying_key());
+        assert!(verify_sealed_event(&base, journal, 0, &first_pin, &other_key, &expected).is_err());
+        assert_eq!(snapshot(), before, "all archive inputs remain intact");
+
+        fs::remove_file(archived(&base, journal, 0, "head")).unwrap();
+        assert!(verify(0, &first_pin, &expected).unwrap().is_none());
+        let log = archived(&base, journal, 0, "log");
+        OpenOptions::new().append(true).open(log).unwrap().write_all(b"suffix").unwrap();
+        assert_eq!(verify(0, &first_pin, &expected).unwrap_err().to_string(), "Audit segment file hash mismatch");
+    }
 
     #[test]
     fn head_file_bounds_are_checked_separately_from_log_frames() {
