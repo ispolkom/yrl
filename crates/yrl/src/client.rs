@@ -25,7 +25,7 @@ use tokio::sync::{mpsc, Mutex};
 /// A local high-water mark failure is terminal for this connection attempt.
 /// Retrying routes must not replace its cause with a network timeout.
 #[derive(Debug)]
-struct LocalProfileStoreFailure(anyhow::Error);
+pub(crate) struct LocalProfileStoreFailure(anyhow::Error);
 
 impl std::fmt::Display for LocalProfileStoreFailure {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -498,6 +498,11 @@ impl Client {
             bail!("not logged in");
         }
         self.link.push(f).await.map_err(|_| if self.session_lost() { anyhow::Error::new(SessionLost) } else { anyhow::anyhow!("the session is closed") })
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(crate) async fn wait_for_local_close(&self) {
+        self.link.wait_closed().await;
     }
 
     /// Best-effort orderly server close, followed by bounded local link closure.

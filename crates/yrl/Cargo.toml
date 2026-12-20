@@ -34,6 +34,10 @@ path = "src/bin/yrl_release.rs"
 name = "yrl-update"
 path = "src/bin/yrl_update.rs"
 
+[[bin]]
+name = "yrl-desktop-worker"
+path = "src/bin/yrl_desktop_worker.rs"
+
 [dependencies]
 snow = "0.9"
 tokio = { version = "1.40", features = ["full"] }

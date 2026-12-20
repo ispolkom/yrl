@@ -17,6 +17,8 @@ pub mod build_capabilities;
 pub mod client;
 pub mod client_transport;
 pub mod client_tun;
+#[cfg(target_os = "linux")]
+pub mod desktop_session;
 #[cfg(unix)]
 pub mod enroll;
 pub mod enroll_wire;
