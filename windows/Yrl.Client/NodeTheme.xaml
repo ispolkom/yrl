@@ -81,6 +81,11 @@
     </Setter>
   </Style>
 
+  <Style x:Key="NodeTransferCardStyle" TargetType="{x:Type Border}">
+    <Setter Property="Background" Value="{StaticResource NodePanel}" />
+    <Setter Property="BorderBrush" Value="{StaticResource NodeBorder}" />
+  </Style>
+
   <Style x:Key="NodeProgressBarStyle" TargetType="{x:Type ProgressBar}">
     <Setter Property="Background" Value="{StaticResource NodePanel}" />
     <Setter Property="Foreground" Value="{StaticResource NodeAccent}" />

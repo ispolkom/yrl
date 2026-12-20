@@ -186,6 +186,8 @@ public partial class FilesWindow : Window
                 OverwritePrompt = false, ValidateNames = true,
             };
             if (dialog.ShowDialog(this) != true) return;
+            DownloadFileName.Text = row.Name;
+            TransferCard.Visibility = Visibility.Visible;
             var target = new UTF8Encoding(false, true).GetBytes(dialog.FileName);
             long handle = Native.DownloadStart(_session, path, (nuint)path.Length, target, (nuint)target.Length);
             if (handle <= 0)
@@ -247,10 +249,14 @@ public partial class FilesWindow : Window
         }
         catch (EntryPointNotFoundException)
         {
+            DownloadFileName.Text = row.Name;
+            TransferCard.Visibility = Visibility.Visible;
             DownloadStatus.Text = "Эта сборка сетевого компонента не поддерживает скачивание.";
         }
         catch (Exception)
         {
+            DownloadFileName.Text = row.Name;
+            TransferCard.Visibility = Visibility.Visible;
             RequestCancel();
             DownloadStatus.Text = "Результат сохранения неизвестен. Проверьте выбранную папку.";
         }

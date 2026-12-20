@@ -57,12 +57,22 @@
                ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"
                AutomationProperties.Name="Полный путь выбранного элемента" />
       <TextBlock x:Name="Result" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
-      <TextBlock x:Name="DownloadStatus" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
-      <TextBlock x:Name="DownloadBytes" Visibility="Collapsed" />
-      <ProgressBar x:Name="DownloadProgress" Style="{DynamicResource NodeProgressBarStyle}" Height="7" Margin="0,5,0,0" Maximum="100"
-                   Visibility="Collapsed" AutomationProperties.Name="Ход скачивания" />
-      <Button x:Name="CancelDownloadButton" Content="Отменить _скачивание" Click="CancelDownload_Click"
-              HorizontalAlignment="Left" Visibility="Collapsed" Margin="0,5,0,0" />
+      <Border x:Name="TransferCard" Style="{DynamicResource NodeTransferCardStyle}"
+              Visibility="Collapsed" Padding="12" Margin="0,6,0,0"
+              CornerRadius="7" BorderThickness="1" AutomationProperties.Name="Текущая передача">
+        <StackPanel>
+          <TextBlock x:Name="DownloadFileName" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
+                     ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" />
+          <TextBlock Text="Сервер → Устройство" Margin="0,2,0,0" />
+          <TextBlock x:Name="DownloadStatus" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+          <TextBlock x:Name="DownloadBytes" Visibility="Collapsed" TextWrapping="Wrap" />
+          <ProgressBar x:Name="DownloadProgress" Style="{DynamicResource NodeProgressBarStyle}"
+                       Height="7" Margin="0,5,0,0" Maximum="100" Visibility="Collapsed"
+                       AutomationProperties.Name="Ход скачивания" />
+          <Button x:Name="CancelDownloadButton" Content="Отменить _скачивание" Click="CancelDownload_Click"
+                  HorizontalAlignment="Left" Visibility="Collapsed" Margin="0,5,0,0" />
+        </StackPanel>
+      </Border>
     </StackPanel>
     <Button Grid.Row="4" Content="_Закрыть" IsCancel="True" HorizontalAlignment="Right"
             Padding="10,5" Click="Close_Click" />
