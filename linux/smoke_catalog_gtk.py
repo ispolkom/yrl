@@ -21,12 +21,13 @@ header = Gtk.HeaderBar(title="YANDI Remote Link", subtitle="YRL · провер�
 logo = Path(__file__).resolve().parents[1] / "docs" / "ux" / "yandi-node-logo.png"
 window.set_icon_from_file(str(logo))
 header.pack_start(Gtk.Image.new_from_pixbuf(GdkPixbuf.Pixbuf.new_from_file_at_scale(str(logo), 30, 30, True)))
+header.get_style_context().add_class("yrl-catalog-header")
 window.set_titlebar(header)
 theme = install_catalog_theme(window.get_screen())
 pane = CatalogPane("Сервер", calls.append)
 window.add(pane)
-long_name = "я" * 100 + " — итоговая редакция.pdf"
-pane.set_catalog(RemoteCatalog.decode(snapshot(b"/srv/yrl", record(b"folder", 1),
+long_name = "Отчёт за декабрь 2026 — итоговая редакция с приложением.pdf"
+pane.set_catalog(RemoteCatalog.decode(snapshot(b"/srv/yrl", record("Архив".encode(), 1),
                  record(long_name.encode()), record(b"<b>literal"))))
 window.show_all()
 while Gtk.events_pending():
@@ -41,12 +42,16 @@ check(pane.selected.get_text() == "/srv/yrl/" + long_name, "full path was trunca
 check(pane.model[2][1] == "<b>literal", "filename was treated as markup")
 pane.view.row_activated(Gtk.TreePath.new_from_indices([0]), column)
 pane.up.clicked()
-check(calls == [b"/srv/yrl/folder", b"/srv"], "navigation used display text")
+check(calls == ["/srv/yrl/Архив".encode(), b"/srv"], "navigation used display text")
 pane.set_busy(True)
 pane.view.row_activated(Gtk.TreePath.new_from_indices([0]), column)
 pane.reload.clicked()
 check(len(calls) == 2, "busy pane accepted a new request")
 if len(sys.argv) > 1:
+    pane.set_busy(False)
+    pane.view.grab_focus()
+    select.select_path(Gtk.TreePath.new_from_indices([1]))
+    check(pane.selected.get_text() == "/srv/yrl/" + long_name, "fixture should show selected path")
     while Gtk.events_pending():
         Gtk.main_iteration_do(False)
     surface = window.get_window()

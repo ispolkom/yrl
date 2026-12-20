@@ -4,6 +4,12 @@ from gi.repository import Gtk, Pango
 from remote_catalog import CatalogError, EntryKind, RemoteCatalog
 
 _NODE = b"""
+.yrl-catalog-header {
+  background-image: none; background-color: #161B22; color: #E6EDF3;
+  box-shadow: none; border-color: #707E8F;
+}
+.yrl-catalog-header label { color: #E6EDF3; }
+.yrl-catalog-header button { color: #E6EDF3; }
 .yrl-catalog-pane { background-color: #121922; color: #E6EDF3; }
 .yrl-catalog-pane .title { font-weight: bold; color: #E6EDF3; }
 .yrl-catalog-pane entry, .yrl-catalog-pane button {
@@ -73,6 +79,7 @@ class CatalogPane(Gtk.Frame):
         name_column.set_resizable(True)
         self.view.append_column(name_column)
         size_column = Gtk.TreeViewColumn("Размер", Gtk.CellRendererText(xalign=1), text=2)
+        size_column.set_alignment(1.0)
         size_column.set_min_width(75)
         size_column.set_resizable(True)
         self.view.append_column(size_column)
