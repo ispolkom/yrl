@@ -1,4 +1,5 @@
 """Native GTK file pane. Reads are requested from an injected controller."""
+import os
 from gi.repository import Gtk, Pango
 
 from remote_catalog import CatalogError, EntryKind, RemoteCatalog
@@ -25,7 +26,7 @@ _NODE = b"""
 
 def install_catalog_theme(screen):
     settings = Gtk.Settings.get_for_screen(screen)
-    theme = settings.get_property("gtk-theme-name").lower()
+    theme = (os.environ.get("GTK_THEME") or settings.get_property("gtk-theme-name")).lower()
     if "contrast" in theme:
         return None  # Preserve desktop-managed high contrast.
     provider = Gtk.CssProvider()

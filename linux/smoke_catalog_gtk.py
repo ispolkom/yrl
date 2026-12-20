@@ -1,10 +1,11 @@
 """Run under Xvfb with artificial data only; no worker or network."""
+import os
 import sys
 from pathlib import Path
 import gi
 gi.require_version("Gtk", "3.0")
 gi.require_version("Gdk", "3.0")
-from gi.repository import Gdk, GdkPixbuf, Gtk
+from gi.repository import Gdk, GdkPixbuf, GLib, Gtk
 from catalog_pane import CatalogPane, install_catalog_theme
 from remote_catalog import RemoteCatalog
 from test_remote_catalog import record, snapshot
@@ -24,6 +25,8 @@ header.pack_start(Gtk.Image.new_from_pixbuf(GdkPixbuf.Pixbuf.new_from_file_at_sc
 header.get_style_context().add_class("yrl-catalog-header")
 window.set_titlebar(header)
 theme = install_catalog_theme(window.get_screen())
+if "contrast" in os.environ.get("GTK_THEME", "").lower() and theme is not None:
+    raise RuntimeError("application palette overrode the selected high-contrast theme")
 pane = CatalogPane("Сервер", calls.append)
 window.add(pane)
 long_name = "Отчёт за декабрь 2026 — итоговая редакция с приложением.pdf"
@@ -52,8 +55,9 @@ if len(sys.argv) > 1:
     pane.view.grab_focus()
     select.select_path(Gtk.TreePath.new_from_indices([1]))
     check(pane.selected.get_text() == "/srv/yrl/" + long_name, "fixture should show selected path")
-    while Gtk.events_pending():
-        Gtk.main_iteration_do(False)
+    redraw = GLib.MainLoop()
+    GLib.timeout_add(200, lambda: (redraw.quit(), False)[1])
+    redraw.run()
     surface = window.get_window()
     image = Gdk.pixbuf_get_from_window(surface, 0, 0, surface.get_width(), surface.get_height())
     image.savev(sys.argv[1], "png", [], [])
@@ -61,4 +65,4 @@ pane.set_busy(False)
 pane.set_catalog(RemoteCatalog.decode(snapshot(b"/")))
 check(pane.selected.get_text() == "" and not pane.up.get_sensitive(), "root or old selection incorrect")
 window.destroy()
-print("GTK_CATALOG_PASS=7")
+print(f"GTK_CATALOG_PASS={7 + (len(sys.argv) > 1)}")
