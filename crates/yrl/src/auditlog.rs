@@ -548,17 +548,26 @@ fn verify_published_prefix_observing(
 ) -> Result<Option<PublishedCheckpointPrefix>> {
     let file = crate::auditsegments::open_optional_file(path)?;
     let head = crate::auditsegments::read_optional_head(head_path)?;
-    let (report, verified_head) = match file {
-        Some(file) => verify_reader_detail(BufReader::new(file), journal, key, head.as_deref(), observe),
-        None => verify_reader_detail(&[][..], journal, key, head.as_deref(), observe),
-    }.context("reading Audit checkpoint prefix")?;
+    match file {
+        Some(file) => verify_prefix_reader(BufReader::new(file), journal, key, head.as_deref(), observe),
+        None => verify_prefix_reader(&[][..], journal, key, head.as_deref(), observe),
+    }.map(|(_, prefix)| prefix)
+}
+
+fn verify_prefix_reader(
+    reader: impl Read, journal: Journal, key: &impl Verify, head: Option<&[u8]>,
+    observe: impl FnMut(&Record, Hash),
+) -> Result<(Report, Option<PublishedCheckpointPrefix>)> {
+    let (report, verified_head) = verify_reader_detail(reader, journal, key, head, observe)
+        .context("reading Audit checkpoint prefix")?;
     if let Some(fault) = report.fault {
         bail!("Audit checkpoint prefix cannot be verified: {fault:?}");
     }
-    Ok(report.sealed.zip(verified_head).map(|(checkpoint, head)| {
+    let prefix = report.sealed.zip(verified_head).map(|(checkpoint, head)| {
         let (last_seq, last_hash) = if checkpoint.0 <= head.0 { checkpoint } else { head };
         PublishedCheckpointPrefix { journal, last_seq, last_hash }
-    }))
+    });
+    Ok((report, prefix))
 }
 
 /// Exact record location within one independently selected Audit segment.
@@ -632,13 +641,31 @@ pub fn verify_published_event(
     key: &impl Verify,
     expected: &ExpectedPublishedEvent<'_>,
 ) -> Result<Option<PublishedEventProof>> {
-    verify_published_record_matching(
-        path, head_path, journal, key, expected.sequence, &expected.record_hash,
-        |record| {
-            record.kind == KIND_EVENT && record.source == expected.source
-                && &record.ev == expected.event
-        },
-    ).map(|proof| proof.map(PublishedEventProof))
+    let file = crate::auditsegments::open_optional_file(path)?;
+    let head = crate::auditsegments::read_optional_head(head_path)?;
+    match file {
+        Some(file) => verify_event_reader(BufReader::new(file), journal, key, head.as_deref(), expected),
+        None => verify_event_reader(&[][..], journal, key, head.as_deref(), expected),
+    }.map(|(_, proof)| proof)
+}
+
+pub(crate) fn verify_event_reader(
+    reader: impl Read, journal: Journal, key: &impl Verify, head: Option<&[u8]>,
+    expected: &ExpectedPublishedEvent<'_>,
+) -> Result<(Report, Option<PublishedEventProof>)> {
+    let mut matched = false;
+    let (report, prefix) = verify_prefix_reader(reader, journal, key, head, |record, hash| {
+        if record.seq == expected.sequence {
+            matched = hash == expected.record_hash && record.kind == KIND_EVENT
+                && record.source == expected.source && &record.ev == expected.event;
+        }
+    })?;
+    let proof = prefix.filter(|p| matched && expected.sequence <= p.last_seq).map(|prefix| {
+        PublishedEventProof(PublishedRecordProof {
+            prefix, sequence: expected.sequence, record_hash: expected.record_hash,
+        })
+    });
+    Ok((report, proof))
 }
 
 fn verify_published_record_matching(
