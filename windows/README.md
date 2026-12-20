@@ -104,7 +104,9 @@ wixl -a x64 -o YrlPreview-lab-x64.msi YrlPreview.wxs
 
 The MSI uses the original YANDI icon and installs under
 `%LOCALAPPDATA%\Programs\YANDI\YRL`, separately from the YRL profile and
-device identity. It does not install prerequisites, run the app, change
+device identity. It adds a **YANDI Remote Link Preview** shortcut to the
+installing user's Start menu; it does not start the app automatically.
+It does not install prerequisites, run the app, change
 system policy, or support automatic upgrades. Remove an existing distinct
 Preview version before installing another. Assign a new numeric MSI
 version to a changed payload rather than reusing a product identity.
@@ -112,6 +114,78 @@ Test installation and removal under an ordinary account; compilation or
 manifest verification alone does not establish that behavior. The MSI
 authoring path makes no claim of publisher authentication.
 
+
+### Installed lab result
+
+The internal MSI 0.0.2 built from client and installer source
+`b8ab358462713b77166925ba6ef005e6ee58fff7` was tested on an isolated
+Windows 11 Pro guest with its network disconnected. MSI SHA-256:
+`63bf1846a5730b60c0325216bb07534d6136b46196367a1a493f3ecdec37c3f3`.
+This identifies the tested artifact, not a public release or a signature.
+
+A standard user installed it, opened the actual GUI from the per-user Start
+shortcut, and closed the window. The installed client reported the expected
+native DLL digest. Uninstall removed the program and shortcut and left the
+generated test device identity byte-for-byte unchanged. No identity bytes were
+exported. A separate run confirmed that a distinct 0.0.1 installation blocks
+0.0.2 until the old version is uninstalled, as designed.
+
+Those offline installer runs did not test a negotiated security-profile
+floor, an upgrade in place, another network, or a separately built CI
+package. The separate installed session below tests the same MSI but does
+not close CP2, CP4, or REV-009.
+
+### Choosing a server for the installed Windows lab build
+
+Use the binaries' `build-capabilities` output, not just the YRL version
+number. The installed Windows 0.0.2 lab MSI (client source `b8ab358`) and
+the Debian 12 lab server built from `73e069a` declared the same compiled
+wire format (`legacy-v1`), profile (`0x00010001`), and device-key plus
+password authentication. The captured server capability output did not
+report its effective runtime policy. Matching declarations alone do not
+establish device enrollment, either server pin, SPA, LOGIN, terminal access,
+or compatibility with a different build.
+
+If the server requires options this client does not support, select a
+compatible client build. Do not lower the server policy to make an older
+preview connect.
+
+### Installed session: Windows Preview 0.0.2 to Debian 12
+
+The exact MSI above was used under a standard Windows user against the
+isolated Debian server at `73e069a96e59b288415560b94ed12984f91996cb`.
+Only the two test guests were connected; there was no external route. The
+new test device was enrolled for shell access with a separate nonprivileged
+server account. The installed GUI completed login with both server keys
+pinned, opened the text terminal, and returned `YRL-WIN-MSI002` as remote
+output (the input command contained the two parts separately).
+
+After GUI Disconnect the server had no established test TCP session.
+Local Audit verification passed. For the same test account, device and
+session, its ordinary journal had one Executor open, one successful PTY
+operation and one close. The synthetic enrollment and account permissions
+were then revoked. This verifies one positive installed session, not
+Audit checkpoint coverage, retransmission, recovery, or WAN access.
+
+The standard-user fixture reported install, GUI close, uninstall and profile
+removal, but its parent process did not return a usable child exit code.
+The collector rejected that aggregate receipt (harness status 61). The
+independently observed GUI output, server TCP and Audit findings above
+do not represent an all-green installer harness.
+
+### Opening the terminal in a short window
+
+The internal MSI 0.0.3 for source `55b88f315496a368177cecbdffa154a0843809f5`
+was exercised by a standard user against the same isolated Debian 12 lab.
+After **Open Terminal**, the input appeared within the window and accepted
+a command without a scroll or another click. The server returned the
+split-command marker `YRL-WIN-FOCUS003`. After disconnect, the server had no
+established test TCP session and Audit verified one open, one PTY operation
+and one close for the same synthetic session. The synthetic enrollment was
+revoked. This is a focused installed usability check, not a release or
+a repeat of the full acceptance matrix. The outer installer test harness
+still did not obtain the Windows child-process exit code (status 61);
+the functional evidence was collected separately.
 
 ### Offline .NET 8 helper checks
 
