@@ -68,6 +68,7 @@ class MainActivity : Activity() {
     @Volatile private var transferTemp: File? = null
     private val transferCancelled = AtomicBoolean(false)
     private var transferStatusView: TextView? = null
+    private var transferProgressView: ProgressBar? = null
     private var ctrlNext = false
     private var altNext = false
     private var remoteDir: ByteArray? = null
@@ -91,6 +92,7 @@ class MainActivity : Activity() {
         fileViewGeneration++
         terminalView = null
         transferStatusView = null
+        transferProgressView = null
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(pageColor) }
         panelRoot = root
         val bar = LinearLayout(this).apply {
@@ -511,7 +513,21 @@ class MainActivity : Activity() {
             textSize = 15f
         }
         body.addView(status)
+        status.setTextColor(captionColor)
         transferStatusView = status
+        val progress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+            max = 100
+            val accent = android.content.res.ColorStateList.valueOf(
+                if (isDark) 0xff00d4aa.toInt() else 0xff007965.toInt()
+            )
+            progressTintList = accent
+            indeterminateTintList = accent
+            isIndeterminate = true
+            visibility = if (transfer != 0L || preparingTransfer) View.VISIBLE else View.GONE
+            contentDescription = "File transfer progress"
+        }
+        body.addView(progress)
+        transferProgressView = progress
         button("Cancel or discard transfer") { cancelFileTransfer() }
         verifiedDownloads.waitingForUser()?.let { ready ->
             button("Save verified download…") { chooseVerifiedDestination(ready) }
@@ -657,6 +673,7 @@ class MainActivity : Activity() {
         preparingTransfer = true
         transferCancelled.set(false)
         transferStatusView?.text = if (download) "Receiving a private copy…" else "Preparing upload…"
+        transferProgressView?.apply { isIndeterminate = true; visibility = View.VISIBLE }
         worker.execute {
             var temp: File? = null
             var id = 0L
@@ -704,7 +721,7 @@ class MainActivity : Activity() {
                 if (transferCancelled.get() || session != handle) NativeBridge.cancelTransfer(id)
                 ui.post {
                     preparingTransfer = false
-                    pollTransfer(id, staged, direction, session, name)
+                    pollTransfer(id, staged, direction, session, name, TransferMeter())
                 }
             } catch (_: Exception) {
                 if (id == 0L) temp?.let(::deleteStaging)
@@ -719,7 +736,7 @@ class MainActivity : Activity() {
         return true
     }
 
-    private fun pollTransfer(id: Long, temp: File, direction: DocumentDirection, session: Long, name: String?) {
+    private fun pollTransfer(id: Long, temp: File, direction: DocumentDirection, session: Long, name: String?, meter: TransferMeter) {
         if (id != transfer || !alive.get()) return
         worker.execute {
             val status = NativeBridge.transferStatus(id)
@@ -733,16 +750,28 @@ class MainActivity : Activity() {
                 val total = status?.getOrNull(2) ?: 0L
                 when (decision) {
                     NativeTransferDecision.POLL -> {
-                        val rate = (done * 1000L / (status?.getOrNull(3) ?: 0L).coerceAtLeast(1L))
-                        val totalText = if (total > 0) total.toString() else "?"
-                        transferStatusView?.text = "$done / $totalText bytes · $rate B/s"
-                        ui.postDelayed({ pollTransfer(id, temp, direction, session, name) }, 200)
+                        val cancelled = transferCancelled.get() || session != handle
+                        val reading = meter.sample(done, total, status?.getOrNull(3) ?: -1, cancelled)
+                        val directionText = if (direction == DocumentDirection.DOWNLOAD) "Server → Device" else "Device → Server"
+                        val phase = when {
+                            cancelled -> "Cancellation requested…"
+                            reading.verifying -> "Verifying transfer…"
+                            else -> transferDetails(reading)
+                        }
+                        transferStatusView?.text = "$directionText · $phase"
+                        transferProgressView?.apply {
+                            visibility = View.VISIBLE
+                            isIndeterminate = reading.percent == null || cancelled
+                            if (!isIndeterminate) progress = reading.percent ?: 0
+                        }
+                        ui.postDelayed({ pollTransfer(id, temp, direction, session, name, meter) }, 200)
                     }
                     NativeTransferDecision.EXPORT_DOWNLOAD -> {
                         val download = VerifiedDownload(id, session, done, name ?: "download")
                         if (!checkedFile || !verifiedDownloads.offer(download, handle)) {
                             finishTransferUi(id, temp, "Verified private download unavailable")
                         } else {
+                            transferProgressView?.visibility = View.GONE
                             transferStatusView?.text = "Verified download ready to save"
                             AlertDialog.Builder(this).setTitle("Save verified download?")
                                 .setMessage("$done bytes received. Choose a new document to copy them to.")
@@ -789,6 +818,18 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun transferDetails(reading: TransferReading): String {
+        fun short(bytes: Long) = android.text.format.Formatter.formatShortFileSize(this, bytes)
+        val progress = reading.total?.let { "%s / %s (%d%%)".format(short(reading.bytes), short(it), reading.percent) }
+            ?: short(reading.bytes)
+        val rate = reading.bytesPerSecond?.let { " · " + short(it) + "/s" } ?: ""
+        val eta = reading.etaSeconds?.let {
+            if (it >= 360_000) " · > 100 h left"
+            else " · ≈ %d:%02d:%02d left".format(it / 3600, it / 60 % 60, it % 60)
+        } ?: ""
+        return progress + rate + eta
+    }
+
     private fun cancelFileTransfer() {
         transferCancelled.set(true)
         val id = transfer
@@ -805,6 +846,7 @@ class MainActivity : Activity() {
 
     private fun showTransferResult(result: String) {
         diagnostic = result
+        transferProgressView?.visibility = View.GONE
         transferStatusView?.text = result
         message(result)
     }
