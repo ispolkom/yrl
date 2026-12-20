@@ -1,5 +1,6 @@
 using System;
 using System.Globalization;
+using System.Diagnostics;
 using System.ComponentModel;
 using System.Text;
 using Microsoft.Win32;
@@ -156,6 +157,21 @@ public partial class FilesWindow : Window
         _ => "Результат сохранения неизвестен. Проверьте выбранную папку.",
     };
 
+    private static string DownloadDetails(ulong done, ulong total, TransferEstimate? estimate)
+    {
+        var progress = $"{done:N0} из {total:N0} байт ({done * 100.0 / total:N0} %)";
+        if (estimate is not { } stats) return progress;
+        const double kib = 1024;
+        const double mib = kib * 1024;
+        string speed = stats.BytesPerSecond >= mib ? $"{stats.BytesPerSecond / mib:N1} МиБ/с"
+                     : stats.BytesPerSecond >= kib ? $"{stats.BytesPerSecond / kib:N1} КиБ/с"
+                     : $"{stats.BytesPerSecond:N0} Б/с";
+        string eta = stats.SecondsRemaining >= 360_000 ? "> 100 ч"
+                   : TimeSpan.FromSeconds(Math.Ceiling(stats.SecondsRemaining)).ToString(@"d\.hh\:mm\:ss");
+        if (eta.StartsWith("0.", StringComparison.Ordinal)) eta = eta[2..];
+        return $"{progress}  ·  {speed}  ·  осталось ≈ {eta}";
+    }
+
     private async void Download_Click(object sender, RoutedEventArgs e)
     {
         if (_closed || _reading || _download != 0 || _current is null ||
@@ -187,6 +203,8 @@ public partial class FilesWindow : Window
             CancelDownloadButton.Visibility = Visibility.Visible;
             CancelDownloadButton.IsEnabled = true;
             DownloadStatus.Text = "Готовлю скачивание…";
+            var timing = Stopwatch.StartNew();
+            var rate = new TransferRate();
             UpdateControls();
             while (true)
             {
@@ -211,11 +229,17 @@ public partial class FilesWindow : Window
                 else if (!_cancelRequested)
                 {
                     DownloadProgress.IsIndeterminate = total == 0 || done >= total;
+                    var estimate = rate.Observe(timing.Elapsed, done, total);
                     if (total != 0)
                     {
                         DownloadProgress.Value = Math.Min(100.0, done * 100.0 / total);
                         SetDownloadStatus(done >= total ? "Проверяю полученный файл…" : "Скачиваю файл…");
-                        DownloadBytes.Text = done >= total ? "" : $"{done:N0} из {total:N0} байт";
+                        DownloadBytes.Text = done >= total ? "" : DownloadDetails(done, total, estimate);
+                    }
+                    else
+                    {
+                        SetDownloadStatus(done == 0 ? "Готовлю скачивание…" : "Скачиваю файл…");
+                        DownloadBytes.Text = done == 0 ? "" : $"{done:N0} байт";
                     }
                 }
                 await Task.Delay(150);
