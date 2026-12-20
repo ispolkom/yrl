@@ -134,7 +134,9 @@ fn put(f: &[&str], input: &mut impl Read, out: &mut impl Write) -> Result<(), u1
 
     file.sync_all().map_err(|e| io_code(&e))?;
 
-    fs::rename(&part, &path).map_err(|e| io_code(&e))?;
+    // PUT is a create operation in this preview. A preflight stat cannot
+    // prevent replacing a file that appears while the transfer is in flight.
+    crate::fsops::rename_noreplace(&part, &path)?;
 
     remove_tag(&file).map_err(|e| io_code(&e))?;
 
@@ -201,4 +203,56 @@ fn get(f: &[&str], out: &mut impl Write) -> Result<(), u16> {
         left -= n as u64;
     }
     writeln!(out, "HASH {}", hex::encode(h.finalize().as_bytes())).map_err(|_| E_IO)
+}
+
+#[cfg(test)]
+mod create_only_tests {
+    use super::*;
+    use std::{os::unix::ffi::OsStrExt, path::Path};
+
+    fn upload(path: &Path, bytes: &[u8]) -> (Result<(), u16>, Vec<u8>) {
+        let size = bytes.len().to_string();
+        let digest = hex::encode(blake3::hash(bytes).as_bytes());
+        let token = hex::encode([17u8; 16]);
+        let name = hex::encode(path.as_os_str().as_bytes());
+        let mut reply = Vec::new();
+        let status = put(&["PUT", "600", &size, &digest, &token, &name], &mut &bytes[..], &mut reply);
+        (status, reply)
+    }
+
+    #[test]
+    fn upload_to_missing_destination_commits_and_removes_part() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("new");
+        let (status, reply) = upload(&path, b"synthetic new file");
+        assert_eq!(status, Ok(()));
+        assert_eq!(reply, b"OFFSET 0\nOK\n");
+        assert_eq!(fs::read(&path).unwrap(), b"synthetic new file");
+        assert!(!part_of(&path).exists());
+    }
+
+    #[test]
+    fn upload_to_existing_destination_refuses_and_preserves_bytes() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("existing");
+        fs::write(&path, b"original synthetic file").unwrap();
+        let (status, reply) = upload(&path, b"another synthetic file");
+        assert_eq!(status, Err(crate::fswire::E_EXISTS));
+        assert_eq!(reply, b"OFFSET 0\n");
+        assert_eq!(fs::read(&path).unwrap(), b"original synthetic file");
+    }
+
+    #[test]
+    fn upload_never_replaces_existing_symlink() {
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("target");
+        let path = dir.path().join("existing-link");
+        fs::write(&target, b"unchanged").unwrap();
+        std::os::unix::fs::symlink(&target, &path).unwrap();
+        let (status, reply) = upload(&path, b"new synthetic file");
+        assert_eq!(status, Err(crate::fswire::E_EXISTS));
+        assert_eq!(reply, b"OFFSET 0\n");
+        assert_eq!(fs::read_link(path).unwrap(), target);
+        assert_eq!(fs::read(target).unwrap(), b"unchanged");
+    }
 }

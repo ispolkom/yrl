@@ -30,6 +30,7 @@ fn code_text(code: u16) -> &'static str {
         E_OFFSET => "offset beyond the end of the file",
         E_QUOTA => "disk quota exhausted",
         E_NO_SPACE => "not enough free disk space",
+        crate::fswire::E_EXISTS => "destination already exists; no file was replaced",
         _ => "input/output error",
     }
 }

@@ -109,7 +109,7 @@ pub fn helper_command(f: &[&str], out: &mut impl Write) -> Result<(), u16> {
 
 /// The new name must not exist. Fall closed if the atomic operation is
 /// unsupported; a separate existence check cannot preserve this guarantee.
-fn rename_noreplace(from: &Path, to: &Path) -> Result<(), u16> {
+pub(crate) fn rename_noreplace(from: &Path, to: &Path) -> Result<(), u16> {
     rename_noreplace_with(from, to, |from, to| {
         let r = unsafe {
             libc::syscall(
