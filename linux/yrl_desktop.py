@@ -171,6 +171,14 @@ class Desktop(Gtk.Application):
         self.terminal_open = Gtk.Button.new_with_mnemonic("_Open remote terminal")
         self.terminal_open.connect("clicked", self.open_terminal)
         panel.pack_start(self.terminal_open, False, False, 0)
+        geometry = Gtk.Box(spacing=8)
+        panel.pack_start(geometry, False, False, 0)
+        self.terminal_rows = self.add_terminal_dimension(geometry, "_Rows", 24)
+        self.terminal_columns = self.add_terminal_dimension(geometry, "_Columns", 80)
+        self.terminal_resize = Gtk.Button.new_with_mnemonic("_Apply terminal size")
+        self.terminal_resize.set_tooltip_text("Request a new remote terminal size without sending a command.")
+        self.terminal_resize.connect("clicked", self.resize_terminal)
+        geometry.pack_start(self.terminal_resize, False, False, 0)
         self.terminal_view = Gtk.TextView(editable=False, cursor_visible=False,
                                           monospace=True, wrap_mode=Gtk.WrapMode.CHAR)
         self.terminal_view.get_accessible().set_name("Remote terminal output")
@@ -204,8 +212,31 @@ class Desktop(Gtk.Application):
             widget.show_all()
         self.terminal_controls(False, False)
 
+    @staticmethod
+    def add_terminal_dimension(box, title, initial):
+        field = Gtk.SpinButton.new_with_range(1, 1000, 1)
+        field.set_numeric(True)
+        field.set_update_policy(Gtk.SpinButtonUpdatePolicy.IF_VALID)
+        field.set_value(initial)
+        label = Gtk.Label.new_with_mnemonic(title)
+        label.set_mnemonic_widget(field)
+        box.pack_start(label, False, False, 0)
+        box.pack_start(field, False, False, 0)
+        return field
+
+    def terminal_dimensions(self):
+        # A click can happen while an edited value is still in the spin
+        # entry. Commit it before encoding the local message.
+        for field in (self.terminal_rows, self.terminal_columns):
+            field.update()
+        return struct.pack("!HH", self.terminal_rows.get_value_as_int(),
+                           self.terminal_columns.get_value_as_int())
+
     def terminal_controls(self, opening, input_enabled):
         self.terminal_open.set_sensitive(opening)
+        self.terminal_rows.set_sensitive(opening or input_enabled)
+        self.terminal_columns.set_sensitive(opening or input_enabled)
+        self.terminal_resize.set_sensitive(input_enabled and self.terminal_received)
         self.terminal_input.set_sensitive(input_enabled)
         self.terminal_interrupt.set_sensitive(input_enabled)
         self.terminal_close.set_sensitive(input_enabled)
@@ -215,11 +246,20 @@ class Desktop(Gtk.Application):
     def open_terminal(self, *_):
         if (self.terminal_active and self.session.phase is Phase.CONNECTED
                 and not self.terminal_requested and self.worker is not None
-                and self.worker.submit(Command.OPEN, struct.pack("!HH", 24, 80))):
+                and self.worker.submit(Command.OPEN, self.terminal_dimensions())):
             self.terminal_requested = True
             self.terminal_note.set_text("Open requested. Waiting for remote terminal output…")
             self.terminal_controls(False, True)
             self.terminal_input.grab_focus()
+
+    def resize_terminal(self, *_):
+        if (not self.terminal_active or not self.terminal_resize.get_sensitive()
+                or self.session.phase is not Phase.CONNECTED or self.worker is None):
+            return
+        if self.worker.submit(Command.RESIZE, self.terminal_dimensions()):
+            self.terminal_note.set_text("Remote size requested; the server does not acknowledge size changes.")
+        else:
+            self.terminal_note.set_text("Terminal busy or closed. The size request was not sent.")
 
     def send_terminal_line(self, *_):
         line = self.terminal_input.get_text()
@@ -319,6 +359,7 @@ class Desktop(Gtk.Application):
                 if kind is Event.OUTPUT:
                     if not self.terminal_received:
                         self.terminal_received = True
+                        self.terminal_resize.set_sensitive(self.terminal_input.get_sensitive())
                         self.terminal_note.set_text("Remote terminal output · plain text")
                     self.terminal_text(data)
                 elif kind in (Event.EXIT, Event.FAILED, Event.LOST):

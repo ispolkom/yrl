@@ -48,8 +48,11 @@ For connection or pin failures, check the address, configured ports and both
 pins with the administrator. Do not substitute keys based on the failed
 connection. For a local security-profile error, ask the administrator to check
 the identity folder; do not delete the security profile. The terminal is plain
-text and starts at 24×80. This GUI does not support full-screen terminal
-applications, interactive resizing, automatic terminal reopen, file transfers,
+text and defaults to 24 rows by 80 columns. Edit **Rows** and **Columns**
+before opening. After the first output, **Apply terminal size** requests a new
+size without typing a shell command. Resizing the window does not send anything,
+and a queued request is not a server confirmation. This GUI does not support
+full-screen terminal applications, automatic terminal reopen, file transfers,
 saved profiles or a system tray.
 
 ## Verified scope
