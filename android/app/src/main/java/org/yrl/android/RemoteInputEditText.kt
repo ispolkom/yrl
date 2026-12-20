@@ -13,7 +13,7 @@ class RemoteInputEditText(context: Context, private val send: (String) -> Unit, 
     init {
         inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
         isSingleLine = true
-        hint = "Tap terminal or here for keyboard"
+        hint = "Tap to type"
     }
 
     override fun onCreateInputConnection(outAttrs: EditorInfo): InputConnection {

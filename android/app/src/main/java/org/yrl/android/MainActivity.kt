@@ -316,7 +316,10 @@ class MainActivity : Activity() {
         })
         terminalView = screen
         emulator?.let { screen.attach(it) }
-        input = RemoteInputEditText(this, { sendTerminalText(it) }, { sendTerminalKey(it) })
+        input = RemoteInputEditText(this, { sendTerminalText(it) }, { sendTerminalKey(it) }).apply {
+            setTextColor(brandHeadingColor)
+            setHintTextColor(captionColor)
+        }
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         for ((title, flag) in listOf("CTRL" to 1, "ALT" to 2)) {
             row.addView(Button(this).apply { text = title; textSize = 10f; setOnClickListener { if (flag == 1) ctrlNext = !ctrlNext else altNext = !altNext; message("$title ${if ((if (flag == 1) ctrlNext else altNext)) "on" else "off"} for next input") } }, LinearLayout.LayoutParams((resources.displayMetrics.density * 55).toInt(), -2))
