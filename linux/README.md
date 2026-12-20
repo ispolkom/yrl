@@ -193,3 +193,22 @@ While reading or selecting older terminal output, new output does not
 move the viewport to the bottom or clear the selection. Choose
 **Jump to latest output** to follow the end again. The preview still
 keeps only the latest 32,768 characters; older text may age out.
+
+### Optional read-only file workspace
+
+Choose files preview before signing in to display the authorized server directory.
+This is a distinct sign-in mode in this preview; terminal and files do not
+yet share a window's session. File copies and modifications are not offered.
+The UI-only and helper packages must come from the same commit.
+
+After a matching eight-byte local hello (YRLF, NUL, version 1, two NULs),
+the helper uses the ordinary bounded password frame and authenticated YRL
+client. It accepts directory requests only. A complete bounded response is
+published atomically; an oversized or refused listing never replaces the
+previous result. There is no new network message, no display-text path used
+as a request, and no new server-side permission. The old YRLT terminal
+handshake and default sign-in remain available.
+
+The Xvfb smoke tests cover the real helper's refusal before networking with a
+missing identity, and use an injected process for successful/partial replies
+and a wrong-version check. No real server login is covered by these tests.

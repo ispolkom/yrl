@@ -128,10 +128,14 @@ mod linux {
             return Err("invalid-settings");
         }
         let header = read_header(&mut input).ok_or("invalid-settings")?;
-        if header == super::desktop_terminal_worker::HELLO {
+        if header == super::desktop_terminal_worker::HELLO
+            || header == super::desktop_terminal_worker::CATALOG_HELLO
+        {
             // Terminal mode is different from the legacy line protocol.
             // After its hello, all replies are binary, including failures.
-            super::desktop_terminal_worker::run(input);
+            super::desktop_terminal_worker::run(
+                input, header == super::desktop_terminal_worker::CATALOG_HELLO
+            );
             return Ok(());
         }
         let request = read_request_body(&mut input, header).ok_or("invalid-settings")?;

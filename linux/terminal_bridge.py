@@ -30,6 +30,12 @@ class TerminalBridge:
     output chunk. Queue limits apply in both directions. Terminal text must
     be treated as data by its consumer.
     """
+    _hello_bytes = HELLO
+    _events_type = Event
+
+    def _operation_deadline(self):
+        return None
+
     def __init__(self, request, password, *, worker_detector=managed_worker):
         self._stop = threading.Event()
         self._lock = threading.Lock()
@@ -136,14 +142,14 @@ class TerminalBridge:
 
     def _hello(self, output, deadline):
         reply = bytearray()
-        while len(reply) < len(HELLO):
+        while len(reply) < len(self._hello_bytes):
             readable, _ = self._poll([output], [], deadline)
             if output in readable:
-                chunk = os.read(output, len(HELLO) - len(reply))
+                chunk = os.read(output, len(self._hello_bytes) - len(reply))
                 if not chunk:
                     raise FrameError("terminal worker version mismatch")
                 reply.extend(chunk)
-                if not HELLO.startswith(reply):
+                if not self._hello_bytes.startswith(reply):
                     raise FrameError("terminal worker version mismatch")
 
     def _event(self, kind, data):
@@ -163,7 +169,7 @@ class TerminalBridge:
 
     def _events(self, proc, deadline):
         output, input_fd = proc.stdout.fileno(), proc.stdin.fileno()
-        decoder = Decoder(Event)
+        decoder = Decoder(self._events_type)
         pending = None
         write_deadline = None
         while True:
@@ -173,7 +179,7 @@ class TerminalBridge:
                     write_deadline = time.monotonic() + 1
                 except queue.Empty:
                     pass
-            deadlines = [x for x in (deadline, write_deadline) if x is not None]
+            deadlines = [x for x in (deadline, write_deadline, self._operation_deadline()) if x is not None]
             readable, writable = self._poll([output], [input_fd] if pending else [],
                                             min(deadlines) if deadlines else None)
             if output in readable:
@@ -217,7 +223,7 @@ class TerminalBridge:
             fd = proc.stdin.fileno()
             os.set_blocking(fd, False)
             deadline = time.monotonic() + 3
-            self._write(fd, HELLO, deadline)
+            self._write(fd, self._hello_bytes, deadline)
             self._hello(proc.stdout.fileno(), deadline)
             deadline = time.monotonic() + 42
             try:

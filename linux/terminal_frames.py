@@ -29,6 +29,15 @@ class Event(IntEnum):
     SESSION_END = 22
 
 
+class CatalogEvent(IntEnum):
+    AUTHENTICATED = 21
+    SESSION_END = 22
+    BEGIN = 23
+    DATA = 24
+    REFUSED = 25
+    COMPLETE = 26
+
+
 # CLOSE/FAILED/LOST do not carry text. EXIT carries one signed i32.
 _RULES = {
     Command: {Command.OPEN: (4, 4), Command.INPUT: (1, MAX_INPUT),
@@ -36,6 +45,9 @@ _RULES = {
     Event: {Event.OUTPUT: (1, MAX_OUTPUT), Event.EXIT: (4, 4),
             Event.FAILED: (0, 0), Event.LOST: (0, 0),
             Event.AUTHENTICATED: (0, 0), Event.SESSION_END: (1, 1)},
+    CatalogEvent: {CatalogEvent.AUTHENTICATED: (0, 0), CatalogEvent.SESSION_END: (1, 1),
+                   CatalogEvent.BEGIN: (4, 4), CatalogEvent.DATA: (1, MAX_OUTPUT),
+                   CatalogEvent.REFUSED: (1, 1), CatalogEvent.COMPLETE: (0, 0)},
 }
 
 
@@ -47,7 +59,7 @@ def _validate_payload(direction, kind, payload):
     if direction is Command and kind in (Command.OPEN, Command.RESIZE):
         if not all(1 <= dim <= 1000 for dim in struct.unpack("!HH", payload)):
             raise FrameError("invalid terminal dimensions")
-    if direction is Event and kind == Event.SESSION_END and not 1 <= payload[0] <= 7:
+    if direction in (Event, CatalogEvent) and kind == Event.SESSION_END and not 1 <= payload[0] <= 7:
         raise FrameError("invalid terminal session status")
 
 

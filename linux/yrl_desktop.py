@@ -12,12 +12,14 @@ gi.require_version("Gtk", "3.0")
 gi.require_version("GdkPixbuf", "2.0")
 from gi.repository import GdkPixbuf, GLib, Gtk, Pango
 
+from catalog_bridge import CatalogBridge
+from catalog_pane import CatalogPane, install_catalog_theme
 from build_info import BuildInfoError, inspect_managed_client
 from connection_profile import ConnectionProfile, ProfileError
 from desktop_worker import Worker, managed_worker, settings_frame, wipe
 from session_state import Phase, SessionState
 from terminal_bridge import TerminalBridge
-from terminal_frames import Command, Event, FrameError
+from terminal_frames import CatalogEvent, Command, Event, FrameError
 
 NAME = "YANDI Remote Link"
 APP_ID = "org.yrl.desktop"
@@ -37,6 +39,7 @@ class Desktop(Gtk.Application):
         self.window = None
         self.about_dialog = None
         self.terminal_active = False
+        self.catalog_active = False
         self.terminal_requested = False
         self.terminal_received = False
 
@@ -55,7 +58,9 @@ class Desktop(Gtk.Application):
         about = Gtk.Button.new_with_mnemonic("_About")
         about.connect("clicked", self.show_about)
         header.pack_end(about)
+        header.get_style_context().add_class('yrl-catalog-header')
         window.set_titlebar(header)
+        self.catalog_theme = install_catalog_theme(window.get_screen())
 
         page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12, margin=24)
         scroll = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER)
@@ -160,7 +165,54 @@ class Desktop(Gtk.Application):
         self.terminal_mode = Gtk.CheckButton.new_with_mnemonic("Sign in for _terminal preview")
         self.terminal_mode.set_tooltip_text("Optional. Uses the same sign-in and opens nothing automatically.")
         page.pack_start(self.terminal_mode, False, False, 0)
+        self.catalog_mode = Gtk.CheckButton.new_with_mnemonic("Sign in for _files preview")
+        self.catalog_mode.set_tooltip_text("Read-only server directory. Use a separate sign-in choice for the terminal.")
+        self.terminal_mode.connect("toggled", self.exclusive_mode, self.catalog_mode)
+        self.catalog_mode.connect("toggled", self.exclusive_mode, self.terminal_mode)
+        page.pack_start(self.catalog_mode, False, False, 0)
         self.add_terminal_view(page)
+        self.catalog_panel = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        self.catalog_note = self.add_label(self.catalog_panel, "Remote files · read-only")
+        self.catalog_pane = CatalogPane("Сервер", self.request_catalog)
+        self.catalog_pane.set_size_request(-1, 295)
+        self.catalog_panel.pack_start(self.catalog_pane, True, True, 0)
+        self.catalog_panel.show_all()
+        self.catalog_panel.set_no_show_all(True)
+        self.catalog_panel.hide()
+        page.pack_start(self.catalog_panel, True, True, 0)
+
+    @staticmethod
+    def exclusive_mode(active, other):
+        if active.get_active():
+            other.set_active(False)
+
+    def request_catalog(self, raw_path):
+        if (self.session.phase is Phase.CONNECTED and isinstance(self.worker, CatalogBridge)
+                and self.worker.submit(raw_path)):
+            self.catalog_pane.set_busy(True)
+            self.catalog_note.set_text("Reading the remote directory…")
+
+    def poll_catalog(self, attempt, bridge):
+        if self.worker is not bridge:
+            return GLib.SOURCE_REMOVE
+        for kind, data in bridge.drain():
+            if self.window is None or self.session.phase is Phase.STOPPING:
+                continue
+            if kind is CatalogEvent.AUTHENTICATED:
+                self.session_authenticated(attempt)
+                self.request_catalog(b".")
+            elif self.session.phase is Phase.CONNECTED:
+                self.catalog_pane.set_busy(False)
+                if kind is CatalogEvent.COMPLETE:
+                    self.catalog_pane.set_catalog(data)
+                    self.catalog_note.set_text("Remote files · read-only")
+                elif kind is CatalogEvent.REFUSED:
+                    self.catalog_note.set_text(
+                        "Directory exceeds the preview limit." if data == 2
+                        else "Directory not available. Check access and connection.")
+        if bridge.finished is not None:
+            return self.session_finished(attempt, bridge.finished)
+        return GLib.SOURCE_CONTINUE
 
     def add_terminal_view(self, page):
         panel = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
@@ -382,6 +434,7 @@ class Desktop(Gtk.Application):
             field.set_sensitive(not active)
         self.profile_check.set_sensitive(not active)
         self.terminal_mode.set_sensitive(not active)
+        self.catalog_mode.set_sensitive(not active)
 
     def start_session(self, *_):
         if self.session.phase is not Phase.IDLE or self.closing:
@@ -406,7 +459,13 @@ class Desktop(Gtk.Application):
         self.hold()
         self.set_active(True)
         self.session_result.set_text("Signing in…")
-        self.terminal_active = self.terminal_mode.get_active()
+        self.catalog_active = self.catalog_mode.get_active()
+        self.terminal_active = self.terminal_mode.get_active() and not self.catalog_active
+        self.catalog_pane.clear()
+        self.catalog_pane.set_busy(self.catalog_active)
+        self.catalog_panel.set_visible(self.catalog_active)
+        if self.catalog_active:
+            self.catalog_note.set_text("Waiting for sign-in. No directory is open.")
         self.terminal_requested = False
         self.terminal_received = False
         self.terminal_utf8 = codecs.getincrementaldecoder("utf-8")("replace")
@@ -421,6 +480,9 @@ class Desktop(Gtk.Application):
             if self.terminal_active:
                 self.worker = TerminalBridge(frame, raw, worker_detector=lambda: path)
                 GLib.timeout_add(25, self.poll_terminal, attempt, self.worker)
+            elif self.catalog_active:
+                self.worker = CatalogBridge(frame, raw, worker_detector=lambda: path)
+                GLib.timeout_add(25, self.poll_catalog, attempt, self.worker)
             else:
                 self.worker = Worker(path, frame, raw,
                     lambda: GLib.idle_add(self.session_authenticated, attempt),
@@ -458,12 +520,15 @@ class Desktop(Gtk.Application):
                 self.session_result.set_text(messages.get(result, "The session helper could not complete the request."))
                 self.set_active(False)
                 self.terminal_controls(False, False)
+                self.catalog_pane.clear()
+                self.catalog_panel.hide()
         return GLib.SOURCE_REMOVE
 
     def stop_session(self, *_):
         if self.session.request_stop() is not None:
             self.stop_button.set_sensitive(False)
             self.terminal_controls(False, False)
+            self.catalog_pane.set_busy(True)
             self.session_result.set_text("Stopping locally…")
             if self.worker is not None:
                 self.worker.stop()

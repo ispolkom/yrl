@@ -112,6 +112,13 @@ class CatalogPane(Gtk.Frame):
         self.busy = busy
         self._buttons()
 
+    def clear(self):
+        self.catalog = None
+        self.model.clear()
+        self.path.set_text("")
+        self.selected.set_text("")
+        self._buttons()
+
     def set_catalog(self, value):
         if not isinstance(value, RemoteCatalog):
             raise TypeError("expected local directory snapshot")

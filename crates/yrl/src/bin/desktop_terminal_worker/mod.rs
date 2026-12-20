@@ -12,9 +12,17 @@ use tokio::io::unix::AsyncFd;
 use tokio::sync::{mpsc, watch};
 use yrl::client::{Client, PtyEvent};
 use yrl::desktop_session::DesktopSessionEnd;
+use yrl::local_directory::{self, DirectoryError};
 use zeroize::Zeroizing;
 
 pub(super) const HELLO: [u8; 8] = *b"YRLT\0\x01\0\0";
+pub(super) const CATALOG_HELLO: [u8; 8] = *b"YRLF\0\x01\0\0";
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Mode {
+    Terminal,
+    Catalog,
+}
 const QUEUE_LIMIT: usize = 8;
 const PIPE_TIMEOUT: Duration = Duration::from_secs(1);
 
@@ -23,6 +31,7 @@ enum Input {
     Bytes(Zeroizing<Vec<u8>>),
     Resize(u16, u16),
     Close,
+    List(Vec<u8>),
 }
 
 fn next_command(input: &mut impl Read, buffer: &mut [u8; MAX_INPUT]) -> Option<Input> {
@@ -39,9 +48,24 @@ fn next_command(input: &mut impl Read, buffer: &mut [u8; MAX_INPUT]) -> Option<I
     }
 }
 
-fn feed_commands(mut input: File, stop: watch::Sender<bool>, tx: mpsc::Sender<Input>) {
+fn next_catalog_command(input: &mut impl Read, buffer: &mut [u8; MAX_INPUT]) -> Option<Input> {
+    let mut raw = [0; COMMAND_HEADER];
+    input.read_exact(&mut raw).ok()?;
+    let size = usize::from(u16::from_be_bytes([raw[1], raw[2]]));
+    if raw[0] != 5 || size == 0 || size > local_directory::MAX_PATH {
+        return None;
+    }
+    let bytes = buffer.get_mut(..size)?;
+    input.read_exact(bytes).ok()?;
+    local_directory::path_input_ok(bytes).then(|| Input::List(bytes.to_vec()))
+}
+
+fn feed_commands(mut input: File, stop: watch::Sender<bool>, tx: mpsc::Sender<Input>, mode: Mode) {
     let mut buffer = Zeroizing::new([0; MAX_INPUT]);
-    while let Some(command) = next_command(&mut input, &mut buffer) {
+    while let Some(command) = match mode {
+        Mode::Terminal => next_command(&mut input, &mut buffer),
+        Mode::Catalog => next_catalog_command(&mut input, &mut buffer),
+    } {
         buffer.fill(0);
         if tx.try_send(command).is_err() {
             break; // Overload is a closed local session, never an unbounded queue.
@@ -80,9 +104,9 @@ impl Pipe {
         Ok(())
     }
 
-    async fn hello(&self) -> bool {
+    async fn hello(&self, hello: &[u8; 8]) -> bool {
         matches!(
-            tokio::time::timeout(PIPE_TIMEOUT, self.part(&HELLO)).await,
+            tokio::time::timeout(PIPE_TIMEOUT, self.part(hello)).await,
             Ok(Ok(()))
         )
     }
@@ -148,7 +172,7 @@ async fn terminal(
                         let _ = tokio::time::timeout(Duration::from_millis(500), pty.close()).await;
                         return true;
                     }
-                    Some(Input::Open(_, _)) | None => return out.event(Event::Failed).await,
+                    Some(Input::Open(_, _) | Input::List(_)) | None => return out.event(Event::Failed).await,
                 }
             },
             event = pty.next() => match event {
@@ -163,7 +187,44 @@ async fn terminal(
     }
 }
 
-pub(super) fn run(mut input: File) {
+// Distinct local desktop mode: no terminal messages, only read-only catalogs.
+async fn catalog(client: Arc<Client>, mut commands: mpsc::Receiver<Input>, out: Arc<Pipe>) -> bool {
+    if !out.send(21, &[]).await {
+        return false;
+    }
+    while let Some(Input::List(path)) = commands.recv().await {
+        let delay = Duration::from_secs(8);
+        let snapshot = tokio::time::timeout(
+            Duration::from_secs(16), local_directory::read(&client, &path, delay)
+        ).await;
+        match snapshot {
+            Ok(Ok(bytes)) => {
+                if !out.send(23, &(bytes.len() as u32).to_be_bytes()).await {
+                    return false;
+                }
+                for chunk in bytes.chunks(MAX_OUTPUT) {
+                    if !out.send(24, chunk).await {
+                        return false;
+                    }
+                }
+                if !out.send(26, &[]).await {
+                    return false;
+                }
+            }
+            error => {
+                let code = if matches!(error, Ok(Err(DirectoryError::Limit))) { 2 } else { 1 };
+                if !out.send(25, &[code]).await {
+                    return false;
+                }
+            }
+        }
+    }
+    true
+}
+
+pub(super) fn run(mut input: File, catalog_mode: bool) {
+    let mode = if catalog_mode { Mode::Catalog } else { Mode::Terminal };
+    let hello = if catalog_mode { &CATALOG_HELLO } else { &HELLO };
     let Ok(runtime) = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -176,7 +237,7 @@ pub(super) fn run(mut input: File) {
     };
     let Ok(out) = output else { return };
     let out = Arc::new(out);
-    if !runtime.block_on(out.hello()) {
+    if !runtime.block_on(out.hello(hello)) {
         return;
     }
     // The parent must receive the exact hello before sending credentials.
@@ -188,10 +249,10 @@ pub(super) fn run(mut input: File) {
         return;
     };
     let (stop, watch) = watch::channel(false);
-    let (tx, rx) = mpsc::channel(QUEUE_LIMIT);
+    let (tx, rx) = mpsc::channel(if catalog_mode { 1 } else { QUEUE_LIMIT });
     let Ok(_reader) = std::thread::Builder::new()
         .name("yrl-terminal-pipe".into())
-        .spawn(move || feed_commands(input, stop, tx))
+        .spawn(move || feed_commands(input, stop, tx, mode))
     else {
         let _ = runtime.block_on(out.send(22, &[6]));
         return;
@@ -204,7 +265,10 @@ pub(super) fn run(mut input: File) {
         let clean = &pipe_clean;
         async move {
             clean.set(false);
-            let result = terminal(client, rx, out).await;
+            let result = match mode {
+                Mode::Terminal => terminal(client, rx, out).await,
+                Mode::Catalog => catalog(client, rx, out).await,
+            };
             clean.set(result);
         }
     }));
@@ -217,6 +281,18 @@ pub(super) fn run(mut input: File) {
 mod tests {
     use super::*;
     use std::io::Cursor;
+
+    #[test]
+    fn catalog_parser_keeps_raw_path_and_refuses_other_mode() {
+        let mut buffer = [0; MAX_INPUT];
+        assert!(matches!(next_catalog_command(&mut &b"\x05\0\x03/a\xff"[..], &mut buffer),
+            Some(Input::List(bytes)) if bytes == b"/a\xff"));
+        for bad in [&b"\x05\0\0"[..], b"\x05\x10\x01", b"\x05\0\x02/\0",
+                    b"\x05\0\x02/", b"\x01\0\x04\0\x18\0\x50"] {
+            assert!(next_catalog_command(&mut &bad[..], &mut buffer).is_none());
+        }
+        assert!(next_command(&mut &b"\x05\0\x01/"[..], &mut buffer).is_none());
+    }
 
     #[test]
     fn bounded_reader_accepts_one_command_and_drops_incomplete_input() {
