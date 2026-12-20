@@ -14,7 +14,20 @@ android/build-preview.sh /path/to/new-preview-directory legacy
 
 Output: the requested directory contains `yrl-preview-debug.apk`, `SHA256SUMS` and per-ABI `NATIVE-SHA256SUMS`. The script requires Rust 1.96.0 and NDK 27.2.12479018, uses Cargo.lock and checks each library packaged in the APK. Choose `legacy`, `negotiated` or `pq` explicitly; a matching runtime capability check on Android is still required before acceptance. Native `.so` files and ordinary build APKs are generated locally and ignored by Git. The separate ANDROID-002 debug delivery is in `dist/android-002/`. The Gradle wrapper pins 8.9. The build resolves the Termux terminal-emulator and terminal-view 0.118.0 AARs from JitPack. No signing secret or release keystore is in the repository.
 
-For a local runtime check, build `:app:assembleDebugAndroidTest`, install both exact APKs, then run `adb shell am instrument -w org.yrl.android.test/org.yrl.android.CapabilitiesInstrumentation`. The result includes the runtime ABI, JNI core JSON and SHA-256 of that ABI's library entry in the installed APK. Repeat on each supported ABI; packaging alone does not prove execution.
+For a local runtime check, build `:app:assembleDebugAndroidTest` (the default
+`capabilities` runner), install both exact APKs, then run
+`adb shell am instrument -w org.yrl.android.test/org.yrl.android.CapabilitiesInstrumentation`.
+The result includes the runtime ABI, JNI core JSON and SHA-256 of that ABI's
+library entry in the installed APK. Repeat on each supported ABI; packaging
+alone does not prove execution.
+
+The network fixture is opt-in: build with `-PyrlTestMode=lab`, copy that
+test APK to a separate file before rebuilding the capabilities APK, and run
+the lab runner under `org.yrl.android.testlab`. Each test APK contains one
+runner. On a device that already has YRL installed, use
+`-PyrlIsolatedApp=true` consistently for both the debug app and its test
+APKs. It adds the `.bsilab` suffix to the debug app and both test package
+names, leaving the installed YRL profile and the release application ID alone.
 
 ## Install
 
@@ -61,10 +74,10 @@ Build the test fixture and Android instrumentation APK. Use only a new local sta
 
 ```sh
 cargo build -p yrl --bin yrld --example android_lab_server
-ANDROID_HOME="$ANDROID_HOME" android/gradlew -p android assembleDebugAndroidTest
+ANDROID_HOME="$ANDROID_HOME" android/gradlew -p android assembleDebugAndroidTest -PyrlTestMode=lab
 export YRL_ADB_SERIAL=emulator-5554 # replace with the new isolated AVD's serial
 adb -s "$YRL_ADB_SERIAL" install -r android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
-adb -s "$YRL_ADB_SERIAL" shell am instrument -w org.yrl.android.test/org.yrl.android.LabInstrumentation
+adb -s "$YRL_ADB_SERIAL" shell am instrument -w org.yrl.android.testlab/org.yrl.android.LabInstrumentation
 ```
 
 The first instrumentation run creates a test identity when none exists and writes its **public** key to `files/lab-public.txt`; its result is `identity_bootstrapped`. Copy only that public key to a temporary host file, then launch a fresh fixture:
@@ -79,7 +92,7 @@ In another terminal, provide the generated test configuration to the app private
 
 ```sh
 adb -s "$YRL_ADB_SERIAL" shell 'run-as org.yrl.android sh -c "umask 077; cat > /data/data/org.yrl.android/files/lab-config.json"' < /tmp/yrl-android-test-state/lab-config.json
-adb -s "$YRL_ADB_SERIAL" shell am instrument -w org.yrl.android.test/org.yrl.android.LabInstrumentation
+adb -s "$YRL_ADB_SERIAL" shell am instrument -w org.yrl.android.testlab/org.yrl.android.LabInstrumentation
 adb -s "$YRL_ADB_SERIAL" shell run-as org.yrl.android cat files/lab-result.json
 ```
 
