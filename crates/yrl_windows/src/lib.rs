@@ -250,7 +250,7 @@ pub unsafe extern "C" fn yrl_win_directory_read(
     out: *mut u8,
     capacity: usize,
 ) -> i32 {
-    use directory_snapshot::{DirectoryError, MAX_PATH, MAX_RESULT, MAX_ROWS};
+    use directory_snapshot::{DirectoryError, MAX_PATH, MAX_RESULT};
     if handle <= 0 || dir.is_null() || out.is_null()
         || dir_len == 0 || dir_len > MAX_PATH || capacity != MAX_RESULT
     {
@@ -270,28 +270,12 @@ pub unsafe extern "C" fn yrl_win_directory_read(
     let Some(rt) = runtime() else { return -2 };
     let wait = Duration::from_secs(8);
     let response = rt.block_on(async {
-        tokio::time::timeout(Duration::from_secs(16), async {
-            let canonical = client.fs_real(&path, wait).await.map_err(|_| -3)?;
-            if !directory_snapshot::path_input_ok(&canonical)
-                || canonical.first() != Some(&b'/')
-            {
-                return Err(-3);
-            }
-            let rows = client.fs_list_limited(&canonical, wait, MAX_ROWS).await.map_err(|e| {
-                if e.is::<yrl::client::DirectoryLimitExceeded>() { -4 } else { -3 }
-            })?;
-            directory_snapshot::encode(&canonical, &rows).map_err(|error| {
-                match error {
-                    DirectoryError::Invalid => -3,
-                    DirectoryError::Limit => -4,
-                }
-            })
-        }).await
+        tokio::time::timeout(Duration::from_secs(16), directory_snapshot::read(&client, &path, wait)).await
     });
     let bytes = match response {
         Ok(Ok(bytes)) => bytes,
-        Ok(Err(code)) => return code,
-        Err(_) => return -3,
+        Ok(Err(DirectoryError::Limit)) => return -4,
+        Ok(Err(DirectoryError::Invalid)) | Err(_) => return -3,
     };
     // Detach and output publication are mutually exclusive. No I/O while
     // locked, and the managed caller must also reject stale UI completions.

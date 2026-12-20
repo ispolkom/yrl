@@ -1,5 +1,7 @@
 //! Local desktop directory envelope only. This is not a YRL wire frame.
 use crate::fswire::{DirEntry, Kind};
+use crate::client::{Client, DirectoryLimitExceeded};
+use std::time::Duration;
 
 pub const MAX_ROWS: usize = 512;
 pub const MAX_RESULT: usize = 256 * 1024;
@@ -62,6 +64,23 @@ pub fn encode(canonical: &[u8], rows: &[DirEntry]) -> Result<Vec<u8>, DirectoryE
         out.extend_from_slice(&row.name);
     }
     Ok(out)
+}
+
+/// Read a complete snapshot through the already authenticated client and
+/// existing server authorization. No path strings or underlying errors are
+/// returned to the frontend. The caller owns concurrency and publication.
+pub async fn read(client: &Client, path: &[u8], wait: Duration) -> Result<Vec<u8>, DirectoryError> {
+    if !path_input_ok(path) {
+        return Err(DirectoryError::Invalid);
+    }
+    let canonical = client.fs_real(path, wait).await.map_err(|_| DirectoryError::Invalid)?;
+    if !path_input_ok(&canonical) || canonical.first() != Some(&b'/') {
+        return Err(DirectoryError::Invalid);
+    }
+    let entries = client.fs_list_limited(&canonical, wait, MAX_ROWS).await.map_err(|e| {
+        if e.is::<DirectoryLimitExceeded>() { DirectoryError::Limit } else { DirectoryError::Invalid }
+    })?;
+    encode(&canonical, &entries)
 }
 
 #[cfg(test)]
