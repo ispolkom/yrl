@@ -1,5 +1,6 @@
 """Offline GTK checks for the optional local terminal-mode bridge."""
 from pathlib import Path
+import codecs
 import struct
 import sys
 import tempfile
@@ -53,6 +54,48 @@ class TerminalGtkSmoke(unittest.TestCase):
         self.assertEqual(self.app.session_result.get_text(), "Could not load the device identity folder.")
         self.assertFalse(self.app.terminal_open.get_sensitive())
         self.assertTrue(self.app.sign_in.get_sensitive())
+
+    def test_output_can_be_read_without_jumping(self):
+        self.app = Desktop(worker_detector=lambda: WORKER)
+        self.assertTrue(self.app.register())
+        self.app.activate()
+        self.addCleanup(self.destroy)
+        self.app.terminal_utf8 = codecs.getincrementaldecoder("utf-8")("replace")
+        self.app.terminal_panel.set_visible(True)
+        self.assertFalse(self.app.terminal_latest.get_sensitive())
+        viewport = self.app.terminal_scroller.get_vadjustment()
+
+        def bottom():
+            return max(viewport.get_lower(), viewport.get_upper() - viewport.get_page_size())
+
+        self.app.terminal_text(b"older output\n" * 100)
+        self.wait(lambda: bottom() > 0 and viewport.get_value() >= bottom() - 1)
+        self.assertTrue(self.app.terminal_latest.get_sensitive())
+
+        viewport.set_value(viewport.get_lower())
+        buf = self.app.terminal_view.get_buffer()
+        buf.select_range(buf.get_start_iter(), buf.get_iter_at_offset(5))
+        self.app.terminal_text(b"new output\n" * 30)
+        start, end = buf.get_selection_bounds()
+        self.assertEqual(buf.get_text(start, end, True), "older")
+        self.wait(lambda: bottom() > 0)
+        self.assertLessEqual(viewport.get_value(), viewport.get_lower() + 1)
+
+        buf.place_cursor(buf.get_end_iter())
+        viewport.set_value(viewport.get_lower())
+        limit_before = bottom()
+        self.app.terminal_text(b"more output\n" * 30)
+        self.wait(lambda: bottom() > limit_before)
+        self.assertLessEqual(viewport.get_value(), viewport.get_lower() + 1)
+
+        self.app.terminal_latest.emit("clicked")
+        self.wait(lambda: viewport.get_value() >= bottom() - 1)
+        limit_before = bottom()
+        self.app.terminal_text(b"still following\n" * 30)
+        self.wait(lambda: bottom() > limit_before and viewport.get_value() >= bottom() - 1)
+
+        self.app.terminal_text(b"z" * 40000)
+        self.assertEqual(buf.get_char_count(), 32768)
 
     def test_explicit_open_plain_text_and_remote_exit(self):
         fixture = self.directory / "fixture"

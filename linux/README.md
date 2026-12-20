@@ -185,3 +185,8 @@ local close or a terminal-end event. The UI DEB includes the bridge modules
 but does not install or run the worker. GTK tests use an isolated virtual
 screen with the actual worker for the pre-network refusal and a synthetic
 worker for terminal interaction; they do not prove a real remote terminal.
+
+While reading or selecting older terminal output, new output does not
+move the viewport to the bottom or clear the selection. Choose
+**Jump to latest output** to follow the end again. The preview still
+keeps only the latest 32,768 characters; older text may age out.

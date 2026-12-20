@@ -174,9 +174,20 @@ class Desktop(Gtk.Application):
         self.terminal_view = Gtk.TextView(editable=False, cursor_visible=False,
                                           monospace=True, wrap_mode=Gtk.WrapMode.CHAR)
         self.terminal_view.get_accessible().set_name("Remote terminal output")
-        scroller = Gtk.ScrolledWindow(min_content_height=180)
-        scroller.add(self.terminal_view)
-        panel.pack_start(scroller, True, True, 0)
+        self.terminal_scroller = Gtk.ScrolledWindow(min_content_height=180)
+        self.terminal_scroller.add(self.terminal_view)
+        panel.pack_start(self.terminal_scroller, True, True, 0)
+        self.terminal_follow = True
+        self.terminal_scrolling = False
+        self.terminal_scroll_pending = False
+        viewport = self.terminal_scroller.get_vadjustment()
+        viewport.connect("changed", self.terminal_layout_changed)
+        viewport.connect("value-changed", self.terminal_position_changed)
+        self.terminal_latest = Gtk.Button.new_with_mnemonic("Jump to _latest output")
+        self.terminal_latest.set_halign(Gtk.Align.END)
+        self.terminal_latest.set_sensitive(False)
+        self.terminal_latest.connect("clicked", self.jump_to_terminal_tail)
+        panel.pack_start(self.terminal_latest, False, False, 0)
         row = Gtk.Box(spacing=8)
         panel.pack_start(row, False, False, 0)
         self.terminal_input = Gtk.Entry(placeholder_text="Type a line and press Enter", max_length=1024)
@@ -251,13 +262,47 @@ class Desktop(Gtk.Application):
                        else "␛" if char == "\x1b" else "" for char in text)
         if text:
             buf = self.terminal_view.get_buffer()
+            if buf.get_has_selection():
+                self.terminal_follow = False
             buf.insert(buf.get_end_iter(), text)
             excess = buf.get_char_count() - 32768
             if excess > 0:
                 buf.delete(buf.get_start_iter(), buf.get_iter_at_offset(excess))
-            mark = buf.get_insert()
-            buf.place_cursor(buf.get_end_iter())
-            self.terminal_view.scroll_mark_onscreen(mark)
+            self.terminal_latest.set_sensitive(True)
+
+    @staticmethod
+    def terminal_bottom(viewport):
+        return max(viewport.get_lower(), viewport.get_upper() - viewport.get_page_size())
+
+    def terminal_position_changed(self, viewport):
+        if not self.terminal_scrolling and not self.terminal_scroll_pending:
+            self.terminal_follow = viewport.get_value() >= self.terminal_bottom(viewport) - 1
+
+    def terminal_layout_changed(self, viewport):
+        # GTK measures the text in batches. Follow the measured bottom as
+        # it grows, without moving the insert cursor or clearing a selection.
+        if (self.terminal_follow and not self.terminal_scroll_pending
+                and not self.terminal_view.get_buffer().get_has_selection()):
+            self.terminal_scroll_pending = True
+            GLib.idle_add(self.finish_terminal_layout, viewport, priority=GLib.PRIORITY_LOW)
+
+    def finish_terminal_layout(self, viewport):
+        self.terminal_scroll_pending = False
+        if (self.window is not None and self.terminal_follow
+                and not self.terminal_view.get_buffer().get_has_selection()):
+            self.scroll_terminal_to_bottom(viewport)
+        return GLib.SOURCE_REMOVE
+
+    def scroll_terminal_to_bottom(self, viewport):
+        self.terminal_scrolling = True
+        try:
+            viewport.set_value(self.terminal_bottom(viewport))
+        finally:
+            self.terminal_scrolling = False
+
+    def jump_to_terminal_tail(self, *_):
+        self.terminal_follow = True
+        self.scroll_terminal_to_bottom(self.terminal_scroller.get_vadjustment())
 
     def poll_terminal(self, attempt, bridge):
         if self.worker is not bridge:
@@ -325,6 +370,8 @@ class Desktop(Gtk.Application):
         self.terminal_received = False
         self.terminal_utf8 = codecs.getincrementaldecoder("utf-8")("replace")
         self.terminal_view.get_buffer().set_text("")
+        self.terminal_follow = True
+        self.terminal_latest.set_sensitive(False)
         self.terminal_controls(False, False)
         self.terminal_panel.set_visible(self.terminal_active)
         if self.terminal_active:
