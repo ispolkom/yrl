@@ -43,6 +43,7 @@ internal fun copyVerifiedBytes(
     readProvider: () -> InputStream,
 ): DocumentCopyResult {
     if (expectedDigest.size != 32 || expected !in 0L..PRIVATE_DOWNLOAD_LIMIT) return DocumentCopyResult.NOT_OPENED
+    val digestSnapshot = expectedDigest.copyOf()
     var startedProvider = false
     return try {
         if (!permitted()) return DocumentCopyResult.NOT_OPENED
@@ -70,8 +71,8 @@ internal fun copyVerifiedBytes(
                 if (copied != expected) error("Private file ended early")
             }
         }
-        if (hash.digest().contentEquals(expectedDigest) &&
-            documentDigest(expected, permitted, readProvider)?.contentEquals(expectedDigest) == true)
+        if (hash.digest().contentEquals(digestSnapshot) &&
+            documentDigest(expected, permitted, readProvider)?.contentEquals(digestSnapshot) == true)
             DocumentCopyResult.COPIED
         else DocumentCopyResult.PROVIDER_UNCERTAIN
     } catch (_: Exception) {

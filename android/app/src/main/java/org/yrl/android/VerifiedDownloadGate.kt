@@ -18,7 +18,7 @@ internal class VerifiedDownloadGate {
     fun offer(download: VerifiedDownload, activeSession: Long): Boolean {
         if (ready != null || activeSession <= 0L || download.owner != activeSession ||
             download.digest.size != 32 || download.transfer <= 0L || download.bytes !in 0L..(PRIVATE_DOWNLOAD_LIMIT)) return false
-        ready = download
+        ready = download.detached()
         return true
     }
 
@@ -40,21 +40,23 @@ internal class VerifiedDownloadGate {
             exporting) return null
         request = null
         exporting = true
-        return download
+        return download.detached()
     }
 
-    fun waitingForUser(): VerifiedDownload? = if (exporting) null else ready
+    fun waitingForUser(): VerifiedDownload? = if (exporting) null else ready?.detached()
 
     fun discard(transfer: Long): VerifiedDownload? {
         val download = ready ?: return null
         if (exporting || download.transfer != transfer) return null
         reset()
-        return download
+        return download.detached()
     }
 
     fun complete(transfer: Long) {
         if (ready?.transfer == transfer) reset()
     }
+
+    private fun VerifiedDownload.detached(): VerifiedDownload = copy(digest = digest.copyOf())
 
     private fun reset() {
         ready = null
