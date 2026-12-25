@@ -468,6 +468,30 @@ struct TransferOperation {
     error_code: Arc<std::sync::atomic::AtomicI64>,
     started: std::time::Instant,
 }
+
+// The worker publishes state once, after its final counter/error writes.
+// If completion races this sample, return POLL and let the next poll observe
+// the complete receipt. Never attach a new terminal state to old counters.
+fn transfer_snapshot(
+    state: &std::sync::atomic::AtomicI64,
+    counters: impl FnOnce() -> (u64, u64),
+) -> (i64, u64, u64) {
+    let observed = state.load(Ordering::SeqCst);
+    let (done, total) = counters();
+    (observed, done, total)
+}
+
+#[test]
+fn completion_during_counter_read_waits_for_next_poll() {
+    let state = std::sync::atomic::AtomicI64::new(0);
+    let first = transfer_snapshot(&state, || {
+        state.store(1, Ordering::SeqCst);
+        (0, 42)
+    });
+    assert_eq!(first, (0, 0, 42));
+    assert_eq!(transfer_snapshot(&state, || (42, 42)), (1, 42, 42));
+}
+
 static TRANSFERS: OnceLock<Mutex<HashMap<u64, TransferOperation>>> = OnceLock::new();
 fn transfers() -> &'static Mutex<HashMap<u64, TransferOperation>> {
     TRANSFERS.get_or_init(|| Mutex::new(HashMap::new()))
@@ -591,9 +615,9 @@ pub extern "system" fn Java_org_yrl_android_NativeBridge_transferStatus(
     let Some(op) = map.get(&(id as u64)) else {
         return std::ptr::null_mut();
     };
-    let (done, total) = op.control.snapshot();
+    let (state, done, total) = transfer_snapshot(&op.state, || op.control.snapshot());
     let values = [
-        op.state.load(Ordering::SeqCst),
+        state,
         done as i64,
         total as i64,
         op.started.elapsed().as_millis().min(i64::MAX as u128) as i64,
