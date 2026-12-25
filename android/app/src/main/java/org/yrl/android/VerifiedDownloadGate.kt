@@ -5,6 +5,7 @@ internal data class VerifiedDownload(
     val owner: Long,
     val bytes: Long,
     val suggestedName: String,
+    val digest: ByteArray,
 )
 
 /** Main-thread-only hand-off for an already checked private download.
@@ -16,7 +17,7 @@ internal class VerifiedDownloadGate {
 
     fun offer(download: VerifiedDownload, activeSession: Long): Boolean {
         if (ready != null || activeSession <= 0L || download.owner != activeSession ||
-            download.transfer <= 0L || download.bytes !in 0L..(PRIVATE_DOWNLOAD_LIMIT)) return false
+            download.digest.size != 32 || download.transfer <= 0L || download.bytes !in 0L..(PRIVATE_DOWNLOAD_LIMIT)) return false
         ready = download
         return true
     }

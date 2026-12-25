@@ -4,7 +4,8 @@ fun main() {
     var count = 0
     fun verify(check: Boolean) { check(check); count++ }
     val gate = VerifiedDownloadGate()
-    val download = VerifiedDownload(11, 51, 24, "Отчёт.txt")
+    val download = VerifiedDownload(11, 51, 24, "Отчёт.txt", ByteArray(32))
+    verify(!gate.offer(download.copy(digest = ByteArray(31)), 51))
     verify(!gate.beginPicker(11,51,4000))
     verify(gate.admitExport(4000,51,11) == null)
     verify(!gate.offer(download,52))

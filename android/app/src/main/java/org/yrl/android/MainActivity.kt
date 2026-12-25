@@ -644,8 +644,12 @@ class MainActivity : Activity() {
             val status = NativeBridge.transferStatus(id)
             // Confirm the private file before offering any provider URI.
             val done = status?.getOrNull(1) ?: 0L
-            val checkedFile = direction == DocumentDirection.DOWNLOAD && status?.getOrNull(0) == 1L &&
-                temp.isFile && temp.length() == done
+            val digest = if (direction == DocumentDirection.DOWNLOAD &&
+                decideNativeTransfer(status, direction, false) == NativeTransferDecision.EXPORT_DOWNLOAD) {
+                documentDigest(done, { alive.get() && !transferCancelled.get() && session == handle }) {
+                    temp.inputStream()
+                }
+            } else null
             ui.post {
                 if (id != transfer || !alive.get()) return@post
                 val decision = decideNativeTransfer(status, direction, transferCancelled.get() || session != handle)
@@ -658,8 +662,8 @@ class MainActivity : Activity() {
                         ui.postDelayed({ pollTransfer(id, temp, direction, session, name) }, 200)
                     }
                     NativeTransferDecision.EXPORT_DOWNLOAD -> {
-                        val download = VerifiedDownload(id, session, done, name ?: "download")
-                        if (!checkedFile || !verifiedDownloads.offer(download, handle)) {
+                        val download = digest?.let { VerifiedDownload(id, session, done, name ?: "download", it) }
+                        if (download == null || !verifiedDownloads.offer(download, handle)) {
                             finishTransferUi(id, temp, "Verified private download unavailable")
                         } else {
                             transferStatusView?.text = "Verified download ready to save"
@@ -688,7 +692,7 @@ class MainActivity : Activity() {
 
     private fun copyVerifiedDocument(download: VerifiedDownload, temp: File, uri: Uri) {
         worker.execute {
-            val result = copyVerifiedBytes(download.bytes,
+            val result = copyVerifiedBytes(download.bytes, download.digest,
                 permitted = {
                     alive.get() && download.owner == handle && download.transfer == transfer &&
                         !transferCancelled.get()
@@ -697,12 +701,18 @@ class MainActivity : Activity() {
                     if (!temp.isFile || temp.length() != download.bytes) error("Private file unavailable")
                     temp.inputStream()
                 },
-                openProvider = { contentResolver.openOutputStream(uri, "wt") ?: error("Document unavailable") },
+                openProvider = {
+                    val fd = contentResolver.openFileDescriptor(uri, "rw") ?: error("Document unavailable")
+                    android.os.ParcelFileDescriptor.AutoCloseOutputStream(fd)
+                },
+                sizeOf = { (it as java.io.FileOutputStream).channel.size() },
+                readProvider = { contentResolver.openInputStream(uri) ?: error("Readback unavailable") },
             )
             val report = when (result) {
                 DocumentCopyResult.COPIED -> "Copied ${download.bytes} verified bytes to the chosen document"
+                DocumentCopyResult.CONFLICT -> "Document already contains data. Nothing written."
                 DocumentCopyResult.NOT_OPENED -> "No file data copied. An empty document may remain."
-                DocumentCopyResult.PROVIDER_UNCERTAIN -> "Copy not confirmed. An empty or incomplete document may remain."
+                DocumentCopyResult.PROVIDER_UNCERTAIN -> "Copy not confirmed. An empty or incomplete document may remain. Check the destination before retrying."
             }
             ui.post { finishTransferUi(download.transfer, temp, report) }
         }
