@@ -62,6 +62,19 @@ def author(files, version):
     vendor = element(programs, "Directory", Id="YrlVendorPrograms", Name="YANDI")
     dest = element(vendor, "Directory", Id="INSTALLDIR", Name="YRL")
     feature = element(p, "Feature", Id="PreviewPayload", Title="YANDI Remote Link Preview", Level="1")
+    # Use the per-user Programs menu and a private HKCU key path. This
+    # non-advertised shortcut targets the installed executable, not a command.
+    menu = element(target, "Directory", Id="ProgramMenuFolder")
+    shortcut = element(menu, "Component", Id="PreviewStartMenu",
+                       Guid=guid("preview-x64-start-menu"), Win64="yes")
+    exe_token = hashlib.sha256(b"yrl.client.exe").hexdigest()[:32]
+    element(shortcut, "Shortcut", Id="YrlPreviewStartMenu",
+            Name="YANDI Remote Link Preview", Target=f"[#File_{exe_token}]",
+            WorkingDirectory="INSTALLDIR", Icon="YrlInstallerIcon.ico")
+    element(shortcut, "RegistryValue", Id="Key_StartMenu", Root="HKCU",
+            Key=r"Software\YANDI\YRL\Preview\Installer", Name="StartMenu",
+            Type="integer", Value="1", KeyPath="yes")
+    element(feature, "ComponentRef", Id="PreviewStartMenu")
     for name in sorted(files):
         token = hashlib.sha256(name.casefold().encode("ascii")).hexdigest()[:32]
         cid = "Payload_" + token

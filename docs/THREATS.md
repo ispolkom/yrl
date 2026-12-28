@@ -75,7 +75,7 @@ Not verified: root-driven user switching for terminals and behavior outside Linu
 
 ## File transfer (section F, `tests/files.rs`, `src/files.rs`, `src/fshelper.rs`)
 
-Requires `files`. A small `yrld fs-helper` process runs under the account identity, so the OS decides access. Integrity is a whole-file BLAKE3 hash. Only after a match is `<name>.yrl-part` renamed into place. Both directions resume.
+Requires `files`. A small `yrld fs-helper` process runs under the account identity, so the OS decides access. Integrity is a whole-file BLAKE3 hash. Only after a match is `<name>.yrl-part` renamed into place. The low-level transfer supports resume. The Linux CLI and terminal file browser instead use private per-transfer staging and atomically refuse an occupied local name; an explicitly cancelled CLI download discards its staging files rather than resuming them.
 
 | # | requirement | test |
 |---|---|---|

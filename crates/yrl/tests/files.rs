@@ -54,6 +54,56 @@ async fn f1_files_of_every_size_go_there_and_back_identical() {
 }
 
 #[tokio::test]
+async fn create_only_is_discovered_and_preserves_a_conflicting_destination() {
+    use yrl::client::TransferControl;
+    let rig = rig("files").await;
+    let client = open(&rig).await;
+    assert!(client.supports_create_only(W).await);
+    let source = rig.dir.path().join("source");
+    let existing = rig.dir.path().join("existing");
+    let fresh = rig.dir.path().join("fresh");
+    std::fs::write(&source, b"new data").unwrap();
+    std::fs::write(&existing, b"original").unwrap();
+    let control = TransferControl::new(Some(64));
+    let err = client.put_file_create_controlled(&source, &path_bytes(&existing), W, &control).await.unwrap_err();
+    assert_eq!(code(&err), Some(yrl::fswire::E_EXISTS));
+    assert_eq!(std::fs::read(&existing).unwrap(), b"original");
+    assert!(!part(&existing).exists());
+    let saved = client.put_file_create_controlled(&source, &path_bytes(&fresh), W, &control).await.unwrap();
+    assert_eq!(saved.bytes, 8);
+    assert_eq!(std::fs::read(&fresh).unwrap(), b"new data");
+    assert!(!part(&fresh).exists());
+    let restricted = crate::common::rig("exec").await;
+    let without_rights = open(&restricted).await;
+    assert!(!without_rights.supports_create_only(W).await);
+}
+
+#[tokio::test]
+async fn explicit_create_abort_removes_the_partial() {
+    let rig = frig().await;
+    let destination = rig.dir.path().join("cancelled");
+    let bytes = data(512 * 1024, 20);
+    let (mut stream, secure) = raw(&rig).await;
+    raw_login(&mut stream, &secure, "anna", PW).await;
+    let request = PutReq { id: 1, mode: 0o600, size: bytes.len() as u64,
+        hash: blake3::hash(&bytes).into(), path: path_bytes(&destination) };
+    send(&mut stream, &secure, Frame::new(fw::FILE_CREATE, 0, request.encode().unwrap())).await;
+    assert_eq!(recv(&mut stream, &secure).await.map(|frame| frame.kind), Some(fw::FILE_READY));
+    for chunk in bytes[..256 * 1024].chunks(fw::CHUNK) {
+        send(&mut stream, &secure, Frame::new(fw::FILE_DATA, 0, wire::with_id(1, chunk))).await;
+    }
+    assert_eq!(recv(&mut stream, &secure).await.map(|frame| frame.kind), Some(fw::FILE_CREATE_PROGRESS));
+    assert!(part(&destination).exists());
+    send(&mut stream, &secure, Frame::new(fw::FILE_ABORT, 0, wire::with_id(1, &[]))).await;
+    tokio::time::timeout(W, async {
+        while part(&destination).exists() {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    }).await.expect("aborted upload should remove its own partial");
+    assert!(!destination.exists());
+}
+
+#[tokio::test]
 async fn f2_without_the_files_right_nothing_is_written_or_read() {
     let r = rig("exec,shell").await; // the key does not carry 'files'
     let c = open(&r).await;
@@ -76,14 +126,38 @@ async fn f3_a_wrong_hash_never_replaces_the_target() {
     let (src, dst) = (d.join("src"), d.join("dst"));
     std::fs::write(&src, data(200_000, 1)).unwrap();
     std::fs::write(&dst, b"the old, good content").unwrap();
-    let e = c.put_file_claiming(&src, &path_bytes(&dst), 0o600, 200_000, [7u8; 32], W).await.unwrap_err();
+    let unused = d.join("unused");
+    let e = c.put_file_claiming(&src, &path_bytes(&unused), 0o600, 200_000, [7u8; 32], W).await.unwrap_err();
     assert_eq!(code(&e), Some(fw::E_VERIFY));
-    assert_eq!(std::fs::read(&dst).unwrap(), b"the old, good content", "the target is untouched");
-    assert!(!part(&dst).exists(), "a part file that failed verification is removed");
-    // a size that lies (smaller than the real file) means the hash cannot match either
-    let e = c.put_file_claiming(&src, &path_bytes(&dst), 0o600, 100, blake3::hash(b"x").into(), W).await.unwrap_err();
+    assert!(!unused.exists(), "an invalid integrity claim cannot publish new bytes");
+    assert_eq!(std::fs::read(&dst).unwrap(), b"the old, good content", "an unrelated file is untouched");
+    assert!(!part(&unused).exists(), "a part file that failed verification is removed");
+    let e = c.put_file_claiming(&src, &path_bytes(&unused), 0o600, 100, blake3::hash(b"x").into(), W).await.unwrap_err();
     assert_eq!(code(&e), Some(fw::E_VERIFY), "more data than announced");
+    assert!(!unused.exists());
     assert_eq!(std::fs::read(&dst).unwrap(), b"the old, good content");
+}
+
+#[tokio::test]
+async fn verified_upload_keeps_an_existing_destination_and_session_can_save_new_name() {
+    use std::os::unix::fs::MetadataExt;
+    let r = rig("files").await;
+    let c = open(&r).await;
+    let d = r.dir.path();
+    let (src, kept, new) = (d.join("source"), d.join("kept"), d.join("new"));
+    let payload = data(fw::CHUNK + 1, 21);
+    std::fs::write(&src, &payload).unwrap();
+    std::fs::write(&kept, b"existing test file").unwrap();
+    let inode = std::fs::metadata(&kept).unwrap().ino();
+    let error = c.put_file(&src, &path_bytes(&kept), 0o600, W).await.unwrap_err();
+    assert_eq!(code(&error), Some(yrl::fswire::E_EXISTS));
+    assert_eq!(std::fs::metadata(&kept).unwrap().ino(), inode);
+    assert_eq!(std::fs::read(&kept).unwrap(), b"existing test file");
+    assert!(!part(&kept).exists());
+    let saved = c.put_file(&src, &path_bytes(&new), 0o600, W).await.unwrap();
+    assert_eq!(saved.bytes, payload.len() as u64);
+    assert_eq!(std::fs::read(&new).unwrap(), payload);
+    assert!(!part(&new).exists());
 }
 
 #[tokio::test]
@@ -191,12 +265,17 @@ async fn f7_symbolic_links_cannot_be_used_to_write_elsewhere() {
     assert_eq!(std::fs::read(&alias).unwrap(), b"precious partial");
     std::fs::remove_file(part(&dst)).unwrap();
     std::fs::remove_file(alias).unwrap();
-    // the target is a link to the victim: the link is replaced, the victim is not written
+    // A symlink already occupies this destination. Preserve both objects.
     std::os::unix::fs::symlink(&victim, &dst).unwrap();
-    c.put_file(&src, &path_bytes(&dst), 0o600, W).await.unwrap();
-    assert_eq!(std::fs::read(&victim).unwrap(), b"precious", "the victim behind the link is intact");
-    assert_eq!(std::fs::read(&dst).unwrap(), b"attacker content");
-    assert!(!std::fs::symlink_metadata(&dst).unwrap().file_type().is_symlink());
+    let error = c.put_file(&src, &path_bytes(&dst), 0o600, W).await.unwrap_err();
+    assert_eq!(code(&error), Some(yrl::fswire::E_EXISTS));
+    assert_eq!(std::fs::read_link(&dst).unwrap(), victim);
+    assert_eq!(std::fs::read(&victim).unwrap(), b"precious");
+    assert!(!part(&dst).exists());
+    // Refusing a collision leaves the session available for a new name.
+    let fresh = d.join("fresh");
+    c.put_file(&src, &path_bytes(&fresh), 0o600, W).await.unwrap();
+    assert_eq!(std::fs::read(fresh).unwrap(), b"attacker content");
     // a directory or a device is not a file to download
     let e = c.get_file(&path_bytes(d), &d.join("x"), W).await.unwrap_err();
     assert_eq!(code(&e), Some(fw::E_OPEN));
@@ -214,8 +293,12 @@ async fn f8_modes_are_masked_and_unreadable_files_are_refused() {
     std::fs::write(&src, b"x").unwrap();
     c.put_file(&src, &path_bytes(&dst), 0o6755, W).await.unwrap();
     assert_eq!(std::fs::metadata(&dst).unwrap().permissions().mode() & 0o7777, 0o755, "setuid and setgid are not taken from the network");
-    c.put_file(&src, &path_bytes(&dst), 0o1777, W).await.unwrap();
-    assert_eq!(std::fs::metadata(&dst).unwrap().permissions().mode() & 0o7777, 0o777 & 0o777);
+    let error = c.put_file(&src, &path_bytes(&dst), 0o1777, W).await.unwrap_err();
+    assert_eq!(code(&error), Some(yrl::fswire::E_EXISTS));
+    assert_eq!(std::fs::metadata(&dst).unwrap().permissions().mode() & 0o7777, 0o755);
+    let sticky = d.join("sticky");
+    c.put_file(&src, &path_bytes(&sticky), 0o1777, W).await.unwrap();
+    assert_eq!(std::fs::metadata(&sticky).unwrap().permissions().mode() & 0o7777, 0o777);
     let locked = d.join("locked");
     std::fs::write(&locked, b"no").unwrap();
     std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0)).unwrap();

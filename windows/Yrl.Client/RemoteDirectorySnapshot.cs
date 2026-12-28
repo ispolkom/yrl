@@ -71,6 +71,10 @@ internal sealed record RemoteDirectorySnapshot(byte[] RawPath, RemoteDirectoryEn
 
     private static InvalidDataException Invalid() => new("Invalid local directory snapshot.");
 
+    // Display only. Never reconstruct a path for a native operation from this string.
+    internal string DisplayChildPath(RemoteDirectoryEntry row) =>
+        $"{DisplayBytes(RawPath)}{(RawPath[^1] == (byte)'/' ? "" : "/")}{row.DisplayName}";
+
     internal byte[] ChildPath(RemoteDirectoryEntry row)
     {
         // This object comes from the current snapshot, not from its title or an old row.

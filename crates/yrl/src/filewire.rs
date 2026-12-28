@@ -11,6 +11,12 @@ pub const FILE_DATA: u8 = 22;
 pub const FILE_READY: u8 = 23;
 pub const FILE_END: u8 = 24;
 pub const FILE_ABORT: u8 = 25;
+/// These kinds are intentionally distinct from the legacy replacement protocol.
+pub const FILE_CREATE: u8 = 27;
+pub const FILE_CREATE_SUPPORT: u8 = 28;
+/// Cumulative bytes received by the server's create-only transfer.
+pub const FILE_CREATE_PROGRESS: u8 = 29;
+pub const CREATE_CONTRACT: &[u8] = b"create-only-v1";
 
 pub const MAX_PATH: usize = 4096;
 /// payload bytes per DATA frame (a frame holds at most 65519 bytes with its 5-byte header and the 8-byte id)

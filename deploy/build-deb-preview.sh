@@ -8,7 +8,7 @@ release=$2
 [[ ! -e "$out" ]] || { echo "output already exists" >&2; exit 64; }
 release=$(cd "$release" && pwd)
 [[ -f "$release/SHA256SUMS" ]] || { echo "missing release SHA256SUMS" >&2; exit 1; }
-(cd "$release/artifacts" && sha256sum -c "$release/SHA256SUMS")
+# The strict verifier below also verifies the six exact artifact hashes.
 names=(yrl yrld yrl-relay yrl-audit yrl-release yrl-update)
 glibc_floor=2.36
 python3 "$root/tools/verify_deb_release.py" "$release"

@@ -3,7 +3,7 @@
 //!   in : `PUT <mode octal> <size> <hex blake3> <reservation token> <hex path>\n` then exactly (size - offset) bytes
 //!        out: `OFFSET <n>\n` ... `OK\n` | `ERR <code>\n`
 //!   in : `GET <offset> <hex path>\n`                                                                 out: `SIZE <n>\n` + (n - offset) bytes + `HASH <hex>\n` | `ERR <code>\n`
-//! The final file appears only by rename of `<path>.yrl-part` after the hash of the whole part file matched; the part file is opened without following symbolic links.
+//! The final file appears only by a no-replace rename of `<path>.yrl-part` after the hash of the whole part file matched; the part file is opened without following symbolic links.
 use crate::filewire::{CHUNK, E_IO, E_NO_SPACE, E_OFFSET, E_OPEN, E_REQUEST, E_TOO_BIG, E_VERIFY};
 use std::fs::{self, File, OpenOptions};
 use std::io::{BufRead, Read, Seek, SeekFrom, Write};
@@ -28,13 +28,16 @@ fn part_of(p: &PathBuf) -> PathBuf {
     PathBuf::from(s)
 }
 
-fn hash_prefix(f: &mut File, len: u64, h: &mut blake3::Hasher) -> std::io::Result<()> {
+fn hash_prefix(f: &mut (impl Read + Seek), len: u64, h: &mut blake3::Hasher) -> std::io::Result<()> {
     f.seek(SeekFrom::Start(0))?;
     let mut left = len;
     let mut buf = vec![0u8; 1 << 20];
     while left > 0 {
         let want = (buf.len() as u64).min(left) as usize;
-        let n = f.read(&mut buf[..want])?;
+        let n = match f.read(&mut buf[..want]) {
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+            result => result?,
+        };
         if n == 0 {
             return Err(std::io::ErrorKind::UnexpectedEof.into());
         }
@@ -54,7 +57,7 @@ pub fn main() -> i32 {
     let f: Vec<&str> = line.trim_end().split(' ').collect();
     let mut out = std::io::stdout().lock();
     let code = match (f.first().copied(), f.len()) {
-        (Some("PUT"), 6) => put(&f, &mut input, &mut out),
+        (Some("PUT" | "CREATE"), 6) => put(&f, &mut input, &mut out),
         (Some("GET"), 3) => get(&f, &mut out),
         (Some("LS" | "STAT" | "RM" | "REAL"), 2) | (Some("MKDIR" | "MV"), 3) => crate::fsops::helper_command(&f, &mut out),
         _ => Err(E_REQUEST),
@@ -74,6 +77,13 @@ fn put(f: &[&str], input: &mut impl Read, out: &mut impl Write) -> Result<(), u1
     let path = hex_path(f[5]).ok_or(E_REQUEST)?;
     if size > MAX_FILE_SIZE {
         return Err(E_TOO_BIG);
+    }
+    // Fast refusal avoids allocating a partial for a known conflict.
+    // The final atomic no-replace operation is still required below.
+    match fs::symlink_metadata(&path) {
+        Ok(_) => return Err(crate::fswire::E_EXISTS),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => (),
+        Err(e) => return Err(io_code(&e)),
     }
     let part = part_of(&path);
     let (mut file, fresh) = match OpenOptions::new().read(true).write(true).create_new(true).custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC).mode(0o600).open(&part) {
@@ -134,7 +144,7 @@ fn put(f: &[&str], input: &mut impl Read, out: &mut impl Write) -> Result<(), u1
 
     file.sync_all().map_err(|e| io_code(&e))?;
 
-    fs::rename(&part, &path).map_err(|e| io_code(&e))?;
+    crate::fsops::rename_noreplace_for(&part, &path, io_code)?;
 
     remove_tag(&file).map_err(|e| io_code(&e))?;
 
@@ -201,4 +211,176 @@ fn get(f: &[&str], out: &mut impl Write) -> Result<(), u16> {
         left -= n as u64;
     }
     writeln!(out, "HASH {}", hex::encode(h.finalize().as_bytes())).map_err(|_| E_IO)
+}
+
+#[cfg(test)]
+mod upload_create_only_tests {
+    use super::*;
+    use std::{io::Cursor, os::unix::ffi::OsStrExt, path::Path};
+
+    fn put_fixture(path: &Path, bytes: &[u8], token: &str, input: &mut impl Read, out: &mut Vec<u8>) -> Result<(), u16> {
+        put(&["PUT", "600", &bytes.len().to_string(), &hex::encode(blake3::hash(bytes).as_bytes()),
+            token, &hex::encode(path.as_os_str().as_bytes())], input, out)
+    }
+
+    #[test]
+    fn upload_returns_conflict_before_receiving_data_for_an_existing_name() {
+        let temp = tempfile::tempdir().unwrap();
+        let final_name = temp.path().join("existing");
+        fs::write(&final_name, b"preserve").unwrap();
+        let first = fs::symlink_metadata(&final_name).unwrap();
+        let mut reply = Vec::new();
+        let mut input = Cursor::new(b"new test data");
+        let token = hex::encode([17; 16]);
+        assert_eq!(put_fixture(&final_name, b"new test data", &token, &mut input, &mut reply),
+            Err(crate::fswire::E_EXISTS));
+        assert_eq!(input.position(), 0);
+        assert!(reply.is_empty());
+        assert!(!part_of(&final_name).exists());
+        assert_eq!(fs::read(&final_name).unwrap(), b"preserve");
+        assert_eq!(fs::symlink_metadata(&final_name).unwrap().ino(), first.ino());
+
+        let held = temp.path().join("a dangling link");
+        std::os::unix::fs::symlink("does not exist", &held).unwrap();
+        assert_eq!(put_fixture(&held, b"new test data", &token, &mut input, &mut reply),
+            Err(crate::fswire::E_EXISTS));
+        assert_eq!(fs::read_link(&held).unwrap(), std::path::Path::new("does not exist"));
+        assert!(!part_of(&held).exists());
+    }
+
+    #[test]
+    fn upload_never_replaces_a_file_created_during_transfer() {
+        let temp = tempfile::tempdir().unwrap();
+        let final_name = temp.path().join("destination");
+        let payload = b"valid transfer bytes";
+        let target = crate::identity::Target {
+            pw: crate::identity::Pw {
+                name: "fixture".into(), uid: unsafe { libc::geteuid() },
+                gid: unsafe { libc::getegid() }, home: temp.path().to_str().unwrap().into(),
+                shell: String::new(),
+            },
+            switch: false,
+        };
+        let disk = std::sync::Arc::new(crate::disk::DiskManager::open(
+            temp.path().join("ledger"), crate::disk::DiskLimits::default()).unwrap());
+        let reservation = disk.reserve(b"fixture-key", "fixture", &target,
+            final_name.as_os_str().as_bytes(), payload.len() as u64).unwrap();
+        let token = reservation.token_hex();
+        let mut source = Cursor::new(payload);
+        let mut inode = None;
+        // Local fixture creates an ordinary concurrent output at the
+        // moment the transfer requests bytes, after accepting OFFSET.
+        struct WhileReading<F>(F);
+        impl<F: FnMut(&mut [u8]) -> std::io::Result<usize>> Read for WhileReading<F> {
+            fn read(&mut self, out: &mut [u8]) -> std::io::Result<usize> { (self.0)(out) }
+        }
+        let mut pipe = WhileReading(|out: &mut [u8]| {
+            if inode.is_none() {
+                fs::write(&final_name, b"concurrent bytes")?;
+                inode = Some(fs::metadata(&final_name)?.ino());
+            }
+            source.read(out)
+        });
+        let mut reply = Vec::new();
+        assert_eq!(put_fixture(&final_name, payload, &token, &mut pipe, &mut reply), Err(crate::fswire::E_EXISTS));
+        assert_eq!(reply, b"OFFSET 0
+");
+        assert_eq!(fs::read(&final_name).unwrap(), b"concurrent bytes");
+        assert_eq!(Some(fs::metadata(&final_name).unwrap().ino()), inode);
+        let partial = part_of(&final_name);
+        assert!(partial.is_file());
+        drop(reservation); // same cleanup path as put's failed acknowledgement
+        assert!(!partial.exists());
+        assert_eq!(fs::read(&final_name).unwrap(), b"concurrent bytes");
+        assert_eq!(Some(fs::metadata(&final_name).unwrap().ino()), inode);
+        let free = temp.path().join("free");
+        let mut positive = Cursor::new(payload);
+        assert_eq!(put_fixture(&free, payload, &token, &mut positive, &mut reply), Ok(()));
+        assert_eq!(fs::read(&free).unwrap(), payload);
+        assert!(!part_of(&free).exists());
+    }
+}
+
+#[cfg(test)]
+mod hash_prefix_local_tests {
+    use super::*;
+    use std::{fs, path::PathBuf};
+    use std::io::{self, Cursor, ErrorKind, Write};
+
+    struct FixtureReader {
+        data: Cursor<Vec<u8>>,
+        read_calls: usize,
+        max_read: usize,
+        faults: Vec<(usize, ErrorKind)>,
+    }
+    impl FixtureReader {
+        fn new(data: &[u8], faults: Vec<(usize, ErrorKind)>) -> Self {
+            Self { data: Cursor::new(data.to_vec()), read_calls: 0, max_read: 3, faults }
+        }
+    }
+    impl Read for FixtureReader {
+        fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+            self.read_calls += 1;
+            if let Some((_, kind)) = self.faults.iter().find(|(call, _)| *call == self.read_calls) {
+                return Err((*kind).into());
+            }
+            let cap = self.max_read.min(buf.len());
+            self.data.read(&mut buf[..cap])
+        }
+    }
+    impl Seek for FixtureReader {
+        fn seek(&mut self, pos: SeekFrom) -> io::Result<u64> {
+            self.data.seek(pos)
+        }
+    }
+    #[test]
+    fn finite_interruptions_and_short_reads_preserve_exact_prefix_and_seek() {
+        let data = b"abcdefghijEXCLUDED";
+        let mut f = FixtureReader::new(data, vec![(1, ErrorKind::Interrupted), (3, ErrorKind::Interrupted)]);
+        f.seek(SeekFrom::Start(4)).unwrap();
+        let mut h = blake3::Hasher::new();
+        hash_prefix(&mut f, 10, &mut h).expect("finite Interrupted reads must not abort hashing");
+        assert_eq!(h.finalize(), blake3::hash(b"abcdefghij"));
+        assert_eq!(f.data.position(), 10);
+        assert_eq!(f.read_calls, 6);
+    }
+    #[test]
+    fn premature_eof_remains_error() {
+        let mut f = FixtureReader::new(b"abc", vec![]);
+        let mut h = blake3::Hasher::new();
+        let result = hash_prefix(&mut f, 4, &mut h);
+        assert_eq!(result.unwrap_err().kind(), ErrorKind::UnexpectedEof);
+        assert_eq!(f.read_calls, 2);
+    }
+    #[test]
+    fn ordinary_error_is_not_retried() {
+        let mut f = FixtureReader::new(b"abcdefgh", vec![(2, ErrorKind::Other)]);
+        let mut h = blake3::Hasher::new();
+        let result = hash_prefix(&mut f, 8, &mut h);
+        assert_eq!(result.unwrap_err().kind(), ErrorKind::Other);
+        assert_eq!(f.read_calls, 2);
+    }
+    #[test]
+    fn real_synthetic_file_and_empty_prefix() {
+        struct Cleanup(PathBuf);
+        impl Drop for Cleanup { fn drop(&mut self) { let _ = fs::remove_dir_all(&self.0); } }
+        let dir = std::env::current_dir().unwrap().join(format!("synthetic-file-{}", std::process::id()));
+        fs::create_dir(&dir).unwrap();
+        let _cleanup = Cleanup(dir.clone());
+        let path = dir.join("fixture");
+        let mut out = fs::OpenOptions::new().write(true).create_new(true).open(&path).unwrap();
+        out.write_all(b"known prefix and trailing data").unwrap();
+        drop(out);
+        let mut f = fs::File::open(&path).unwrap();
+        f.seek(SeekFrom::Start(3)).unwrap();
+        let mut h = blake3::Hasher::new();
+        hash_prefix(&mut f, 12, &mut h).unwrap();
+        assert_eq!(h.finalize(), blake3::hash(b"known prefix"));
+        assert_eq!(f.stream_position().unwrap(), 12);
+        let mut empty = blake3::Hasher::new();
+        hash_prefix(&mut f, 0, &mut empty).unwrap();
+        assert_eq!(empty.finalize(), blake3::hash(b""));
+        assert_eq!(f.stream_position().unwrap(), 0);
+        assert_eq!(fs::read(path).unwrap(), b"known prefix and trailing data");
+    }
 }

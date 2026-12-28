@@ -1,0 +1,22 @@
+[Unit]
+Description=BSI offline single-event Audit acceptance fixture
+
+[Service]
+Type=exec
+User=bsi-audit-closed
+Group=bsi-audit-lab
+ExecStart=/usr/lib/bsi-installed-audit/bsi-audit-closed-lab serve
+RuntimeDirectory=bsi-installed-audit
+RuntimeDirectoryMode=0750
+StateDirectory=bsi-installed-audit
+StateDirectoryMode=0700
+RuntimeMaxSec=45
+Restart=no
+UMask=0077
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_UNIX
+PrivateNetwork=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes

@@ -1,5 +1,9 @@
 <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <ResourceDictionary.MergedDictionaries>
+    <ResourceDictionary Source="NodeScrollBars.xaml" />
+    <ResourceDictionary Source="NodeDisclosure.xaml" />
+  </ResourceDictionary.MergedDictionaries>
   <SolidColorBrush x:Key="NodeCanvas" Color="#0D1117" />
   <SolidColorBrush x:Key="NodePanel" Color="#161B22" />
   <SolidColorBrush x:Key="NodeText" Color="#E6EDF3" />
@@ -81,6 +85,11 @@
     </Setter>
   </Style>
 
+  <Style x:Key="NodeTransferCardStyle" TargetType="{x:Type Border}">
+    <Setter Property="Background" Value="{StaticResource NodePanel}" />
+    <Setter Property="BorderBrush" Value="{StaticResource NodeBorder}" />
+  </Style>
+
   <Style x:Key="NodeProgressBarStyle" TargetType="{x:Type ProgressBar}">
     <Setter Property="Background" Value="{StaticResource NodePanel}" />
     <Setter Property="Foreground" Value="{StaticResource NodeAccent}" />
@@ -128,5 +137,40 @@
         </ControlTemplate>
       </Setter.Value>
     </Setter>
+  </Style>
+
+  <!-- Scoped to the local catalogue's leaf commands; default system menu remains for HighContrast. -->
+  <Style x:Key="NodeLocalContextStyle" TargetType="{x:Type ContextMenu}">
+    <Setter Property="Background" Value="{StaticResource NodePanel}"/>
+    <Setter Property="Foreground" Value="{StaticResource NodeText}"/>
+    <Setter Property="BorderBrush" Value="{StaticResource NodeBorder}"/>
+    <Setter Property="BorderThickness" Value="1"/>
+    <Setter Property="Padding" Value="3"/>
+    <Setter Property="Template">
+      <Setter.Value><ControlTemplate TargetType="{x:Type ContextMenu}">
+        <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" Padding="{TemplateBinding Padding}" SnapsToDevicePixels="True">
+          <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto" CanContentScroll="True"><ItemsPresenter KeyboardNavigation.DirectionalNavigation="Cycle"/></ScrollViewer>
+        </Border>
+      </ControlTemplate></Setter.Value>
+    </Setter>
+  </Style>
+  <Style x:Key="NodeLocalMenuItemStyle" TargetType="{x:Type MenuItem}">
+    <Setter Property="Background" Value="{StaticResource NodePanel}"/>
+    <Setter Property="Foreground" Value="{StaticResource NodeText}"/>
+    <Setter Property="Padding" Value="10,5"/>
+    <Setter Property="Template">
+      <Setter.Value><ControlTemplate TargetType="{x:Type MenuItem}">
+        <Border Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}" SnapsToDevicePixels="True">
+          <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+            <ContentPresenter ContentSource="Header" RecognizesAccessKey="True" VerticalAlignment="Center"/>
+            <TextBlock Grid.Column="1" Text="{TemplateBinding InputGestureText}" Margin="24,0,0,0" VerticalAlignment="Center"/>
+          </Grid>
+        </Border>
+      </ControlTemplate></Setter.Value>
+    </Setter>
+    <Style.Triggers>
+      <Trigger Property="IsHighlighted" Value="True"><Setter Property="Background" Value="{StaticResource NodeInteraction}"/></Trigger>
+      <Trigger Property="IsEnabled" Value="False"><Setter Property="Foreground" Value="{StaticResource NodeMuted}"/></Trigger>
+    </Style.Triggers>
   </Style>
 </ResourceDictionary>

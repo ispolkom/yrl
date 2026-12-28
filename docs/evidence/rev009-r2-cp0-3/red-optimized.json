@@ -1,7 +1,0 @@
-{
-  "entry": "CLOSED",
-  "rotated": "SERVING",
-  "ack_digest_replaced": "ACCEPT",
-  "recovery_can_skip_to_committing": "ACCEPT",
-  "lower_release_can_be_prepared": "ACCEPT"
-}

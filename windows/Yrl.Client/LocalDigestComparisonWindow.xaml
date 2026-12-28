@@ -1,0 +1,36 @@
+<Window x:Class="Yrl.Client.LocalDigestComparisonWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="clr-namespace:Yrl.Client"
+        Style="{DynamicResource NodeWindowStyle}" Title="{x:Static local:LocalUiText.DigestTitle}"
+        Icon="Assets/Yrl.ico" Width="720" Height="360" MinWidth="490" MinHeight="320"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False">
+  <ScrollViewer VerticalScrollBarVisibility="Auto">
+    <StackPanel Margin="18">
+      <DockPanel Margin="0,0,0,10">
+        <Border Width="38" Height="38" CornerRadius="7" Background="#0D1117" Margin="0,0,10,0">
+          <Image Source="Assets/YandiLogo.png" Width="30" Height="30" Stretch="Uniform" />
+        </Border>
+        <TextBlock Text="{x:Static local:LocalUiText.DigestHeading}" FontSize="20" FontWeight="SemiBold"
+                   TextWrapping="Wrap" VerticalAlignment="Center" />
+      </DockPanel>
+      <TextBlock Text="{x:Static local:LocalUiText.DigestInstruction}"
+                 TextWrapping="Wrap" />
+      <Label Content="{x:Static local:LocalUiText.DigestFirst}" Target="{Binding ElementName=FirstDigest}" />
+      <TextBox x:Name="FirstDigest" AcceptsReturn="False" TextWrapping="NoWrap"
+               HorizontalScrollBarVisibility="Auto" AutomationProperties.Name="{x:Static local:LocalUiText.DigestFirstAccess}" />
+      <Label Content="{x:Static local:LocalUiText.DigestSecond}" Target="{Binding ElementName=SecondDigest}" />
+      <TextBox x:Name="SecondDigest" AcceptsReturn="False" TextWrapping="NoWrap"
+               HorizontalScrollBarVisibility="Auto" AutomationProperties.Name="{x:Static local:LocalUiText.DigestSecondAccess}" />
+      <WrapPanel Margin="0,12,0,0">
+        <Button Content="{x:Static local:LocalUiText.DigestCompare}" Padding="10,5" Click="Compare_Click" />
+        <Button Content="{x:Static local:LocalUiText.Clear}" Padding="10,5" Margin="8,0,0,0" Click="Clear_Click" />
+        <Button Content="{x:Static local:LocalUiText.Close}" Padding="10,5" Margin="8,0,0,0" IsCancel="True" />
+      </WrapPanel>
+      <TextBlock x:Name="ComparisonStatus" Text="{x:Static local:LocalUiText.DigestIdle}" TextWrapping="Wrap"
+                 AutomationProperties.LiveSetting="Polite" Margin="0,12,0,0" />
+      <TextBlock Text="{x:Static local:LocalUiText.DigestBoundary}"
+                 TextWrapping="Wrap" Margin="0,6,0,0" />
+    </StackPanel>
+  </ScrollViewer>
+</Window>

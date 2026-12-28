@@ -1,0 +1,7 @@
+<resources>
+    <string name="resume_download_saved">Interrupted download: %1$s · %2$s available on this device</string>
+    <string name="resume_download_continue">Continue interrupted download</string>
+    <string name="resume_download_discard">Remove download checkpoint</string>
+    <string name="resume_download_discard_question">Remove the private temporary download? Files already saved will be kept.</string>
+    <string name="resume_download_unavailable">The download checkpoint or its server connection is unavailable.</string>
+</resources>

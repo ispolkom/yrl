@@ -161,6 +161,8 @@ fn priority_kind(kind: u8) -> Priority {
             | crate::stepup_wire::STEPUP_PROOF
             | crate::stepup_wire::STEPUP_RESULT
             | crate::filewire::FILE_PUT
+            | crate::filewire::FILE_CREATE
+            | crate::filewire::FILE_CREATE_SUPPORT
             | crate::filewire::FILE_GET
             | crate::filewire::FILE_READY
             | crate::filewire::FILE_ABORT

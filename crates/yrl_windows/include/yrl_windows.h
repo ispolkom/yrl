@@ -63,6 +63,15 @@ int64_t yrl_win_download_start(int64_t session, const uint8_t *remote,
    -4 cancelled; -5 unsupported destination; -6 not received or invalid;
    -7 destination exists; -8 local I/O error; -9 receive deadline.
    No power-loss durability or partial-file recovery guarantee here. */
+/* 1 when the authenticated session responds with the create-only contract. */
+int32_t yrl_win_create_support(int64_t session);
+/* 0 ended, 1 reconnecting, 2 connected. */
+int32_t yrl_win_transport_state(int64_t session);
+/* Share the bounded transfer slot and poll/cancel functions below.
+   Upload result -10 is uncertain; -11 means the server did not permit a start. */
+int64_t yrl_win_upload_start(int64_t session, const uint8_t *remote,
+                             size_t remote_len, const uint8_t *source,
+                             size_t source_len);
 int32_t yrl_win_download_poll(int64_t session, int64_t handle,
                               uint64_t *done, uint64_t *total);
 

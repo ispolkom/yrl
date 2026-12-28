@@ -13,6 +13,7 @@ pub enum ComponentRole {
     WindowsClient,
     AndroidClient,
     HandshakeProbe,
+    ManagedStartProbe,
 }
 impl ComponentRole {
     pub fn label(self) -> &'static str {
@@ -26,6 +27,7 @@ impl ComponentRole {
             Self::WindowsClient => "windows-client",
             Self::AndroidClient => "android-client",
             Self::HandshakeProbe => "handshake-probe",
+            Self::ManagedStartProbe => "managed-start-probe",
         }
     }
 }

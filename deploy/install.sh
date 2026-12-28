@@ -9,6 +9,23 @@
 #   remove [--purge]       remove units, rules, and service users; keep data and keys unless --purge is given
 set -euo pipefail
 
+# BEGIN ordinary-mode guard (kept identical in the three entry points)
+ordinary_mode_guard() {
+  if [ -L /var/lib ] || [ ! -d /var/lib ]; then
+    echo 'YRL ordinary deployment unavailable: cannot determine layout parent.' >&2
+    return 1
+  fi
+  if ! ordinary_layout_entry=$(find -P /var/lib -mindepth 1 -maxdepth 1 -name yrl-activation -printf x -quit); then
+    echo 'YRL ordinary deployment unavailable: cannot determine activation layout.' >&2
+    return 1
+  fi
+  if [ -n "$ordinary_layout_entry" ]; then
+    echo 'YRL ordinary deployment unavailable: managed activation layout exists.' >&2
+    return 1
+  fi
+}
+# END ordinary-mode guard
+
 STATE=/var/lib/yrl
 RUN=/run/yrl
 INSTALL=/opt/yrl
@@ -22,6 +39,7 @@ ask() { read -r -p "$1 [y/N] " a; [ "$a" = y ] || [ "$a" = Y ] || { echo "Stoppe
 
 case "${1:-}" in
 prepare)
+  ordinary_mode_guard
   SRC="${2:?provide the directory containing the built YRL binaries}"
   [ -x "$SRC/yrld" ] && [ -x "$SRC/yrl-update" ] || { echo "$SRC does not contain executable yrld and yrl-update binaries"; exit 1; }
   cat <<TXT
@@ -34,6 +52,7 @@ The following changes will be made (nothing will be started):
 Firewall rules and ports remain untouched until you start the services yourself.
 TXT
   ask "Continue?"
+  ordinary_mode_guard
   for service in yrl-audit yrl-broker yrl-executor yrl-firewall yrl-gatekeeper yrl-update; do
     pid=$(systemctl show "$service" --property=MainPID --value)
     [ "$pid" = 0 ] || { echo "$service is running; refusing to replace its executable" >&2; exit 1; }
@@ -88,6 +107,7 @@ Next steps:
 TXT
   ;;
 fix)
+  ordinary_mode_guard
   "$BIN" install layout "$STATE" "$RUN"
   "$BIN" install check "$STATE" "$RUN"
   ;;
@@ -99,6 +119,7 @@ status)
   command -v nft >/dev/null && nft list table inet yrl 2>/dev/null || echo "(the yrl rules table does not exist yet)"
   ;;
 start)
+  ordinary_mode_guard
   "$BIN" install check "$STATE" "$RUN" || { echo "Repair the layout first: sudo $0 fix"; exit 1; }
   systemctl start yrl.target
   systemctl --no-pager --lines=0 status yrl-audit yrl-broker yrl-executor yrl-firewall yrl-gatekeeper
@@ -108,10 +129,12 @@ update)
   exit 1
   ;;
 stop)
+  ordinary_mode_guard
   systemctl stop yrl.target yrl-gatekeeper yrl-firewall yrl-executor yrl-broker yrl-audit || true
   nft delete table inet yrl 2>/dev/null || true
   ;;
 remove)
+  ordinary_mode_guard
   managed_units=(yrl-audit.service yrl-broker.service yrl-executor.service yrl-firewall.service yrl-gatekeeper.service yrl-update.service yrl.target)
   for unit in "${managed_units[@]}"; do
     installed="/etc/systemd/system/$unit"

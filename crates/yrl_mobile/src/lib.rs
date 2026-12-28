@@ -409,12 +409,13 @@ pub extern "system" fn Java_org_yrl_android_NativeBridge_putFile(
         return -1;
     }
     runtime()
-        .block_on(c.put_file(
-            std::path::Path::new(&path),
-            remote.as_bytes(),
-            0o600,
-            Duration::from_secs(60),
-        ))
+        .block_on(async {
+            if !c.supports_create_only(Duration::from_secs(2)).await {
+                return Err(anyhow::anyhow!("create-only upload unavailable"));
+            }
+            c.put_file_create_controlled(std::path::Path::new(&path), remote.as_bytes(),
+                Duration::from_secs(60), &TransferControl::new(Some(MAX_STAGED_FILE))).await
+        })
         .map(|result| result.bytes as jlong)
         .unwrap_or_else(|e| e.downcast_ref::<ServerError>().map_or(-1, |s| -100 - s.0 as jlong))
 }
@@ -444,6 +445,25 @@ pub extern "system" fn Java_org_yrl_android_NativeBridge_getFile(
         ))
         .map(|result| result.bytes as jlong)
         .unwrap_or_else(|e| e.downcast_ref::<ServerError>().map_or(-1, |s| -100 - s.0 as jlong))
+}
+
+#[no_mangle]
+pub extern "system" fn Java_org_yrl_android_NativeBridge_createSupport(
+    _: JNIEnv, _: JClass, handle: jlong,
+) -> jboolean {
+    client(handle).is_some_and(|c| runtime().block_on(
+        c.supports_create_only(Duration::from_secs(2)))) as jboolean
+}
+
+#[no_mangle]
+pub extern "system" fn Java_org_yrl_android_NativeBridge_transportState(
+    _: JNIEnv, _: JClass, handle: jlong,
+) -> jint {
+    client(handle).map_or(0, |c| {
+        if c.session_lost() { 0 }
+        else if c.connection_diagnostics().current.is_some() { 2 }
+        else { 1 }
+    })
 }
 
 /// Returns only bounded counters and transport kind; no peer address, account or payload.
@@ -541,14 +561,13 @@ fn start_transfer_inner(handle: jlong, path: String, peer: Vec<u8>, upload: bool
     drop(registry);
     runtime().spawn(async move {
         let result = if upload {
-            c.put_file_controlled(
-                std::path::Path::new(&path),
-                &peer,
-                0o600,
-                Duration::from_secs(60),
-                &control,
-            )
-            .await
+            if c.supports_create_only(Duration::from_secs(2)).await {
+                c.put_file_create_controlled(
+                    std::path::Path::new(&path), &peer, Duration::from_secs(60), &control,
+                ).await
+            } else {
+                Err(anyhow::anyhow!("create-only upload unavailable"))
+            }
         } else {
             c.get_file_controlled(
                 &peer,

@@ -8,6 +8,11 @@ namespace Yrl.Client;
 public partial class App : Application
 {
     private ResourceDictionary? _nodeTheme;
+    internal UiPreferenceSession? PresentationPreferences {get;private set;}
+    private readonly UiPreferenceStore? _preferenceStore;
+    public App() {}
+    // Native local UI fixture can provide its own synthetic settings file.
+    internal App(UiPreferenceStore preferenceStore){_preferenceStore=preferenceStore;}
 
     private void ApplyTheme()
     {
@@ -18,7 +23,13 @@ public partial class App : Application
         }
         else if (_nodeTheme is null)
         {
-            _nodeTheme = new ResourceDictionary { Source = new Uri("NodeTheme.xaml", UriKind.Relative) };
+            // The startup snapshot remains fixed even when a pending preference
+            // is saved during an active session. High Contrast still wins.
+            var theme = (PresentationPreferences?.Startup ?? new UiPreferences()).ResolveTheme(System.Environment.GetEnvironmentVariable("YRL_THEME"))=="light"
+                ? "NodeThemeLight.xaml" : "NodeTheme.xaml";
+            // Resolve the palette from this product assembly, not from a host
+            // process that happens to instantiate App (native fixture/add-ins).
+            _nodeTheme = new ResourceDictionary { Source = new Uri("pack://application:,,,/Yrl.Client;component/" + theme, UriKind.Absolute) };
             Resources.MergedDictionaries.Add(_nodeTheme);
         }
     }
@@ -72,6 +83,8 @@ public partial class App : Application
             }
             return;
         }
+        PresentationPreferences=new UiPreferenceSession(_preferenceStore??UiPreferenceStore.Default());
+        PresentationPreferences.Startup.ApplyLanguage();
         ApplyTheme();
         SystemParameters.StaticPropertyChanged += OnSystemPreferenceChanged;
         var window = new MainWindow();

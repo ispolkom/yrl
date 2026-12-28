@@ -141,6 +141,22 @@ impl DiskManager {
         &self.limits
     }
 
+    pub(crate) fn start_expiry(self: &Arc<Self>) {
+        let manager = Arc::downgrade(self);
+        let interval = self.limits.partial_ttl.min(Duration::from_secs(60));
+        tokio::spawn(async move {
+            loop {
+                tokio::time::sleep(interval).await;
+                let Some(manager) = manager.upgrade() else { return };
+                match tokio::task::spawn_blocking(move || manager.expire()).await {
+                    Ok(Ok(())) => {}
+                    // Persistence faults remain fail-closed in the ledger.
+                    Ok(Err(_)) | Err(_) => return,
+                }
+            }
+        });
+    }
+
     pub fn reserve(
         self: &Arc<Self>,
         key: &[u8],
@@ -1075,6 +1091,28 @@ mod tests {
         m.expire().unwrap();
         assert!(m.state.lock().unwrap().records.contains_key(&r.token));
         drop(r);
+    }
+
+    #[tokio::test]
+    async fn retained_partial_expires_while_executor_is_idle() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut policy = limits();
+        policy.partial_ttl = Duration::from_secs(1);
+        let ledger = Arc::new(DiskManager::open(directory.path().join("ledger"), policy).unwrap());
+        let reservation = ledger.reserve(b"key", "alice", &target(directory.path()), b"sample", 10).unwrap();
+        let part = directory.path().join("sample.yrl-part");
+        let file = std::fs::File::create(&part).unwrap();
+        let token = hex::decode(reservation.token_hex()).unwrap();
+        assert_eq!(unsafe { libc::fsetxattr(file.as_raw_fd(), TAG.as_ptr().cast(), token.as_ptr().cast(), token.len(), 0) }, 0);
+        drop(file);
+        ledger.state.lock().unwrap().records.get_mut(&reservation.token).unwrap().touched = 0;
+        reservation.preserve();
+        ledger.start_expiry();
+        tokio::time::timeout(Duration::from_secs(4), async {
+            while part.exists() || !ledger.state.lock().unwrap().records.is_empty() {
+                tokio::time::sleep(Duration::from_millis(40)).await;
+            }
+        }).await.expect("idle executor should remove its expired partial and charge");
     }
 
     #[test]

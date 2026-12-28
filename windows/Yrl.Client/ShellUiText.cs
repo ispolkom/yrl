@@ -1,0 +1,65 @@
+namespace Yrl.Client;
+
+// Presentation strings only; does not change or initiate any operation.
+public static class ShellUiText
+{
+    public static string Startup => LocalUiText.T("Подготовка ключа устройства…", "Preparing device key…");
+    public static string Settings => LocalUiText.T("_Настройки", "_Settings");
+    public static string About => LocalUiText.T("_О программе", "_About");
+    public static string DesktopDemo => LocalUiText.T("Рабочий стол · локальное демо", "Desktop · local demo");
+    public static string LocalFiles => LocalUiText.T("Файлы на устройстве · без подключения", "On-device files · offline");
+    public static string LocalDigest => LocalUiText.T("Сравнить SHA-256 · локально", "Compare SHA-256 · offline");
+    public static string History => LocalUiText.T("История подключений", "Connection history");
+    public static string ProfileLabels => LocalUiText.T("Сохранённые профили", "Saved profiles");
+    public static string ConnectHeading => LocalUiText.T("Подключение к проверенному серверу", "Connect to a verified server");
+    public static string AdvancedConnection => LocalUiText.T("Дополнительные параметры · порты и ключи", "Advanced settings · ports and keys");
+    public static string TrustRequirement => LocalUiText.T("Для входа необходимы рабочий порт TCP и оба заранее проверенных ключа сервера.", "Sign-in requires a valid TCP port and both independently verified server keys.");
+    public static string DeviceKey => LocalUiText.T("Открытый ключ этого устройства", "Public key of this device");
+    public static string ServerAddress => LocalUiText.T("Адрес сервера", "Server address");
+    public static string AddressHint => LocalUiText.T("IP-адрес или DNS-имя", "IP address or DNS name");
+    public static string Udp => LocalUiText.T("UDP данные (0 = выкл.)", "UDP data (0 = off)");
+    public static string Spa => LocalUiText.T("UDP SPA (0 = выкл.)", "UDP SPA (0 = off)");
+    public static string GateKey => LocalUiText.T("Ключ Gatekeeper (64 шестнадцатеричных символа)", "Gatekeeper key (64 hex characters)");
+    public static string ExecutorKey => LocalUiText.T("Ключ Executor (64 шестнадцатеричных символа)", "Executor key (64 hex characters)");
+    public static string Account => LocalUiText.T("Учётная запись", "Account");
+    public static string Password => LocalUiText.T("Пароль", "Password");
+    public static string Probe => LocalUiText.T("Проверить шлюз", "Check Gatekeeper");
+    public static string SignIn => LocalUiText.T("Войти", "Sign in");
+    public static string Disconnect => LocalUiText.T("Отключиться", "Disconnect");
+    public static string ServerFiles => LocalUiText.T("_Файлы сервера", "_Server files");
+    public static string OpenTerminal => LocalUiText.T("Открыть терминал", "Open terminal");
+    public static string CloseTerminal => LocalUiText.T("Закрыть терминал", "Close terminal");
+    public static string TerminalPreview => LocalUiText.T("Предпросмотр терминала: текстовый вывод без перерисовки ANSI.", "Terminal preview: plain text, no ANSI redraw.");
+    public static string Rows => LocalUiText.T("_Строки", "_Rows");
+    public static string Columns => LocalUiText.T("_Столбцы", "_Columns");
+    public static string Resize => LocalUiText.T("Задать размер PTY", "Request PTY size");
+    public static string InputHint => LocalUiText.T("Введите строку и нажмите Enter", "Type a line and press Enter");
+    public static string Ready => LocalUiText.T("Готово", "Ready");
+    public static string DisconnectFirst => LocalUiText.T("Чтобы изменить адрес, порты или ключи, сначала отключитесь.", "Disconnect before changing address, ports or keys.");
+    public static string ProbeBoundary => LocalUiText.T("Проверка шлюза использует SPA и закреплённый ключ Gatekeeper. Ключ Executor проверяется при входе.", "Gateway check uses SPA and the pinned Gatekeeper key. The Executor key is checked at sign-in.");
+    public static string FilesTitle => LocalUiText.T("Файлы — YANDI Remote Link (YRL)", "Files — YANDI Remote Link (YRL)");
+    public static string FilesHeading => LocalUiText.T("Файлы", "Files");
+    public static string RemotePath => LocalUiText.T("_Путь на сервере", "_Server path");
+    public static string Home => LocalUiText.T("_Домой", "_Home");
+    public static string Up => LocalUiText.T("_Выше", "_Up");
+    public static string RefreshFiles => LocalUiText.T("_Обновить", "_Refresh");
+    public static string OpenFolder => LocalUiText.T("_Открыть папку", "_Open folder");
+    public static string Download => LocalUiText.T("_Скачать…", "_Download…");
+    public static string OnDevice => LocalUiText.T("На устройстве", "On device");
+    public static string ChooseFiles => LocalUiText.T("Выбрать _файлы…", "Choose _files…");
+    public static string ClearFiles => LocalUiText.T("_Очистить", "_Clear");
+    public static string SelectedLocal => LocalUiText.T("Выбранные локальные файлы", "Selected local files");
+    public static string FileName => LocalUiText.T("Имя", "Name");
+    public static string LocalPath => LocalUiText.T("Локальный путь", "Local path");
+    public static string NoLocalSelection => LocalUiText.T("Файлы не выбраны. Только просмотр выбора.", "No files selected. Selection preview only.");
+    public static string RemoteListing => LocalUiText.T("Содержимое каталога на сервере", "Server directory contents");
+    public static string FileType => LocalUiText.T("Тип", "Type");
+    public static string FileBytes => LocalUiText.T("Байт", "Bytes");
+    public static string SelectedPath => LocalUiText.T("Полный путь _выбранного элемента", "_Full path of selected item");
+    public static string SelectedPathAccess => LocalUiText.T("Полный путь выбранного элемента", "Full path of selected item");
+    public static string CurrentTransfer => LocalUiText.T("Текущая передача", "Current transfer");
+    public static string ServerToDevice => LocalUiText.T("Сервер → Устройство", "Server → Device");
+    public static string DownloadProgress => LocalUiText.T("Ход скачивания", "Download progress");
+    public static string CancelDownload => LocalUiText.T("Отменить _скачивание", "Cancel _download");
+    public static string CloseFiles => LocalUiText.T("_Закрыть", "_Close");
+}

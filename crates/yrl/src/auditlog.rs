@@ -52,13 +52,21 @@ impl Source {
     }
     /// the operations each part may report (a taken-over gatekeeper cannot write what only the broker could have seen)
     pub fn may_report(self, op: &str) -> bool {
+        #[cfg(all(test, target_os = "linux", feature = "lab-local-prepare"))]
+        if op == SOURCE_CLOSED_FIXTURE_OP {
+            return self == Source::Audit;
+        }
+        #[cfg(all(target_os = "linux", feature = "lab-installed-audit"))]
+        if op == INSTALLED_LAB_CLOSED_OP {
+            return self == Source::Audit;
+        }
         match self {
             Source::Gatekeeper => matches!(op, "enroll_guest" | "audit_degraded" | "spa_ok" | "spa_rejected" | "spa_error"),
             Source::Executor => matches!(op, "login" | "resume" | "session_open" | "session_close" | "exec" | "pty" | "file" | "fs" | "tunnel" | "denied" | "stepup_sudo" | "peer_refused" | "replay" | "lockout_tamper" | "audit_degraded" | "fido_credential_import" | "fido_credential_revoke"),
             Source::Broker => matches!(op, "stepup_root" | "broker_op" | "peer_refused" | "replay" | "lockout_tamper" | "global_root_off" | "audit_degraded" | "fido_credential_import" | "fido_credential_revoke"),
             Source::Owner => matches!(op, "unlock" | "enroll_open" | "enroll_decision" | "word_set" | "device_revoke" | "init" | "audit_degraded" | "update_prepare" | "update_activate" | "update_rollback" | "update_failed"),
             Source::Firewall => matches!(op, "firewall_open" | "firewall_close" | "firewall_refused" | "firewall_reset" | "peer_refused" | "audit_degraded"),
-            Source::Audit => matches!(op, "checkpoint" | "start" | "audit_degraded" | "repair"),
+            Source::Audit => matches!(op, "checkpoint" | "start" | "audit_degraded" | "repair" | "audit_ready"),
         }
     }
 }
@@ -74,8 +82,16 @@ pub enum Journal {
 
 impl Journal {
     pub fn of(op: &str) -> Journal {
+        #[cfg(all(test, target_os = "linux", feature = "lab-local-prepare"))]
+        if op == SOURCE_CLOSED_FIXTURE_OP {
+            return Journal::Security;
+        }
+        #[cfg(all(target_os = "linux", feature = "lab-installed-audit"))]
+        if op == INSTALLED_LAB_CLOSED_OP {
+            return Journal::Security;
+        }
         match op {
-            "peer_refused" | "lockout_tamper" | "unlock" | "enroll_open" | "enroll_decision" | "enroll_guest" | "word_set" | "device_revoke" | "fido_credential_import" | "fido_credential_revoke" | "global_root_off" | "replay" | "audit_degraded" | "repair" | "init" | "start" | "spa_ok" | "spa_rejected" | "spa_error" | "firewall_open" | "firewall_close" | "firewall_refused" | "firewall_reset" | "update_prepare" | "update_activate" | "update_rollback" | "update_failed" => Journal::Security,
+            "peer_refused" | "lockout_tamper" | "unlock" | "enroll_open" | "enroll_decision" | "enroll_guest" | "word_set" | "device_revoke" | "fido_credential_import" | "fido_credential_revoke" | "global_root_off" | "replay" | "audit_degraded" | "repair" | "init" | "start" | "spa_ok" | "spa_rejected" | "spa_error" | "firewall_open" | "firewall_close" | "firewall_refused" | "firewall_reset" | "update_prepare" | "update_activate" | "update_rollback" | "update_failed" | "audit_ready" => Journal::Security,
             _ => Journal::Ordinary,
         }
     }
@@ -98,6 +114,29 @@ pub const RESULT_ERROR: u8 = 2;
 pub const RESULT_LOCKED: u8 = 3;
 
 pub const FLAG_REPEAT: u8 = 1;
+
+/// Reserved in the existing update event payload, not a wire change.
+pub(crate) const MANAGED_UPDATE_TARGET_PREFIX: &str = "rev009:v1;";
+
+#[cfg(all(test, target_os = "linux", feature = "lab-local-prepare"))]
+pub(crate) const SOURCE_CLOSED_FIXTURE_OP: &str = "audit_closed_fixture";
+
+#[cfg(all(target_os = "linux", feature = "lab-installed-audit"))]
+pub(crate) const INSTALLED_LAB_CLOSED_OP: &str = "audit_closed_installed_lab";
+
+pub(crate) fn is_reserved_managed_update(event: &Event) -> bool {
+    #[cfg(all(target_os = "linux", feature = "lab-installed-audit"))]
+    if event.op == INSTALLED_LAB_CLOSED_OP {
+        return true;
+    }
+    #[cfg(all(test, target_os = "linux", feature = "lab-local-prepare"))]
+    if event.op == SOURCE_CLOSED_FIXTURE_OP {
+        return true;
+    }
+    event.op == "audit_ready" || (matches!(event.op.as_str(),
+        "update_prepare" | "update_activate" | "update_rollback" | "update_failed")
+        && event.target.starts_with(MANAGED_UPDATE_TARGET_PREFIX.as_bytes()))
+}
 
 /// what a part of the system reports (it does not choose the number, the time, the source, or the hashes)
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -353,14 +392,16 @@ fn verify_reader(reader: impl Read, journal: Journal, key: &impl Verify, head: O
 /// (where applicable) have been verified. A later fault still rejects the log.
 pub(crate) fn verify_reader_observing(
     reader: impl Read, journal: Journal, key: &impl Verify, head: Option<&[u8]>,
-    observe: impl FnMut(u64, Hash),
+    mut observe: impl FnMut(u64, Hash),
 ) -> io::Result<Report> {
-    verify_reader_detail(reader, journal, key, head, observe).map(|(report, _)| report)
+    verify_reader_detail(reader, journal, key, head, |record, hash| {
+        observe(record.seq, hash);
+    }).map(|(report, _)| report)
 }
 
 fn verify_reader_detail(
     mut reader: impl Read, journal: Journal, key: &impl Verify, head: Option<&[u8]>,
-    mut observe: impl FnMut(u64, Hash),
+    mut observe: impl FnMut(&Record, Hash),
 ) -> io::Result<(Report, Option<(u64, Hash)>)> {
     let mut rep = Report { records: 0, checkpoints: 0, sealed: None, unsealed: 0, last: None, fault: None };
     let head_claim = match head {
@@ -433,7 +474,7 @@ fn verify_reader_detail(
         }
         last_hash_before_cp = Some((rec.seq, prev));
         rep.last = Some((rec.seq, prev));
-        observe(rec.seq, prev);
+        observe(&rec, prev);
         expect += 1;
     }
     if let Some((hs, hh)) = head_claim {
@@ -542,21 +583,30 @@ fn verify_published_prefix_observing(
     head_path: &Path,
     journal: Journal,
     key: &impl Verify,
-    observe: impl FnMut(u64, Hash),
+    observe: impl FnMut(&Record, Hash),
 ) -> Result<Option<PublishedCheckpointPrefix>> {
     let file = crate::auditsegments::open_optional_file(path)?;
     let head = crate::auditsegments::read_optional_head(head_path)?;
-    let (report, verified_head) = match file {
-        Some(file) => verify_reader_detail(BufReader::new(file), journal, key, head.as_deref(), observe),
-        None => verify_reader_detail(&[][..], journal, key, head.as_deref(), observe),
-    }.context("reading Audit checkpoint prefix")?;
+    match file {
+        Some(file) => verify_prefix_reader(BufReader::new(file), journal, key, head.as_deref(), observe),
+        None => verify_prefix_reader(&[][..], journal, key, head.as_deref(), observe),
+    }.map(|(_, prefix)| prefix)
+}
+
+pub(crate) fn verify_prefix_reader(
+    reader: impl Read, journal: Journal, key: &impl Verify, head: Option<&[u8]>,
+    observe: impl FnMut(&Record, Hash),
+) -> Result<(Report, Option<PublishedCheckpointPrefix>)> {
+    let (report, verified_head) = verify_reader_detail(reader, journal, key, head, observe)
+        .context("reading Audit checkpoint prefix")?;
     if let Some(fault) = report.fault {
         bail!("Audit checkpoint prefix cannot be verified: {fault:?}");
     }
-    Ok(report.sealed.zip(verified_head).map(|(checkpoint, head)| {
+    let prefix = report.sealed.zip(verified_head).map(|(checkpoint, head)| {
         let (last_seq, last_hash) = if checkpoint.0 <= head.0 { checkpoint } else { head };
         PublishedCheckpointPrefix { journal, last_seq, last_hash }
-    }))
+    });
+    Ok((report, prefix))
 }
 
 /// Exact record location within one independently selected Audit segment.
@@ -591,10 +641,120 @@ pub fn verify_published_record(
     sequence: u64,
     record_hash: &Hash,
 ) -> Result<Option<PublishedRecordProof>> {
+    verify_published_record_matching(path, head_path, journal, key, sequence, record_hash, |_| true)
+}
+
+/// Expected event as persisted, after any producer or Audit normalization.
+/// Construct this from independent intent; do not reconstruct it from the
+/// same record being checked.
+pub struct ExpectedPublishedEvent<'a> {
+    pub sequence: u64,
+    pub record_hash: Hash,
+    pub source: Source,
+    pub event: &'a Event,
+}
+
+/// The expected contents matched, not only the chain position.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PublishedEventProof(PublishedRecordProof);
+
+impl PublishedEventProof {
+    pub fn location(&self) -> (Journal, u64, Hash) {
+        self.0.location()
+    }
+
+    pub fn covered_through(&self) -> (u64, Hash) {
+        self.0.covered_through()
+    }
+}
+
+/// Checks an exact event (not a checkpoint), including the responsible
+/// source and every persisted event field, in one verified checkpoint prefix.
+/// This read-only result is segment-local. As with `verify_published_record`,
+/// it does not select a segment, establish signer trust or prove a generation,
+/// transaction freshness, IPC acceptance, or power-loss durability.
+pub fn verify_published_event(
+    path: &Path,
+    head_path: &Path,
+    journal: Journal,
+    key: &impl Verify,
+    expected: &ExpectedPublishedEvent<'_>,
+) -> Result<Option<PublishedEventProof>> {
+    let file = crate::auditsegments::open_optional_file(path)?;
+    let head = crate::auditsegments::read_optional_head(head_path)?;
+    match file {
+        Some(file) => verify_event_reader(BufReader::new(file), journal, key, head.as_deref(), expected),
+        None => verify_event_reader(&[][..], journal, key, head.as_deref(), expected),
+    }.map(|(_, proof)| proof)
+}
+
+pub(crate) fn verify_event_reader(
+    reader: impl Read, journal: Journal, key: &impl Verify, head: Option<&[u8]>,
+    expected: &ExpectedPublishedEvent<'_>,
+) -> Result<(Report, Option<PublishedEventProof>)> {
     let mut matched = false;
-    let prefix = verify_published_prefix_observing(path, head_path, journal, key, |seq, hash| {
-        if seq == sequence {
-            matched = &hash == record_hash;
+    let (report, prefix) = verify_prefix_reader(reader, journal, key, head, |record, hash| {
+        if record.seq == expected.sequence {
+            matched = hash == expected.record_hash && record.kind == KIND_EVENT
+                && record.source == expected.source && &record.ev == expected.event;
+        }
+    })?;
+    let proof = prefix.filter(|p| matched && expected.sequence <= p.last_seq).map(|prefix| {
+        PublishedEventProof(PublishedRecordProof {
+            prefix, sequence: expected.sequence, record_hash: expected.record_hash,
+        })
+    });
+    Ok((report, proof))
+}
+
+/// Search one snapshot for the independently known source and exact
+/// normalized event when the local sequence/hash were never acknowledged.
+pub(crate) fn resolve_event_reader(
+    reader: impl Read,
+    journal: Journal,
+    key: &impl Verify,
+    head: Option<&[u8]>,
+    source: Source,
+    expected: &Event,
+) -> Result<(Report, Option<PublishedEventProof>)> {
+    let mut matched = None;
+    let mut observed_identity = false;
+    let mut ambiguous = false;
+    let (report, prefix) = verify_prefix_reader(reader, journal, key, head, |record, hash| {
+        if record.kind == KIND_EVENT && record.source == source
+            && record.ev.session == expected.session && record.ev.request_id == expected.request_id
+            && record.ev.op == expected.op
+        {
+            if observed_identity || &record.ev != expected {
+                ambiguous = true;
+            } else {
+                matched = Some((record.seq, hash));
+            }
+            observed_identity = true;
+        }
+    })?;
+    let proof = prefix.and_then(|prefix| {
+        let (sequence, record_hash) = matched?;
+        (!ambiguous && sequence <= prefix.last_seq).then_some(PublishedEventProof(
+            PublishedRecordProof { prefix, sequence, record_hash },
+        ))
+    });
+    Ok((report, proof))
+}
+
+fn verify_published_record_matching(
+    path: &Path,
+    head_path: &Path,
+    journal: Journal,
+    key: &impl Verify,
+    sequence: u64,
+    record_hash: &Hash,
+    matches: impl Fn(&Record) -> bool,
+) -> Result<Option<PublishedRecordProof>> {
+    let mut matched = false;
+    let prefix = verify_published_prefix_observing(path, head_path, journal, key, |record, hash| {
+        if record.seq == sequence {
+            matched = &hash == record_hash && matches(record);
         }
     })?;
     Ok(prefix.filter(|p| matched && sequence <= p.last_seq).map(|p| PublishedRecordProof {
@@ -726,6 +886,58 @@ mod reader_tests {
         std::fs::write(&log, &incomplete).unwrap();
         assert!(check().unwrap_err().to_string().contains("DamagedTail"));
         assert!(verify_record(0, &h0).is_err(), "later fault invalidates earlier hit");
+    }
+
+    #[test]
+    fn published_event_binds_exact_contents_and_source_under_common_checkpoint() {
+        let sk = SigningKey::from_bytes(&[72; 32]);
+        let key = sk.verifying_key();
+        let journal = Journal::Security;
+        let temp = tempfile::tempdir().unwrap();
+        let log = temp.path().join("journal.log");
+        let head = temp.path().join("journal.head");
+        let expected = Event::new("update_activate", LEVEL_NONE, RESULT_OK)
+            .target("release=42").request(17);
+        let rec = Record {
+            kind: KIND_EVENT, journal, source: Source::Owner, seq: 0, time: 0,
+            flags: 0, ev: expected.clone(), extra: vec![],
+        };
+        let (first, h0) = frame(&rec, &[0; 32]).unwrap();
+        let seal = |seq, previous: &Hash| Record {
+            kind: KIND_CHECKPOINT, journal, source: Source::Audit, seq, time: 0, flags: 0,
+            ev: Event::new("checkpoint", LEVEL_NONE, RESULT_OK),
+            extra: sk.sign_bytes(&checkpoint_message(journal, seq - 1, previous)).unwrap(),
+        };
+        let cp = seal(1, &h0);
+        let (second, h1) = frame(&cp, &h0).unwrap();
+        let (third, _) = frame(&seal(2, &h1), &h1).unwrap();
+        let bytes = [first, second, third].concat();
+        std::fs::write(&log, &bytes).unwrap();
+        let verify = |sequence, record_hash, source, event: &Event| {
+            verify_published_event(&log, &head, journal, &key, &ExpectedPublishedEvent {
+                sequence, record_hash, source, event,
+            })
+        };
+        assert!(verify(0, h0, Source::Owner, &expected).unwrap().is_none(), "no head");
+        std::fs::write(&head, make_head(journal, 1, &h1, &sk)).unwrap();
+        let proof = verify(0, h0, Source::Owner, &expected).unwrap().unwrap();
+        assert_eq!(proof.location(), (journal, 0, h0));
+        assert_eq!(proof.covered_through(), (1, h1));
+        for other in [
+            expected.clone().target("release=43"),
+            expected.clone().request(18),
+            Event { result: RESULT_DENIED, ..expected.clone() },
+            Event { op: "update_rollback".into(), ..expected.clone() },
+            Event { cap: vec![42], ..expected.clone() },
+        ] {
+            assert!(verify(0, h0, Source::Owner, &other).unwrap().is_none(), "same locus is not same event");
+        }
+        assert!(verify(0, h0, Source::Executor, &expected).unwrap().is_none(), "source is bound");
+        assert!(verify(0, h1, Source::Owner, &expected).unwrap().is_none(), "chain hash is bound");
+        assert!(verify_published_record(&log, &head, journal, &key, 1, &h1).unwrap().is_some());
+        assert!(verify(1, h1, Source::Audit, &cp.ev).unwrap().is_none(), "a checkpoint is not an event");
+        std::fs::write(&log, &bytes[..bytes.len()-1]).unwrap();
+        assert!(verify(0, h0, Source::Owner, &expected).is_err(), "later fault invalidates a hit");
     }
 
     #[test]

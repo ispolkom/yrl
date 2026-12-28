@@ -1,0 +1,36 @@
+<resources>
+    <string name="local_desktop_title">YANDI Remote Link\nДемонстрация рабочего стола</string>
+    <string name="local_desktop_offline">Нет подключения · Только локальная иллюстрация</string>
+    <string name="local_desktop_boundary">Только искусственный образец. Захват экрана, удалённый ввод и буфер обмена недоступны.</string>
+    <string name="local_desktop_stop">Остановить демонстрацию</string>
+    <string name="local_desktop_start">Показать демонстрацию</string>
+    <string name="local_desktop_shown">Иллюстрация показана</string>
+    <string name="local_desktop_stopped">Демонстрация остановлена</string>
+    <string name="local_desktop_aspect">Пропорции образца %1$s</string>
+    <string name="local_desktop_description">%1$s. Встроенный синтетический образец. Пропорции %2$s.</string>
+    <string name="local_desktop_canvas">YRL · ТЕСТОВЫЙ МАКЕТ</string>
+    <string name="local_desktop_sample">СИНТЕТИЧЕСКИЙ МАКЕТ · %1$d × %2$d</string>
+    <string name="local_desktop_view_only">Только просмотр</string>
+    <string name="local_desktop_interaction_active">Локальное взаимодействие активно</string>
+    <string name="local_desktop_interaction_enable">Включить локальное взаимодействие</string>
+    <string name="local_desktop_interaction_disable">Прекратить локальное взаимодействие</string>
+    <string name="local_desktop_note">Только искусственная заметка (до 256 символов)</string>
+    <string name="local_desktop_event_single">Одиночное касание</string>
+    <string name="local_desktop_event_double">Двойное касание</string>
+    <string name="local_desktop_event_long">Длительное нажатие</string>
+    <string name="local_desktop_event_pointer">Указатель перемещён</string>
+    <string name="local_desktop_event_drag">Тестовый объект перемещён</string>
+    <string name="local_desktop_event_scroll">Тестовая панель прокручена</string>
+    <string name="local_desktop_event_zoom">Масштаб изменён</string>
+    <string name="local_desktop_event_pan">Область просмотра перемещена</string>
+    <string name="local_desktop_event_note">Тестовая заметка изменена</string>
+    <string name="local_desktop_scale">Масштаб %1$d%%</string>
+    <string name="local_desktop_actions">Действия макета · только локально</string>
+    <string name="local_desktop_create_folder">Создать искусственную папку</string>
+    <string name="local_desktop_copy_shape">Копировать объект (только в макете)</string>
+    <string name="local_desktop_paste_shape">Вставить искусственную копию</string>
+    <string name="local_desktop_event_folder">Искусственная папка создана</string>
+    <string name="local_desktop_event_copied">Объект скопирован в памяти</string>
+    <string name="local_desktop_event_pasted">Искусственная копия размещена</string>
+    <string name="local_desktop_event_unavailable">Нет места или выбора в локальном макете</string>
+</resources>

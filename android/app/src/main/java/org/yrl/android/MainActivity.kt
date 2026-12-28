@@ -4,11 +4,15 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.content.Intent
 import android.net.Uri
+import android.provider.DocumentsContract
 import android.provider.OpenableColumns
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.text.Editable
+import android.text.InputFilter
+import android.text.TextWatcher
 import android.view.Gravity
 import android.view.View
 import android.view.KeyEvent
@@ -18,6 +22,7 @@ import com.termux.terminal.TerminalEmulator
 import com.termux.terminal.TerminalOutput
 import com.termux.terminal.TerminalSession
 import com.termux.terminal.TerminalSessionClient
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.nio.charset.StandardCharsets
@@ -25,7 +30,12 @@ import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
 /** Foreground-only client shell. Work and native calls run off the UI thread. */
-class MainActivity : Activity() {
+class MainActivity : PresentationActivity() {
+    private companion object {
+        val transferCacheLock = Any()
+        var transferCacheChecked = false
+    }
+
     private val worker = Executors.newSingleThreadExecutor()
     private val ui = Handler(Looper.getMainLooper())
     private val alive = AtomicBoolean(true)
@@ -34,15 +44,26 @@ class MainActivity : Activity() {
     private lateinit var body: LinearLayout
     private lateinit var panelRoot: LinearLayout
     @Volatile private var handle = 0L
-    @Volatile private var terminal = 0L
+    @Volatile private var uploadSession = 0L
+    private val terminalOpens = TerminalOpenOwner()
+    private val terminalResizes = TerminalResizeOwner()
+    private var terminal = 0L
     private var emulator: TerminalEmulator? = null
     private var terminalView: RemoteTerminalView? = null
+    private var terminalStatusView: TextView? = null
     private var terminalPolling = false
     private var desiredRows = 24
     private var desiredCols = 80
-    private var selected = -1
+    private val sessionOwner = SessionOwner()
     private val pickerGate = DocumentPickerGate()
     private val verifiedDownloads = VerifiedDownloadGate()
+    private var treeExportRequest: Int? = null
+    private val downloadCheckpoint by lazy { DownloadCheckpoint(this) }
+    @Volatile private var transferCheckpoint: DownloadCheckpoint.Saved? = null
+    private val transferNote by lazy { RemoteTransferNote(this) }
+    private var noteScope: String? = null
+    private var transferNoteScope: String? = null
+    private var lastTransferResult: String? = null
     private val transferRegistration = Any()
     private var preparingTransfer = false
     private var isDark = true
@@ -62,34 +83,41 @@ class MainActivity : Activity() {
         importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         setImageResource(R.drawable.yandi_mark)
     }
-    private var diagnostic = "Ready"
+    private var diagnostic = ""
     @Volatile private var transfer = 0L
     @Volatile private var transferTemp: File? = null
     private val transferCancelled = AtomicBoolean(false)
     private var transferStatusView: TextView? = null
-    private var ctrlNext = false
-    private var altNext = false
+    private var transferProgressView: ProgressBar? = null
+    private val modifiers = OneShotTerminalModifiers()
     private var remoteDir: ByteArray? = null
     private var fileViewGeneration = 0
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        // The system owns the starting window. Restore the normal UI theme before inflation.
-        setTheme(android.R.style.Theme_Material_Light_NoActionBar)
+        // The system owns the starting window. PresentationActivity restores
+        // the saved process-wide UI theme before inflating any controls.
+        isDark = AndroidPresentationSession.state(this).dark
         super.onCreate(savedInstanceState)
+        // All JNI transfers run in this app process. Before the first transfer
+        // of a new process, no writer can own the old cache files.
+        worker.execute { recoverTransferCache(); downloadCheckpoint.recover() }
+        diagnostic = getString(R.string.main_ready)
         store = SecureStore(this)
         try { state = store.load() } catch (_: Exception) {
-            AlertDialog.Builder(this).setTitle("Local state unavailable")
-                .setMessage("Keystore state could not be opened. No key or pin has been replaced. Re-enrollment may be required.")
-                .setPositiveButton("Close") { _, _ -> finish() }.show()
+            AlertDialog.Builder(this).setTitle(getString(R.string.main_local_state))
+                .setMessage(getString(R.string.main_keystore_unavailable))
+                .setPositiveButton(getString(R.string.main_close)) { _, _ -> finish() }.show()
             return
         }
-        isDark = getPreferences(0).getBoolean("dark", true)
         showServers()
     }
     private fun panel(title: String, scrollBody: Boolean = true) {
         fileViewGeneration++
+        modifiers.clear()
         terminalView = null
+        terminalStatusView = null
         transferStatusView = null
+        transferProgressView = null
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(pageColor) }
         panelRoot = root
         val bar = LinearLayout(this).apply {
@@ -111,7 +139,7 @@ class MainActivity : Activity() {
             })
         }
         bar.addView(heading)
-        val home = Button(this).apply { text = "Servers"; setOnClickListener { showServers() } }
+        val home = Button(this).apply { text = getString(R.string.main_servers); setOnClickListener { showServers() } }
         bar.addView(home); root.addView(bar)
         body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(20, 8, 20, 20) }
         val content = if (scrollBody) ScrollView(this).apply { addView(body) } else body
@@ -119,91 +147,276 @@ class MainActivity : Activity() {
         setContentView(root)
     }
     private fun label(s: String): TextView = TextView(this).apply { text = s; textSize = 15f; setTextColor(captionColor); setPadding(0, 12, 0, 8); body.addView(this) }
-    private fun button(s: String, action: () -> Unit) { body.addView(Button(this).apply { text = s; setOnClickListener { action() } }, LinearLayout.LayoutParams(-1, -2)) }
+    private fun button(s: String, action: () -> Unit): Button =
+        Button(this).apply {
+            text = s
+            setOnClickListener { action() }
+            body.addView(this, LinearLayout.LayoutParams(-1, -2))
+        }
     private fun field(hint: String, value: String = "", password: Boolean = false): EditText {
         label(hint)
         val e = EditText(this).apply { setSingleLine(true); setTextColor(brandHeadingColor); setText(value); if (password) inputType = 129 }
         body.addView(e); return e
     }
     private fun message(s: String) = Toast.makeText(this, s, Toast.LENGTH_SHORT).show()
+    private var favoritesOnly = false
+    private var profileSearch = "" // ephemeral, not stored with connection data
     private fun profiles() = state.getJSONArray("profiles")
     private fun profile(i: Int) = profiles().getJSONObject(i)
     private fun save() { store.save(state) }
+    private fun favorite(p: JSONObject) = p.opt("favorite") == true
+
+    // Replace only the local profile list. Failure must not leave the displayed
+    // order, selection or saved profile metadata changed in memory.
+    private fun updateProfiles(updated: JSONArray): Boolean {
+        val original = profiles()
+        state.put("profiles", updated)
+        return try {
+            save()
+            true
+        } catch (_: Exception) {
+            state.put("profiles", original)
+            message(getString(R.string.main_profile_save_failed))
+            false
+        }
+    }
+
+    private fun profileListWith(index: Int, replacement: JSONObject?): JSONArray {
+        val next = JSONArray()
+        for (i in 0 until profiles().length()) {
+            if (i != index) next.put(profile(i))
+            else if (replacement != null) next.put(replacement)
+        }
+        if (index < 0 && replacement != null) next.put(replacement)
+        return next
+    }
+    private fun profileIds() = (0 until profiles().length()).map { profile(it).optString("ui_id") }
+
+    private fun history(): List<SavedConnectionEvent> {
+        val raw = state.optJSONArray("connection_history") ?: return emptyList()
+        return (maxOf(0, raw.length() - SavedConnectionHistory.LIMIT) until raw.length()).mapNotNull { i ->
+            val item = raw.optJSONObject(i) ?: return@mapNotNull null
+            val time = when (val value = item.opt("time")) {
+                is Long -> value
+                is Int -> value.toLong()
+                else -> return@mapNotNull null
+            }
+            SavedConnectionEvent(item.optString("profile_id"), time).takeIf(SavedConnectionHistory::valid)
+        }
+    }
+
+    private fun freshProfileId(): String {
+        val used = profileIds().toSet() + history().map { it.profileId }
+        return generateSequence { java.util.UUID.randomUUID().toString().replace("-", "") }
+            .first { it !in used }
+    }
+
+    private fun saveHistory(entries: List<SavedConnectionEvent>, nextProfiles: JSONArray = profiles()): Boolean {
+        val originalProfiles = profiles()
+        val originalHistory = state.opt("connection_history")
+        val encoded = JSONArray()
+        entries.forEach { encoded.put(JSONObject().put("profile_id", it.profileId).put("time", it.timestampMillis)) }
+        state.put("profiles", nextProfiles)
+        state.put("connection_history", encoded)
+        return try {
+            save()
+            true
+        } catch (_: Exception) {
+            state.put("profiles", originalProfiles)
+            if (originalHistory == null) state.remove("connection_history") else state.put("connection_history", originalHistory)
+            message(getString(R.string.main_history_save_failed))
+            false
+        }
+    }
+
+    // Only the existing locally accepted success result calls this method.
+    // A failure to retain optional metadata must not change the live session.
+    private fun recordAcceptedConnection(index: Int) {
+        try {
+            val current = profile(index)
+            val id = SavedConnectionHistory.retainedId(profileIds(), index, true) ?: freshProfileId()
+            val timestamp = System.currentTimeMillis()
+            val event = SavedConnectionEvent(id, timestamp)
+            if (!SavedConnectionHistory.valid(event)) {
+                message(getString(R.string.main_history_save_failed))
+                return
+            }
+            val updated = JSONObject(current.toString()).put("ui_id", id)
+            saveHistory(SavedConnectionHistory.append(history(), event), profileListWith(index, updated))
+        } catch (_: Exception) {
+            message(getString(R.string.main_history_save_failed))
+        }
+    }
+
+    private fun showHistory() {
+        panel(getString(R.string.main_history))
+        label(getString(R.string.main_history_privacy))
+        val entries = history()
+        if (entries.isEmpty()) label(getString(R.string.main_history_empty))
+        val ids = profileIds()
+        val format = java.text.DateFormat.getDateTimeInstance(
+            java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT, resources.configuration.locales[0]
+        )
+        for (event in entries.asReversed()) {
+            val name = SavedConnectionHistory.resolve(ids, event.profileId)?.let { profile(it).getString("name") }
+                ?: getString(R.string.main_history_unknown)
+            label(getString(R.string.main_history_row, name, format.format(java.util.Date(event.timestampMillis))))
+        }
+        if (entries.isNotEmpty()) button(getString(R.string.main_history_clear)) {
+            AlertDialog.Builder(this).setMessage(getString(R.string.main_history_confirm_clear))
+                .setNegativeButton(getString(R.string.main_cancel), null)
+                .setPositiveButton(getString(R.string.main_history_clear)) { _, _ ->
+                    if (saveHistory(emptyList())) showHistory()
+                }.show()
+        }
+    }
+
     private fun hex(bytes: ByteArray) = bytes.joinToString("") { "%02x".format(it) }
     private fun validPin(s: String) = s.length == 64 && s.all { it in "0123456789abcdefABCDEF" }
     private fun port(s: String, optional: Boolean) = s.toIntOrNull()?.takeIf { it in (if (optional) 0 else 1)..65535 }
 
     private fun showServers() {
-        panel("Servers")
-        if (handle != 0L && selected in 0 until profiles().length()) button("Active session") { showSession() }
-        if (state.optString("identity").isEmpty()) {
-            label("This device has no YRL identity. Generate it, then authorize its public key through the existing server enrollment procedure.")
-            button("Generate device identity") {
+        panel(getString(R.string.main_servers))
+        if (sessionOwner.active != null) button(getString(R.string.main_active_session)) { showSession() }
+        if (sessionOwner.connecting) label(getString(R.string.main_signing_in))
+        if (!NativeBridge.available) {
+            label(getString(R.string.main_native_component_unavailable))
+        } else if (state.optString("identity").isEmpty()) {
+            label(getString(R.string.main_no_identity))
+            button(getString(R.string.main_generate_identity)) {
                 val secret = NativeBridge.generateIdentity()
                 try { state.put("identity", hex(secret)); save(); showServers() } finally { secret.fill(0) }
             }
         } else {
             val secret = hexToBytes(state.getString("identity"))
-            val pub = try { NativeBridge.publicKey(secret)?.let { hex(it) } ?: "unavailable" } finally { secret.fill(0) }
-            label("Device public key: $pub")
+            val pub = try { NativeBridge.publicKey(secret)?.let { hex(it) } ?: getString(R.string.main_public_key_unavailable) } finally { secret.fill(0) }
+            label(getString(R.string.main_device_key, pub))
         }
-        for (i in 0 until profiles().length()) {
-            val p = profile(i)
-            button("${p.getString("name")}  ·  ${p.getString("host")}") { selected = i; showProfile(i) }
+        button(getString(if (favoritesOnly) R.string.main_all_servers else R.string.main_favorite_servers)) {
+            favoritesOnly = !favoritesOnly
+            showServers()
         }
-        button("Add server") { showEdit(-1) }
-        if (handle != 0L) button("Active session") { showSession() }
-        button("Security settings") { showSecurity() }
-        button("Diagnostics") { showDiagnostics() }
+        val search = EditText(this).apply {
+            setSingleLine(true)
+            setTextColor(brandHeadingColor)
+            setHintTextColor(captionColor)
+            hint = getString(R.string.main_profile_search)
+            filters = arrayOf(InputFilter.LengthFilter(128))
+            setText(profileSearch)
+        }
+        body.addView(search, LinearLayout.LayoutParams(-1, -2))
+        val results = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        body.addView(results, LinearLayout.LayoutParams(-1, -2))
+        fun renderProfileResults() {
+            results.removeAllViews()
+            val snapshot = (0 until profiles().length()).map(::profile)
+            val visible = SavedServerPresentation.indices(snapshot.map(::favorite), favoritesOnly,
+                snapshot.map { it.getString("name") }, profileSearch)
+            if (visible.isEmpty()) results.addView(TextView(this).apply {
+                setTextColor(captionColor)
+                setPadding(0, dp(12), 0, dp(8))
+                accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+                setText(if (profileSearch.isNotBlank()) R.string.main_profile_search_empty
+                    else if (favoritesOnly) R.string.main_no_favorites else R.string.main_no_saved_servers)
+            })
+            for (i in visible) {
+                val p = snapshot[i]
+                results.addView(Button(this).apply {
+                    text = getString(if (favorite(p)) R.string.main_favorite_profile_row else R.string.main_profile_row,
+                        p.getString("name"), p.getString("host"))
+                    setOnClickListener { if (i < profiles().length() && profile(i) === p) showProfile(i) }
+                }, LinearLayout.LayoutParams(-1, -2))
+            }
+        }
+        renderProfileResults()
+        search.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
+            override fun afterTextChanged(s: Editable?) {
+                profileSearch = s?.toString().orEmpty()
+                renderProfileResults()
+            }
+        })
+        if (!sessionOwner.busy) button(getString(R.string.main_add_server)) { showEdit(-1) }
+        button(getString(R.string.main_history)) { showHistory() }
+        button(getString(R.string.local_files_entry)) { startActivity(Intent(this, LocalFilePreviewActivity::class.java)) }
+        button(getString(R.string.main_desktop_demo)) { startActivity(Intent(this, LocalDesktopPreviewActivity::class.java)) }
+        button(getString(R.string.main_digest)) { startActivity(Intent(this, LocalDigestComparisonActivity::class.java)) }
+        button(getString(R.string.main_appearance_settings)) { showAppearanceSettings() }
+        button(getString(R.string.main_security_settings)) { showSecurity() }
+        button(getString(R.string.main_diagnostics)) { showDiagnostics() }
         button(getString(R.string.yrl_about_title)) { showAbout() }
     }
     private fun showEdit(index: Int) {
+        if (sessionOwner.busy) { message(getString(R.string.main_end_current)); return }
         val p = if (index >= 0) profile(index) else JSONObject()
-        panel(if (index >= 0) "Edit server" else "Add server")
-        val name = field("Name", p.optString("name"))
-        val host = field("IP address or domain", p.optString("host"))
-        val tcp = field("TCP work port", p.optInt("tcp", 0).takeIf { it > 0 }?.toString() ?: "")
-        val udp = field("UDP work port (0 disables)", p.optInt("udp", 0).toString())
-        val spa = field("SPA port (0 disables)", p.optInt("spa", 0).toString())
-        val gate = field("Pinned Gatekeeper X25519 public key · 64 hex", p.optString("gate"))
-        val executor = field("Pinned Executor X25519 public key · 64 hex", p.optString("executor"))
-        label("Copy both keys from an independently verified server record. Changes are never accepted automatically.")
-        button("Save profile") {
+        panel(if (index >= 0) getString(R.string.main_edit_server) else getString(R.string.main_add_server))
+        val name = field(getString(R.string.main_name), p.optString("name"))
+        val host = field(getString(R.string.main_host), p.optString("host"))
+        val tcp = field(getString(R.string.main_tcp), p.optInt("tcp", 0).takeIf { it > 0 }?.toString() ?: "")
+        val udp = field(getString(R.string.main_udp), p.optInt("udp", 0).toString())
+        val spa = field(getString(R.string.main_spa), p.optInt("spa", 0).toString())
+        val gate = field(getString(R.string.main_gate_pin), p.optString("gate"))
+        val executor = field(getString(R.string.main_executor_pin), p.optString("executor"))
+        label(getString(R.string.main_verified_keys))
+        button(getString(R.string.main_save_profile)) {
+            if (sessionOwner.busy) { message(getString(R.string.main_end_current)); return@button }
             val h = host.text.toString().trim()
             val t = port(tcp.text.toString(), false); val u = port(udp.text.toString(), true); val s = port(spa.text.toString(), true)
             val g = gate.text.toString().lowercase(); val e = executor.text.toString().lowercase()
-            if (name.text.isBlank() || h.isEmpty() || h.length > 253 || h.any { it.isWhitespace() || it == '/' } || t == null || u == null || s == null || !validPin(g) || !validPin(e)) { message("Check address, ports and both keys"); return@button }
+            if (name.text.isBlank() || h.isEmpty() || h.length > 253 || h.any { it.isWhitespace() || it == '/' } || t == null || u == null || s == null || !validPin(g) || !validPin(e)) { message(getString(R.string.main_check_settings)); return@button }
             val updated = JSONObject().put("name", name.text.toString()).put("host", h).put("tcp", t).put("udp", u).put("spa", s).put("gate", g).put("executor", e)
-            if (index >= 0) profiles().put(index, updated) else profiles().put(updated)
-            save(); showServers()
+            if (index >= 0 && favorite(p)) updated.put("favorite", true)
+            val sameRoute = index >= 0 && listOf("host", "tcp", "udp", "spa", "gate", "executor").all { p.opt(it) == updated.opt(it) }
+            val id = SavedConnectionHistory.retainedId(profileIds(), index, sameRoute) ?: freshProfileId()
+            updated.put("ui_id", id)
+            if (updateProfiles(profileListWith(index, updated))) {
+                favoritesOnly = false
+                showServers()
+            }
         }
     }
     private fun showProfile(index: Int) {
         val p = profile(index); panel(p.getString("name"))
         label("${p.getString("host")}:${p.getInt("tcp")}")
-        label("Gatekeeper: ${p.getString("gate")}")
-        label("Executor: ${p.getString("executor")}")
-        button(if (handle != 0L && selected == index) "Active session" else "Connect") {
-            if (handle != 0L) { if (selected == index) showSession() else message("Disconnect the active session first") }
-            else showConnect(index)
+        label(getString(R.string.main_gate_display, p.getString("gate")))
+        label(getString(R.string.main_executor_display, p.getString("executor")))
+        when {
+            sessionOwner.active?.index == index -> button(getString(R.string.main_active_session)) { showSession() }
+            sessionOwner.connecting -> label(getString(R.string.main_signing_in))
+            sessionOwner.active != null -> label(getString(R.string.main_disconnect_first))
+            !NativeBridge.available -> label(getString(R.string.main_native_component_unavailable))
+            state.optString("identity").isEmpty() -> label(getString(R.string.main_enroll_first))
+            else -> button(getString(R.string.main_connect)) { showConnect(index) }
         }
-        button("Edit") { showEdit(index) }
-        button("Delete profile") {
-            AlertDialog.Builder(this).setMessage("Delete this profile and its pins?").setNegativeButton("Cancel", null).setPositiveButton("Delete") { _, _ ->
-                if (handle != 0L) disconnect()
-                profiles().remove(index); save(); showServers()
-            }.show()
+        // Keep indices and displayed identity stable until the attempt/session ends.
+        if (!sessionOwner.busy) {
+            button(getString(if (favorite(p)) R.string.main_remove_favorite else R.string.main_add_favorite)) {
+                if (!sessionOwner.busy) {
+                    val updated = JSONObject(profile(index).toString())
+                    updated.put("favorite", !favorite(updated))
+                    if (updateProfiles(profileListWith(index, updated))) showProfile(index)
+                }
+            }
+            button(getString(R.string.main_edit)) { showEdit(index) }
+            button(getString(R.string.main_delete_profile)) {
+                AlertDialog.Builder(this).setMessage(getString(R.string.main_confirm_delete)).setNegativeButton(getString(R.string.main_cancel), null).setPositiveButton(getString(R.string.main_delete)) { _, _ ->
+                    if (!sessionOwner.busy && updateProfiles(profileListWith(index, null))) showServers()
+                }.show()
+            }
         }
     }
     private fun showConnect(index: Int) {
-        if (handle != 0L) { showSession(); return }
-        if (state.optString("identity").isEmpty()) { message("Generate and enroll a device identity first"); return }
-        selected = index; panel("Connect · ${profile(index).getString("name")}")
-        val account = field("Account")
-        val password = field("Password", password = true)
-        button("Authenticate") {
-            if (account.text.isBlank()) { message("Enter account"); return@button }
-            val p = profile(index)
+        if (!NativeBridge.available) { message(getString(R.string.main_native_component_unavailable)); return }
+        if (sessionOwner.busy) { message(getString(R.string.main_end_current)); return }
+        if (state.optString("identity").isEmpty()) { message(getString(R.string.main_enroll_first)); return }
+        panel(getString(R.string.main_connect_title, profile(index).getString("name")))
+        val account = field(getString(R.string.main_account))
+        val password = field(getString(R.string.main_password), password = true)
+        button(getString(R.string.main_authenticate)) {
+            if (account.text.isBlank()) { message(getString(R.string.main_enter_account)); return@button }
+            if (sessionOwner.busy) return@button
+            val p = JSONObject(profile(index).toString())
             val user = account.text.toString()
             val chars = CharArray(password.text.length) { password.text[it] }
             val encoded = Charsets.UTF_8.encode(java.nio.CharBuffer.wrap(chars))
@@ -213,33 +426,72 @@ class MainActivity : Activity() {
             chars.fill('\u0000')
             password.text.clear()
             val secret = hexToBytes(state.getString("identity"))
-            label("Connecting…")
+            val attempt = sessionOwner.begin(ServerIdentity(index, p.getString("name"), p.getString("host"), p.getInt("tcp")))
+            if (attempt == null) { pass.fill(0); secret.fill(0); return@button }
+            account.isEnabled = false
+            password.isEnabled = false
+            label(getString(R.string.main_connecting))
+            val scope = RemoteTransferNote.scope(p, user)
             worker.execute {
-                val result = try { NativeBridge.connect(p.getString("host"), p.getInt("tcp"), p.getInt("udp"), p.getInt("spa"), p.getString("gate"), p.getString("executor"), secret, user, pass, File(filesDir, "profile-highwater").absolutePath) } finally { secret.fill(0); pass.fill(0) }
-                ui.post { if (!alive.get()) { if (result > 0L) Thread({ NativeBridge.disconnect(result) }, "yrl-late-disconnect").start(); return@post }; if (result <= 0L) { diagnostic = when (result) { -2L -> "Connection or server identity check failed"; -3L -> "Authentication refused"; -4L -> "Session capacity reached"; else -> "Invalid connection settings" }; message(diagnostic); showConnect(index) } else { handle = result; remoteDir = null; diagnostic = "Connected"; showSession() } }
+                val result = try { NativeBridge.connect(p.getString("host"), p.getInt("tcp"), p.getInt("udp"), p.getInt("spa"), p.getString("gate"), p.getString("executor"), secret, user, pass, File(filesDir, "profile-highwater").absolutePath) } catch (_: Exception) { -1L } finally { secret.fill(0); pass.fill(0) }
+                val supportsUpload = result > 0L && runCatching { NativeBridge.createSupport(result) }.getOrDefault(false)
+                val previous = if (result > 0L) transferNote.read(scope) else null
+                val previousDirectory = if (result > 0L) transferNote.directory(scope) else null
+                ui.post {
+                    if (!alive.get() || !sessionOwner.complete(attempt, result > 0L)) {
+                        if (result > 0L) Thread({ NativeBridge.disconnect(result) }, "yrl-late-disconnect").start()
+                        return@post
+                    }
+                    if (result <= 0L) {
+                        diagnostic = when (result) {
+                            -2L -> getString(R.string.main_connect_check_failed)
+                            -3L -> getString(R.string.main_auth_refused)
+                            -4L -> getString(R.string.main_session_limit)
+                            else -> getString(R.string.main_connection_invalid)
+                        }
+                        message(diagnostic)
+                        showConnect(index)
+                    } else {
+                        handle = result
+                        uploadSession = if (supportsUpload) result else 0L
+                        remoteDir = previousDirectory
+                        noteScope = scope
+                        lastTransferResult = previous?.let { getString(it.message) }
+                        diagnostic = getString(R.string.main_connected)
+                        recordAcceptedConnection(index)
+                        showSession()
+                    }
+                }
             }
         }
     }
     private fun showSession() {
-        panel("Active session")
-        if (handle == 0L) { label("No session"); return }
-        label(profile(selected).getString("name"))
-        button("Terminal") { showTerminal() }
-        button("Transfer files") { showFiles() }
-        button("Disconnect") { disconnect(); showServers() }
+        panel(getString(R.string.main_active_session))
+        if (handle == 0L) { label(getString(R.string.main_no_session)); return }
+        val server = sessionOwner.active ?: return
+        label(server.name)
+        label(server.endpoint())
+        showTransportStatus(handle)
+        button(getString(R.string.main_terminal)) { showTerminal() }
+        button(getString(R.string.main_transfer_files)) { showFiles() }
+        button(getString(R.string.main_disconnect)) { disconnect(); showServers() }
     }
     private fun disconnect() {
+        sessionOwner.clear()
         pickerGate.clear()
         remoteDir = null
+        noteScope = null
+        lastTransferResult = null
         cancelFileTransfer()
-        val t = terminal; terminal = 0; terminalPolling = false; terminalView = null; emulator = null
-        val h = handle; handle = 0
+        val t = clearTerminal()
+        val h = handle; handle = 0; uploadSession = 0
         worker.execute { if (t != 0L) NativeBridge.terminalClose(t); if (h != 0L) NativeBridge.disconnect(h) }
     }
     private fun showTerminal() {
         if (handle == 0L) { showSession(); return }
         // The IME shrinks this viewport; outer-page scrolling must not hide terminal output.
-        panel("Terminal", scrollBody = false)
+        val server = sessionOwner.active ?: return
+        panel(getString(R.string.main_terminal_title, server.name), scrollBody = false)
         val terminalClient = object : TerminalSessionClient {
             override fun onTextChanged(changedSession: TerminalSession?) {}
             override fun onTitleChanged(changedSession: TerminalSession?) {}
@@ -271,22 +523,29 @@ class MainActivity : Activity() {
         }
         lateinit var input: RemoteInputEditText
         val screen = RemoteTerminalView(this, { rows, cols ->
-            desiredRows = rows; desiredCols = cols
             val t = terminal
-            if (t != 0L) worker.execute { NativeBridge.terminalResize(t, rows, cols) }
+            if (rows != desiredRows || cols != desiredCols) {
+                if (t != 0L) submitTerminalResize(t, rows, cols)
+                else applyTerminalSize(rows, cols)
+            }
         }, {
             input.requestFocus()
             (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager).showSoftInput(input, InputMethodManager.SHOW_IMPLICIT)
         })
+        screen.contentDescription = getString(R.string.main_terminal_a11y)
         terminalView = screen
         emulator?.let { screen.attach(it) }
-        input = RemoteInputEditText(this, { sendTerminalText(it) }, { sendTerminalKey(it) })
+        input = RemoteInputEditText(this, { sendTerminalText(it) }, { sendTerminalKey(it) }, { modifiers.clear() }).apply {
+            setTextColor(brandHeadingColor)
+            setHintTextColor(captionColor)
+            hint = getString(R.string.main_terminal_input_hint)
+        }
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         for ((title, flag) in listOf("CTRL" to 1, "ALT" to 2)) {
-            row.addView(Button(this).apply { text = title; textSize = 10f; setOnClickListener { if (flag == 1) ctrlNext = !ctrlNext else altNext = !altNext; message("$title ${if ((if (flag == 1) ctrlNext else altNext)) "on" else "off"} for next input") } }, LinearLayout.LayoutParams((resources.displayMetrics.density * 55).toInt(), -2))
+            row.addView(Button(this).apply { text = title; textSize = 10f; setOnClickListener { val enabled = if (flag == 1) modifiers.toggleCtrl() else modifiers.toggleAlt(); message(getString(if (enabled) R.string.main_modifier_on else R.string.main_modifier_off, title)) } }, LinearLayout.LayoutParams((resources.displayMetrics.density * 55).toInt(), -2))
         }
         row.addView(Button(this).apply {
-            text = "Enter"
+            text = getString(R.string.main_enter)
             setOnClickListener { sendTerminal(byteArrayOf(13)) }
         })
         for ((title, code) in listOf("^C" to "\u0003", "^D" to "\u0004", "^Z" to "\u001a", "ESC" to "\u001b", "TAB" to "\t", "↑" to "\u001b[A", "↓" to "\u001b[B", "←" to "\u001b[D", "→" to "\u001b[C")) {
@@ -294,20 +553,59 @@ class MainActivity : Activity() {
             row.addView(b, LinearLayout.LayoutParams((resources.displayMetrics.density * 55).toInt(), -2))
         }
         for ((title, action) in listOf<Pair<String, () -> Unit>>(
-            "PTY size" to { showTerminalSize() },
-            "Close terminal" to { closeTerminal(); showSession() },
+            getString(R.string.main_pty_size) to { showTerminalSize() },
+            getString(R.string.main_close_terminal) to { closeTerminal(); showSession() },
         )) row.addView(Button(this).apply { text = title; setOnClickListener { action() } })
         panelRoot.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = true; addView(row) }, 1, LinearLayout.LayoutParams(-1, -2))
+        terminalStatusView = TextView(this).apply {
+            text = getString(R.string.main_queue_contract)
+            setTextColor(captionColor)
+        }.also { body.addView(it, LinearLayout.LayoutParams(-1, -2)) }
         body.addView(input, LinearLayout.LayoutParams(-1, -2))
         body.addView(screen, LinearLayout.LayoutParams(-1, 0, 1f))
-        if (terminal == 0L) worker.execute {
-            val t = NativeBridge.terminalOpen(handle, desiredRows, desiredCols)
-            ui.post { if (alive.get()) { terminal = t; if (t == 0L) message("Terminal refused") else startTerminalPolling(t) } else if (t != 0L) NativeBridge.terminalClose(t) }
-        } else startTerminalPolling(terminal)
+        if (terminal == 0L) requestTerminal()
+        else startTerminalPolling(terminal)
+    }
+    private fun requestTerminal() {
+        val attempt = terminalOpens.begin(handle, desiredRows, desiredCols)
+        if (attempt == null) {
+            if (terminalOpens.cancelling) message(getString(R.string.main_terminal_closing))
+            return
+        }
+        worker.execute {
+            val t = try {
+                NativeBridge.terminalOpen(attempt.session, attempt.rows, attempt.cols)
+            } catch (_: Exception) { 0L }
+            ui.post {
+                val current = terminalOpens.finish(attempt, handle)
+                if (!alive.get() || !current) {
+                    if (t > 0L) retireTerminal(t)
+                    return@post
+                }
+                if (t <= 0L) message(getString(R.string.main_terminal_refused))
+                else {
+                    terminal = t
+                    // The opening request is historical; retain the latest local viewport.
+                    val viewport = viewportAfterOpen(TerminalGeometry(attempt.rows, attempt.cols), TerminalGeometry(desiredRows, desiredCols))
+                    applyTerminalSize(viewport.rows, viewport.cols)
+                    if (viewport != TerminalGeometry(attempt.rows, attempt.cols)) {
+                        terminalStatusView?.text = getString(R.string.main_viewport_changed)
+                    } else {
+                        terminalStatusView?.text = getString(R.string.main_terminal_opened)
+                    }
+                    startTerminalPolling(t)
+                }
+            }
+        }
+    }
+    private fun retireTerminal(id: Long) {
+        // JNI close may block; never call it on the Activity thread.
+        if (worker.isShutdown) Thread({ NativeBridge.terminalClose(id) }, "yrl-late-terminal-close").start()
+        else worker.execute { NativeBridge.terminalClose(id) }
     }
     private fun showTerminalSize() {
         val t = terminal
-        if (t == 0L) { message("Terminal is not open"); return }
+        if (t == 0L) { message(getString(R.string.main_terminal_closed)); return }
         val form = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             val inset = (resources.displayMetrics.density * 20).toInt()
@@ -321,23 +619,19 @@ class MainActivity : Activity() {
             setText(value.toString())
             form.addView(this)
         }
-        val rows = numberField("PTY rows", desiredRows)
-        val cols = numberField("PTY columns", desiredCols)
-        val dialog = AlertDialog.Builder(this).setTitle("PTY size").setView(form)
-            .setNegativeButton("Cancel", null).setPositiveButton("Apply", null).create()
+        val rows = numberField(getString(R.string.main_pty_rows), desiredRows)
+        val cols = numberField(getString(R.string.main_pty_columns), desiredCols)
+        val dialog = AlertDialog.Builder(this).setTitle(getString(R.string.main_pty_size)).setView(form)
+            .setNegativeButton(getString(R.string.main_cancel), null).setPositiveButton(getString(R.string.main_apply), null).create()
         dialog.setOnShowListener {
             dialog.getButton(android.content.DialogInterface.BUTTON_POSITIVE).setOnClickListener {
                 val r = rows.text.toString().toIntOrNull()?.takeIf { it in 2..500 }
                 val c = cols.text.toString().toIntOrNull()?.takeIf { it in 2..500 }
-                if (r == null) rows.error = "Enter 2–500 rows"
-                if (c == null) cols.error = "Enter 2–500 columns"
+                if (r == null) rows.error = getString(R.string.main_rows_error)
+                if (c == null) cols.error = getString(R.string.main_cols_error)
                 if (r == null || c == null) return@setOnClickListener
                 if (terminal == t) {
-                    desiredRows = r
-                    desiredCols = c
-                    emulator?.resize(c, r)
-                    terminalView?.invalidate()
-                    worker.execute { NativeBridge.terminalResize(t, r, c) }
+                    submitTerminalResize(t, r, c)
                 }
                 dialog.dismiss()
             }
@@ -346,12 +640,18 @@ class MainActivity : Activity() {
     }
 
     private fun sendTerminalText(value: String) {
-        if (value.isEmpty()) return
-        val first = value.first()
-        val prefix = if (altNext) byteArrayOf(27) else byteArrayOf()
-        val mapped = if (ctrlNext && first.uppercaseChar().code in 64..95) byteArrayOf((first.uppercaseChar().code and 31).toByte()) else first.toString().toByteArray(StandardCharsets.UTF_8)
-        ctrlNext = false; altNext = false
-        sendTerminal(prefix + mapped + value.drop(1).replace("\n", "\r").toByteArray(StandardCharsets.UTF_8))
+        if (value.isEmpty()) { modifiers.clear(); return }
+        val data = try {
+            modifiers.encode(value)
+        } catch (error: IllegalArgumentException) {
+            terminalIssue(getString(when (error.message) {
+                "Input exceeds 32 KiB" -> R.string.main_input_limit
+                "Invalid Unicode input" -> R.string.main_input_unicode
+                else -> R.string.main_input_invalid
+            }))
+            return
+        }
+        sendTerminal(data)
     }
     private fun sendTerminalKey(keyCode: Int) {
         val code = when (keyCode) {
@@ -367,7 +667,57 @@ class MainActivity : Activity() {
         }
         sendTerminal(code)
     }
-    private fun sendTerminal(data: ByteArray) { val t = terminal; if (t != 0L) worker.execute { NativeBridge.terminalWrite(t, data) } }
+    private fun terminalIssue(text: String) {
+        diagnostic = text
+        terminalStatusView?.text = text
+        message(text)
+    }
+    private fun applyTerminalSize(rows: Int, cols: Int) {
+        desiredRows = rows; desiredCols = cols
+        emulator?.let { if (it.mRows != rows || it.mColumns != cols) it.resize(cols, rows) }
+        terminalView?.invalidate()
+    }
+    private fun submitTerminalResize(t: Long, rows: Int, cols: Int) {
+        if (terminal != t) return
+        val attempt = terminalResizes.begin(t, TerminalGeometry(rows, cols)) ?: return
+        // The viewport is local UI state. An earlier queue result cannot set it.
+        applyTerminalSize(attempt.geometry.rows, attempt.geometry.cols)
+        terminalStatusView?.text = getString(R.string.main_resize_pending)
+        worker.execute {
+            val result = try { NativeBridge.terminalResize(t, rows, cols) } catch (_: Exception) { -1 }
+            ui.post {
+                if (!alive.get()) return@post
+                when (terminalResizes.finish(attempt, terminal, result)) {
+                    TerminalFeedback.QUEUED_LOCALLY -> {
+                        terminalStatusView?.text = getString(R.string.main_resize_queued)
+                    }
+                    TerminalFeedback.UNCONFIRMED -> terminalIssue(getString(R.string.main_resize_unconfirmed))
+                    TerminalFeedback.STALE -> Unit
+                }
+            }
+        }
+    }
+    private fun sendTerminal(data: ByteArray) {
+        modifiers.clear()
+        val t = terminal
+        if (t == 0L) { terminalIssue(getString(R.string.main_input_closed)); return }
+        if (data.size > TerminalTextEncoding.MAX_BYTES) { terminalIssue(getString(R.string.main_input_limit)); return }
+        if (data.isEmpty()) return
+        worker.execute {
+            val result = try { NativeBridge.terminalWrite(t, data) } catch (_: Exception) { -1 }
+            ui.post {
+                if (!alive.get()) return@post
+                when (terminalFeedback(terminal, t, result)) {
+                    TerminalFeedback.QUEUED_LOCALLY -> Unit
+                    TerminalFeedback.UNCONFIRMED -> terminalIssue(getString(R.string.main_input_review))
+                    TerminalFeedback.STALE -> {
+                        if (result != 0) message(getString(R.string.main_input_unconfirmed))
+                        Unit
+                    }
+                }
+            }
+        }
+    }
     private fun startTerminalPolling(t: Long) { if (!terminalPolling) { terminalPolling = true; pollTerminal(t) } }
     private fun pollTerminal(t: Long) {
         if (!alive.get() || t != terminal) return
@@ -375,7 +725,7 @@ class MainActivity : Activity() {
             val chunk = NativeBridge.terminalRead(t)
             ui.post {
                 if (t == terminal && alive.get()) {
-                    if (chunk != null && chunk.isEmpty()) { diagnostic = "Terminal ended"; closeTerminal(); message(diagnostic) }
+                    if (chunk != null && chunk.isEmpty()) { diagnostic = getString(R.string.main_terminal_ended); closeTerminal(); message(diagnostic) }
                     else {
                         if (chunk != null) { emulator?.append(chunk, chunk.size); terminalView?.changed() }
                         ui.postDelayed({ pollTerminal(t) }, 50)
@@ -384,67 +734,151 @@ class MainActivity : Activity() {
             }
         }
     }
-    private fun closeTerminal() { val t = terminal; terminal = 0; terminalPolling = false; terminalView = null; emulator = null; if (t != 0L) worker.execute { NativeBridge.terminalClose(t) } }
+    private fun clearTerminal(): Long {
+        terminalOpens.cancel()
+        terminalResizes.clear()
+        val previous = terminal
+        terminal = 0L
+        terminalPolling = false
+        terminalView = null
+        terminalStatusView = null
+        emulator = null
+        modifiers.clear()
+        return previous
+    }
+    private fun closeTerminal() {
+        val previous = clearTerminal()
+        if (previous != 0L) retireTerminal(previous)
+    }
     private fun showFiles() {
-        panel("Remote files")
-        if (handle == 0L) { label("Connect first"); return }
+        panel(getString(R.string.main_remote_files))
+        sessionOwner.active?.let { label("${it.name} · ${it.endpoint()}") }
+        if (handle == 0L) { label(getString(R.string.main_connect_first)); return }
+        var sendButton: Button? = null
+        var treeUploadButton: Button? = null
+        showTransportStatus(handle) { state ->
+            sendButton?.isEnabled = state == 2
+            treeUploadButton?.isEnabled = state == 2
+        }
         val dir = remoteDir
         if (dir == null) {
-            label("Opening home directory…")
+            label(getString(R.string.main_opening_home))
             val session = handle
             worker.execute {
                 val home = NativeBridge.fsReal(session, ".".toByteArray())
-                ui.post { if (alive.get() && session == handle && home != null) { remoteDir = home; showFiles() } else if (alive.get()) message("Cannot open remote home") }
+                ui.post { if (alive.get() && session == handle && home != null) { remoteDir = home; showFiles() } else if (alive.get()) message(getString(R.string.main_home_unavailable)) }
             }
             return
         }
         val path = String(dir, StandardCharsets.UTF_8)
         val pathDisplay = remoteFileLabel(dir)
-        label("Directory: $pathDisplay")
-        val goTo = field("Go to directory", if (pathDisplay == path) path else "")
-        button("Open directory") {
+        label(getString(R.string.main_dir_display, pathDisplay))
+        val goTo = field(getString(R.string.main_directory_prompt), if (pathDisplay == path) path else "")
+        button(getString(R.string.main_open_dir)) {
             val requested = goTo.text.toString()
             if (requested.isNotEmpty() && requested.toByteArray(StandardCharsets.UTF_8).size <= 4096) navigateRemote(requested.toByteArray(StandardCharsets.UTF_8))
-            else message("Invalid directory path")
+            else message(getString(R.string.main_invalid_path))
         }
-        button("Parent") {
+        button(getString(R.string.main_parent)) {
             val parent = if (dir.contentEquals(byteArrayOf(47))) dir else dir.dropLastWhile { it != 47.toByte() }.dropLast(1).toByteArray().let { if (it.isEmpty()) byteArrayOf(47) else it }
             navigateRemote(parent)
         }
-        button("Refresh") { showFiles() }
-        button("New directory") { askName("Directory name") { name -> mutateRemote { NativeBridge.fsMkdir(handle, joinRemote(dir, name.toByteArray(StandardCharsets.UTF_8))) } } }
-        val defaultUpload = if (path == "/") "/" else "$path/"
-        val remote = field("Remote upload path", defaultUpload)
-        button("Upload selected document") {
-            val typed = remote.text.toString()
-            val remotePath = if (typed == defaultUpload) dir + (if (dir.lastOrNull() == 47.toByte()) byteArrayOf() else byteArrayOf(47)) else typed.toByteArray(StandardCharsets.UTF_8)
-            if (remotePath.isNotEmpty()) chooseDocument(DocumentDirection.UPLOAD, remotePath,
-                Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE))
+        button(getString(R.string.main_refresh)) { showFiles() }
+        button(getString(R.string.main_new_dir)) { askName(getString(R.string.main_directory_name)) { name -> mutateRemote { NativeBridge.fsMkdir(handle, joinRemote(dir, name.toByteArray(StandardCharsets.UTF_8))) } } }
+        if (handle == uploadSession) {
+            val defaultUpload = if (path == "/") "/" else "$path/"
+            val remote = field(getString(R.string.main_remote_upload_path), defaultUpload)
+            sendButton = button(getString(R.string.main_upload_document)) {
+                val typed = remote.text.toString()
+                val remotePath = if (typed == defaultUpload) dir + (if (dir.lastOrNull() == 47.toByte()) byteArrayOf() else byteArrayOf(47)) else typed.toByteArray(StandardCharsets.UTF_8)
+                if (remotePath.isNotEmpty()) chooseDocument(DocumentDirection.UPLOAD, remotePath,
+                    Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE))
+            }.apply { isEnabled = currentServerUploadBlock() == null }
+            treeUploadButton = button(getString(R.string.saf_upload)) {
+                val typed = remote.text.toString()
+                val remotePath = if (typed == defaultUpload) dir + (if (dir.lastOrNull() == 47.toByte()) byteArrayOf() else byteArrayOf(47))
+                else typed.toByteArray(StandardCharsets.UTF_8)
+                chooseDocument(DocumentDirection.UPLOAD, remotePath, Intent(this, SafDirectoryActivity::class.java)
+                    .putExtra(SafDirectoryActivity.MODE, SafDirectoryActivity.PICK_FILE))
+            }.apply { isEnabled = currentServerUploadBlock() == null }
+        } else {
+            body.addView(Button(this).apply {
+                text = getString(R.string.main_upload_document)
+                isEnabled = false
+                contentDescription = getString(R.string.main_upload_no_replace_unverified)
+            }, LinearLayout.LayoutParams(-1, -2))
+            label(getString(R.string.main_upload_no_replace_unverified))
         }
         val status = TextView(this).apply {
             text = when {
-                verifiedDownloads.waitingForUser() != null -> "Verified download ready to save"
-                transfer != 0L || preparingTransfer -> "Transfer in progress"
-                else -> "No transfer"
+                verifiedDownloads.waitingForUser() != null -> getString(R.string.main_download_ready)
+                transfer != 0L || preparingTransfer -> getString(R.string.main_transfer_running)
+                else -> lastTransferResult ?: getString(R.string.main_no_transfer)
             }
             textSize = 15f
         }
         body.addView(status)
+        status.setTextColor(captionColor)
         transferStatusView = status
-        button("Cancel or discard transfer") { cancelFileTransfer() }
-        verifiedDownloads.waitingForUser()?.let { ready ->
-            button("Save verified download…") { chooseVerifiedDestination(ready) }
+        val progress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+            max = 100
+            val accent = android.content.res.ColorStateList.valueOf(
+                if (isDark) 0xff00d4aa.toInt() else 0xff007965.toInt()
+            )
+            progressTintList = accent
+            indeterminateTintList = accent
+            isIndeterminate = true
+            visibility = if (transfer != 0L || preparingTransfer) View.VISIBLE else View.GONE
+            contentDescription = getString(R.string.main_transfer_progress)
         }
-        label("Transfers use private staging for the existing hash and resume protocol; limit 512 MiB.")
+        body.addView(progress)
+        transferProgressView = progress
+        button(getString(R.string.main_cancel_transfer)) { cancelFileTransfer() }
+        verifiedDownloads.waitingForUser()?.let { ready ->
+            button(getString(R.string.main_save_verified)) { chooseVerifiedDestination(ready) }
+            button(getString(R.string.saf_export)) { chooseVerifiedTree(ready) }
+        }
+        if (transfer == 0L && !preparingTransfer) {
+            noteScope?.let(downloadCheckpoint::read)?.let { pending ->
+                val savedName = pending.remote.drop(pending.remote.indexOfLast { it == 47.toByte() } + 1).toByteArray()
+                val name = suggestedDocumentName(savedName)
+                label(getString(R.string.resume_download_saved, name, catalogSizeLabel(downloadCheckpoint.partLength(pending))))
+                button(getString(R.string.resume_download_continue)) {
+                    if (NativeBridge.transportState(handle) != 2 ||
+                        !beginTransfer(handle, DocumentDirection.DOWNLOAD, pending.remote, null, name, pending)) {
+                        message(getString(R.string.resume_download_unavailable))
+                    }
+                }
+                button(getString(R.string.resume_download_discard)) {
+                    AlertDialog.Builder(this).setMessage(R.string.resume_download_discard_question)
+                        .setNegativeButton(R.string.main_cancel, null)
+                        .setPositiveButton(R.string.resume_download_discard) { _, _ ->
+                            if (pending.owner != noteScope || transfer != 0L || preparingTransfer) return@setPositiveButton
+                            worker.execute {
+                                val removed = downloadCheckpoint.discard(pending)
+                                if (removed) transferNote.write(pending.owner, RemoteTransferOutcome.CANCELLED)
+                                ui.post {
+                                    if (!alive.get() || pending.owner != noteScope) return@post
+                                    if (removed) {
+                                        lastTransferResult = getString(R.string.main_download_discarded)
+                                        showFiles()
+                                    } else message(getString(R.string.resume_download_unavailable))
+                                }
+                            }
+                        }.show()
+                }
+            }
+        }
+        label(getString(R.string.main_transfer_boundary))
         val generation = fileViewGeneration
-        val loading = label("Loading directory…")
+        val loading = label(getString(R.string.main_loading_dir))
         worker.execute {
             val listing = NativeBridge.fsList(handle, dir)
             ui.post {
                 if (!alive.get() || generation != fileViewGeneration) return@post
-                if (listing == "!LIMIT") { loading.text = "Directory has more than 512 entries. No partial list is shown."; return@post }
-                if (listing == null) { loading.text = "Directory unavailable"; return@post }
-                loading.text = if (listing.isEmpty()) "Empty directory" else ""
+                if (listing == "!LIMIT") { loading.text = getString(R.string.main_dir_limit); return@post }
+                if (listing == null) { loading.text = getString(R.string.main_dir_unavailable); return@post }
+                loading.text = if (listing.isEmpty()) getString(R.string.main_empty_directory) else ""
                 for (line in listing.lineSequence().filter { it.isNotBlank() }) {
                     val parts = line.split('\t')
                     if (parts.size != 5) continue
@@ -452,9 +886,9 @@ class MainActivity : Activity() {
                     val rawPath = joinRemote(dir, name)
                     val display = remoteFileLabel(name)
                     val kind = parts[0]
-                    val size = parts[2].toLongOrNull() ?: 0L
+                    val sizeText = if (kind == "f") catalogSizeLabel(LocalFilePreview.remoteSize(kind, parts[2])) else "—"
                     val entry = Button(this).apply {
-                        text = "${if (kind == "d") "▣" else "▫"} $display  ·  $size B"
+                        text = "${if (kind == "d") "▣" else "▫"} $display  ·  $sizeText"
                         setOnClickListener { if (kind == "d") navigateRemote(rawPath) else showFileActions(rawPath, name, display, kind) }
                         setOnLongClickListener { showFileActions(rawPath, name, display, kind); true }
                     }
@@ -466,60 +900,95 @@ class MainActivity : Activity() {
     private fun joinRemote(dir: ByteArray, name: ByteArray): ByteArray = dir + (if (dir.lastOrNull() == 47.toByte()) byteArrayOf() else byteArrayOf(47)) + name
     private fun navigateRemote(path: ByteArray) {
         val session = handle
+        val scope = noteScope
         worker.execute {
             val real = NativeBridge.fsReal(session, path)
-            ui.post { if (alive.get() && session == handle) { if (real == null) message("Directory unavailable") else { remoteDir = real; showFiles() } } }
+            if (real != null && scope != null && alive.get() && session == handle)
+                transferNote.rememberDirectory(scope, real)
+            ui.post { if (alive.get() && session == handle) { if (real == null) message(getString(R.string.main_dir_unavailable)) else { remoteDir = real; showFiles() } } }
         }
     }
     private fun askName(title: String, action: (String) -> Unit) {
         val input = EditText(this)
-        AlertDialog.Builder(this).setTitle(title).setView(input).setNegativeButton("Cancel", null).setPositiveButton("Apply") { _, _ ->
+        AlertDialog.Builder(this).setTitle(title).setView(input).setNegativeButton(getString(R.string.main_cancel), null).setPositiveButton(getString(R.string.main_apply)) { _, _ ->
             val name = input.text.toString()
-            if (name.isEmpty() || name == "." || name == ".." || name.contains('/') || name.contains('\u0000') || name.toByteArray(StandardCharsets.UTF_8).size > 255) message("Invalid name") else action(name)
+            if (name.isEmpty() || name == "." || name == ".." || name.contains('/') || name.contains('\u0000') || name.toByteArray(StandardCharsets.UTF_8).size > 255) message(getString(R.string.main_invalid_name)) else action(name)
         }.show()
     }
     private fun mutateRemote(action: () -> Int) {
-        worker.execute { val code = action(); ui.post { if (alive.get()) { if (code == 0) showFiles() else message("Remote operation refused ($code)") } } }
+        worker.execute { val code = action(); ui.post { if (alive.get()) { if (code == 0) showFiles() else message(getString(R.string.main_remote_refused, code)) } } }
     }
     private fun showFileActions(path: ByteArray, name: ByteArray, display: String, kind: String) {
         val shownSession = handle
-        val actions = arrayOf(if (kind == "d") "Open" else "Download", "Rename", "Delete")
+        val actions = arrayOf(if (kind == "d") getString(R.string.main_open_dir) else getString(R.string.main_download_action), getString(R.string.main_rename_action), getString(R.string.main_delete))
         AlertDialog.Builder(this).setTitle(display).setItems(actions) { _, which ->
             if (shownSession == 0L || shownSession != handle) return@setItems
             when (which) {
                 0 -> {
                     if (kind == "d") { navigateRemote(path); return@setItems }
-                    if (kind != "f") { message("Select a regular file to download"); return@setItems }
+                    if (kind != "f") { message(getString(R.string.main_select_file)); return@setItems }
                     if (path.isEmpty() || path.size > 4096 ||
                         !beginTransfer(shownSession, DocumentDirection.DOWNLOAD, path, null, suggestedDocumentName(name))) {
-                        message("Cannot start another download")
+                        message(getString(R.string.main_cannot_download))
                     }
                 }
-                1 -> askName("New name") { name ->
+                1 -> askName(getString(R.string.main_new_name)) { name ->
                     val parent = path.dropLastWhile { it != 47.toByte() }.toByteArray()
                     val destination = parent + name.toByteArray(StandardCharsets.UTF_8)
                     mutateRemote { NativeBridge.fsRename(handle, path, destination) }
                 }
-                2 -> AlertDialog.Builder(this).setTitle("Delete $display?").setMessage("A directory must be empty. This cannot be undone.")
-                    .setNegativeButton("Cancel", null).setPositiveButton("Delete") { _, _ -> mutateRemote { NativeBridge.fsRemove(handle, path) } }.show()
+                2 -> AlertDialog.Builder(this).setTitle(getString(R.string.main_delete_name, display)).setMessage(getString(R.string.main_dir_empty_warning))
+                    .setNegativeButton(getString(R.string.main_cancel), null).setPositiveButton(getString(R.string.main_delete)) { _, _ -> mutateRemote { NativeBridge.fsRemove(handle, path) } }.show()
             }
         }.show()
     }
+    private fun showTransportStatus(session: Long, onChange: (Int) -> Unit = {}) {
+        val view = label(getString(R.string.main_connecting))
+        var lastState: Int? = null
+        fun poll() {
+            if (!alive.get() || session != handle || !view.isAttachedToWindow) return
+            val state = runCatching { NativeBridge.transportState(session) }.getOrDefault(-1)
+            if (state != lastState) {
+                lastState = state
+                view.setText(when (state) {
+                    2 -> R.string.main_connected
+                    1 -> R.string.main_transport_reconnecting
+                    0 -> R.string.main_transport_ended
+                    else -> R.string.main_native_component_unavailable
+                })
+                onChange(state)
+            }
+            if (state > 0) ui.postDelayed({ poll() }, 500)
+        }
+        ui.post { poll() }
+    }
+
+    private fun currentServerUploadBlock(): UploadBlockReason? =
+        assessServerNoReplace(when {
+            handle == 0L || handle != uploadSession -> ServerNoReplaceEvidence.NOT_RECEIVED
+            runCatching { NativeBridge.transportState(handle) }.getOrDefault(0) != 2 -> ServerNoReplaceEvidence.STALE
+            else -> ServerNoReplaceEvidence.AUTHENTICATED_CREATE_V1
+        })
+
     @Suppress("DEPRECATION")
     private fun chooseDocument(direction: DocumentDirection, path: ByteArray, intent: Intent) {
+        if (direction == DocumentDirection.UPLOAD && currentServerUploadBlock() != null) {
+            message(getString(R.string.main_upload_no_replace_unverified))
+            return
+        }
         if (direction != DocumentDirection.UPLOAD || preparingTransfer || transfer != 0L) {
-            message("Finish the current transfer first")
+            message(getString(R.string.main_finish_first))
             return
         }
         val request = nextDocumentRequestCode()
         if (request == null || path.isEmpty() || path.size > 4096 ||
             !pickerGate.begin(PendingDocument(request, handle, direction, path))) {
-            message("Cannot open another document picker"); return
+            message(getString(R.string.main_picker_busy)); return
         }
         try { startActivityForResult(intent, request) }
         catch (_: android.content.ActivityNotFoundException) {
             pickerGate.take(request, handle)
-            message("No Android document picker is available")
+            message(getString(R.string.main_picker_missing))
         }
     }
 
@@ -533,9 +1002,25 @@ class MainActivity : Activity() {
                 .setType("application/octet-stream").addCategory(Intent.CATEGORY_OPENABLE)
                 .putExtra(Intent.EXTRA_TITLE, download.suggestedName), request)
         } catch (_: android.content.ActivityNotFoundException) {
-            discardVerifiedDownload(transfer, "No document picker is available. Download discarded.")
+            discardVerifiedDownload(transfer, getString(R.string.main_save_picker_missing))
         } catch (_: SecurityException) {
-            discardVerifiedDownload(transfer, "Document picker was refused. Download discarded.")
+            discardVerifiedDownload(transfer, getString(R.string.main_save_picker_refused))
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun chooseVerifiedTree(download: VerifiedDownload) {
+        val request = nextDocumentRequestCode() ?: return
+        if (!alive.get() || isFinishing || transfer != download.transfer ||
+            !verifiedDownloads.beginPicker(transfer, handle, request)) return
+        treeExportRequest = request
+        try {
+            startActivityForResult(Intent(this, SafDirectoryActivity::class.java)
+                .putExtra(SafDirectoryActivity.MODE, SafDirectoryActivity.PICK_FOLDER), request)
+        } catch (_: Exception) {
+            treeExportRequest = null
+            verifiedDownloads.cancelPicker(request)
+            message(getString(R.string.main_picker_missing))
         }
     }
 
@@ -544,44 +1029,78 @@ class MainActivity : Activity() {
         super.onActivityResult(requestCode, resultCode, data)
         if (!alive.get()) return
         val uri = data?.data?.takeIf { it.scheme == "content" }
+        if (requestCode == treeExportRequest) {
+            treeExportRequest = null
+            if (!verifiedDownloads.matchesPicker(requestCode)) return
+            val bookmark = SafBookmark(this)
+            val tree = bookmark.tree()
+            val temp = transferTemp
+            if (resultCode != RESULT_OK || uri == null || tree == null || temp == null ||
+                !bookmark.includes(uri) || !bookmark.writable(tree) || transferCancelled.get()) {
+                verifiedDownloads.cancelPicker(requestCode)
+                return
+            }
+            val download = verifiedDownloads.admitExport(requestCode, handle, transfer) ?: return
+            transferStatusView?.text = getString(R.string.main_copy_verified)
+            exportToTree(download, temp, tree, uri)
+            return
+        }
         if (verifiedDownloads.matchesPicker(requestCode)) {
             val id = transfer
             if (resultCode != RESULT_OK || uri == null || transferCancelled.get()) {
-                discardVerifiedDownload(id, "Download discarded. No file data copied.")
+                discardVerifiedDownload(id, getString(R.string.main_discard_no_data))
                 return
             }
             val temp = transferTemp
             val download = if (temp == null) null else verifiedDownloads.admitExport(requestCode, handle, id)
             if (temp != null && download != null) {
-                transferStatusView?.text = "Copying verified bytes to the chosen document…"
+                transferStatusView?.text = getString(R.string.main_copy_verified)
                 copyVerifiedDocument(download, temp, uri)
             } else {
-                discardVerifiedDownload(id, "Download unavailable. No file data copied.")
+                discardVerifiedDownload(id, getString(R.string.main_download_no_data))
             }
             return
         }
         val chosen = pickerGate.take(requestCode, handle) ?: return
         if (resultCode != RESULT_OK || uri == null) return
+        if (chosen.direction == DocumentDirection.UPLOAD && currentServerUploadBlock() != null) {
+            message(getString(R.string.main_upload_no_replace_unverified))
+            return
+        }
         if (!beginTransfer(chosen.session, chosen.direction, chosen.remote, uri, null)) {
-            message("Finish the current transfer first")
+            message(getString(R.string.main_finish_first))
         }
     }
 
     private fun beginTransfer(session: Long, direction: DocumentDirection, path: ByteArray,
-                              uploadUri: Uri?, name: String?): Boolean {
+                              uploadUri: Uri?, name: String?, resume: DownloadCheckpoint.Saved? = null): Boolean {
+        if (direction == DocumentDirection.UPLOAD && currentServerUploadBlock() != null) return false
         if (!alive.get() || session == 0L || session != handle || preparingTransfer ||
             transfer != 0L || pickerGate.isPending()) return false
         val download = direction == DocumentDirection.DOWNLOAD
         if (download != (uploadUri == null)) return false
         preparingTransfer = true
+        val scope = noteScope
+        transferNoteScope = scope
+        lastTransferResult = null
         transferCancelled.set(false)
-        transferStatusView?.text = if (download) "Receiving a private copy…" else "Preparing upload…"
+        transferStatusView?.text = if (download) getString(R.string.main_receiving_private) else getString(R.string.main_preparing_upload)
+        transferProgressView?.apply { isIndeterminate = true; visibility = View.VISIBLE }
         worker.execute {
             var temp: File? = null
+            var checkpoint: DownloadCheckpoint.Saved? = null
             var id = 0L
             try {
+                scope?.let {
+                    transferNote.write(it, if (download) RemoteTransferOutcome.PENDING else RemoteTransferOutcome.UNCERTAIN)
+                }
                 if (cacheDir.usableSpace < 16L * 1024 * 1024) error("Private staging space")
-                val staged = File.createTempFile("transfer-", ".data", cacheDir)
+                if (download && scope != null) checkpoint = downloadCheckpoint.acquire(scope, path, resume)
+                if (resume != null && checkpoint == null) error("Resume unavailable")
+                val staged = checkpoint?.let {
+                    downloadCheckpoint.prepare(it)
+                    downloadCheckpoint.stage(it)
+                } ?: File.createTempFile("transfer-", ".data", cacheDir)
                 temp = staged
                 var remote = path
                 if (uploadUri != null) {
@@ -599,6 +1118,7 @@ class MainActivity : Activity() {
                             if (transferCancelled.get()) error("Cancelled")
                             val n = input.read(buffer)
                             if (n < 0) break
+                            if (n == 0) error("No document read progress")
                             total += n
                             if (total > 512L * 1024 * 1024 || cacheDir.usableSpace < 16L * 1024 * 1024) error("Private staging space")
                             output.write(buffer, 0, n)
@@ -612,25 +1132,31 @@ class MainActivity : Activity() {
                 val registered = synchronized(transferRegistration) {
                     if (!alive.get()) false else {
                         transferTemp = staged
+                        transferCheckpoint = checkpoint
                         transfer = id
                         true
                     }
                 }
                 if (!registered) {
-                    retireActiveTransfer(id, staged)
+                    retireActiveTransfer(id, staged, checkpoint)
                     return@execute
                 }
                 if (transferCancelled.get() || session != handle) NativeBridge.cancelTransfer(id)
                 ui.post {
                     preparingTransfer = false
-                    pollTransfer(id, staged, direction, session, name)
+                    pollTransfer(id, staged, direction, session, name, TransferMeter())
                 }
             } catch (_: Exception) {
-                if (id == 0L) temp?.let(::deleteStaging)
+                if (id <= 0L) {
+                    if (checkpoint != null) downloadCheckpoint.release(checkpoint, keep = !transferCancelled.get())
+                    else temp?.let(::deleteStaging)
+                }
+                val outcome = if (transferCancelled.get()) RemoteTransferOutcome.CANCELLED else RemoteTransferOutcome.FAILED
+                scope?.let { transferNote.write(it, outcome) }
                 ui.post {
                     preparingTransfer = false
                     if (alive.get() && session == handle) {
-                        showTransferResult(if (transferCancelled.get()) "Transfer cancelled" else "Transfer failed")
+                        showTransferResult(if (transferCancelled.get()) getString(R.string.main_transfer_cancelled) else getString(R.string.main_transfer_failed))
                     }
                 }
             }
@@ -638,7 +1164,7 @@ class MainActivity : Activity() {
         return true
     }
 
-    private fun pollTransfer(id: Long, temp: File, direction: DocumentDirection, session: Long, name: String?) {
+    private fun pollTransfer(id: Long, temp: File, direction: DocumentDirection, session: Long, name: String?, meter: TransferMeter) {
         if (id != transfer || !alive.get()) return
         worker.execute {
             val status = NativeBridge.transferStatus(id)
@@ -656,34 +1182,55 @@ class MainActivity : Activity() {
                 val total = status?.getOrNull(2) ?: 0L
                 when (decision) {
                     NativeTransferDecision.POLL -> {
-                        val rate = (done * 1000L / (status?.getOrNull(3) ?: 0L).coerceAtLeast(1L))
-                        val totalText = if (total > 0) total.toString() else "?"
-                        transferStatusView?.text = "$done / $totalText bytes · $rate B/s"
-                        ui.postDelayed({ pollTransfer(id, temp, direction, session, name) }, 200)
+                        val cancelled = transferCancelled.get() || session != handle
+                        val reading = meter.sample(done, total, status?.getOrNull(3) ?: -1, cancelled)
+                        val directionText = if (direction == DocumentDirection.DOWNLOAD) getString(R.string.main_server_to_device) else getString(R.string.main_device_to_server)
+                        val phase = when {
+                            cancelled -> getString(R.string.main_cancel_requested)
+                            reading.verifying -> getString(R.string.main_verifying_transfer)
+                            else -> transferDetails(reading)
+                        }
+                        val detail = "$directionText · $phase"
+                        transferStatusView?.let { status ->
+                            if (!status.text.contentEquals(detail)) status.text = detail
+                        }
+                        transferProgressView?.apply {
+                            if (visibility != View.VISIBLE) visibility = View.VISIBLE
+                            val percent = reading.percent?.takeUnless { cancelled }
+                            val indeterminate = percent == null
+                            if (isIndeterminate != indeterminate) isIndeterminate = indeterminate
+                            if (percent != null && progress != percent) progress = percent
+                        }
+                        ui.postDelayed({ pollTransfer(id, temp, direction, session, name, meter) }, 200)
                     }
                     NativeTransferDecision.EXPORT_DOWNLOAD -> {
-                        val download = digest?.let { VerifiedDownload(id, session, done, name ?: "download", it) }
+                        val download = digest?.let { VerifiedDownload(id, session, done, name ?: getString(R.string.main_default_download_name), it) }
                         if (download == null || !verifiedDownloads.offer(download, handle)) {
-                            finishTransferUi(id, temp, "Verified private download unavailable")
+                            finishTransferUi(id, temp, getString(R.string.main_verified_unavailable))
                         } else {
-                            transferStatusView?.text = "Verified download ready to save"
-                            AlertDialog.Builder(this).setTitle("Save verified download?")
-                                .setMessage("$done bytes received. Choose a new document to copy them to.")
-                                .setPositiveButton("Save as…") { _, _ -> chooseVerifiedDestination(download) }
-                                .setNegativeButton("Discard") { _, _ -> discardVerifiedDownload(id, "Download discarded.") }
-                                .setOnCancelListener { discardVerifiedDownload(id, "Download discarded.") }.show()
+                            transferProgressView?.visibility = View.GONE
+                            transferStatusView?.text = getString(R.string.main_download_ready)
+                            AlertDialog.Builder(this).setTitle(getString(R.string.main_save_download))
+                                .setMessage(getString(R.string.main_received_bytes, done))
+                                .setPositiveButton(getString(R.string.main_save_as)) { _, _ -> chooseVerifiedDestination(download) }
+                                .setNeutralButton(R.string.saf_export) { _, _ -> chooseVerifiedTree(download) }
+                                .setNegativeButton(getString(R.string.main_discard)) { _, _ -> discardVerifiedDownload(id, getString(R.string.main_download_discarded)) }
+                                .setOnCancelListener { discardVerifiedDownload(id, getString(R.string.main_download_discarded)) }.show()
                         }
                     }
-                    NativeTransferDecision.UPLOADED -> finishTransferUi(id, temp, "Uploaded $done bytes")
-                    NativeTransferDecision.CANCELLED -> finishTransferUi(id, temp, "Transfer cancelled")
+                    NativeTransferDecision.UPLOAD_CONFLICT -> finishTransferUi(id, temp, getString(R.string.main_upload_conflict), RemoteTransferOutcome.CONFLICT)
+                    NativeTransferDecision.UPLOADED -> finishTransferUi(id, temp, getString(R.string.main_uploaded_bytes, done), RemoteTransferOutcome.UPLOADED)
+                    NativeTransferDecision.CANCELLED -> finishTransferUi(id, temp, getString(R.string.main_transfer_cancelled), RemoteTransferOutcome.CANCELLED)
+                    NativeTransferDecision.UPLOAD_UNCERTAIN -> finishTransferUi(id, temp, getString(R.string.main_upload_outcome_uncertain))
                     NativeTransferDecision.FAILED -> {
                         val code = status?.getOrNull(4) ?: 0L
-                        finishTransferUi(id, temp, if (code > 0) "Transfer failed (server code $code)" else "Transfer failed")
+                        finishTransferUi(id, temp, if (code > 0) getString(R.string.main_transfer_server_failed, code) else getString(R.string.main_transfer_failed), RemoteTransferOutcome.FAILED)
                     }
                     NativeTransferDecision.UNAVAILABLE -> {
                         // An unavailable status is not proof the native worker
                         // released its path; don't remove files it might own.
-                        finishTransferUi(id, temp, "Transfer unavailable; private staging may remain", false)
+                        val messageId = if (direction == DocumentDirection.UPLOAD) R.string.main_upload_status_unavailable else R.string.main_transfer_unavailable
+                        finishTransferUi(id, temp, getString(messageId), knownDone = false)
                     }
                 }
             }
@@ -709,49 +1256,129 @@ class MainActivity : Activity() {
                 readProvider = { contentResolver.openInputStream(uri) ?: error("Readback unavailable") },
             )
             val report = when (result) {
-                DocumentCopyResult.COPIED -> "Copied ${download.bytes} verified bytes to the chosen document"
-                DocumentCopyResult.CONFLICT -> "Document already contains data. Nothing written."
-                DocumentCopyResult.NOT_OPENED -> "No file data copied. An empty document may remain."
-                DocumentCopyResult.PROVIDER_UNCERTAIN -> "Copy not confirmed. An empty or incomplete document may remain. Check the destination before retrying."
+                DocumentCopyResult.COPIED -> getString(R.string.main_verified_copied, download.bytes)
+                DocumentCopyResult.CONFLICT -> getString(R.string.main_copy_conflict)
+                DocumentCopyResult.NOT_OPENED -> getString(R.string.main_copy_not_opened)
+                DocumentCopyResult.PROVIDER_UNCERTAIN -> getString(R.string.main_copy_uncertain)
             }
-            ui.post { finishTransferUi(download.transfer, temp, report) }
+            ui.post { finishTransferUi(download.transfer, temp, report, exportOutcome(result)) }
         }
+    }
+
+    private fun exportToTree(download: VerifiedDownload, temp: File, tree: Uri, folder: Uri) {
+        worker.execute {
+            val permitted = {
+                alive.get() && download.owner == handle && download.transfer == transfer && !transferCancelled.get()
+            }
+            val name = safeWorkspaceName(download.suggestedName) ?: getString(R.string.main_default_download_name)
+            val result = try {
+                val directory = SafDirectory(contentResolver, tree)
+                val parent = DocumentsContract.getDocumentId(folder)
+                directory.writeNew(parent, name, "application/octet-stream", download.bytes, download.digest,
+                    android.os.CancellationSignal(), permitted) {
+                    if (!temp.isFile || temp.length() != download.bytes) error("Private file unavailable")
+                    temp.inputStream()
+                }
+            } catch (_: SafDirectory.Conflict) {
+                DocumentCopyResult.CONFLICT
+            } catch (_: SafDirectory.Unconfirmed) {
+                DocumentCopyResult.PROVIDER_UNCERTAIN
+            } catch (_: Exception) {
+                DocumentCopyResult.NOT_OPENED
+            }
+            ui.post {
+                if (!alive.get() || transfer != download.transfer) return@post
+                val report = when (result) {
+                    DocumentCopyResult.COPIED -> getString(R.string.main_verified_copied, download.bytes)
+                    DocumentCopyResult.CONFLICT -> getString(R.string.main_copy_conflict)
+                    DocumentCopyResult.NOT_OPENED -> getString(R.string.main_copy_not_opened)
+                    DocumentCopyResult.PROVIDER_UNCERTAIN -> getString(R.string.main_copy_uncertain)
+                }
+                if (result in setOf(DocumentCopyResult.CONFLICT, DocumentCopyResult.NOT_OPENED) &&
+                    !transferCancelled.get() && verifiedDownloads.retryExport(download.transfer, handle)) {
+                    showFiles()
+                    showTransferResult(report)
+                } else finishTransferUi(download.transfer, temp, report, exportOutcome(result))
+            }
+        }
+    }
+
+    private fun exportOutcome(result: DocumentCopyResult) = when (result) {
+        DocumentCopyResult.COPIED -> RemoteTransferOutcome.EXPORTED
+        DocumentCopyResult.CONFLICT, DocumentCopyResult.NOT_OPENED -> RemoteTransferOutcome.FAILED
+        DocumentCopyResult.PROVIDER_UNCERTAIN -> RemoteTransferOutcome.UNCERTAIN
+    }
+
+    private fun transferDetails(reading: TransferReading): String {
+        fun short(bytes: Long) = catalogSizeLabel(bytes, exact = false)
+        val progress = reading.total?.let { "%s / %s (%d%%)".format(short(reading.bytes), short(it), reading.percent) }
+            ?: short(reading.bytes)
+        val rate = reading.bytesPerSecond?.let { getString(R.string.main_transfer_rate, short(it)) } ?: ""
+        val eta = reading.etaSeconds?.let {
+            if (it >= 360_000) getString(R.string.main_eta_over)
+            else getString(R.string.main_transfer_eta, "%d:%02d:%02d".format(it / 3600, it / 60 % 60, it % 60))
+        } ?: ""
+        return progress + rate + eta
     }
 
     private fun cancelFileTransfer() {
         transferCancelled.set(true)
         val id = transfer
-        if (id == 0L || discardVerifiedDownload(id, "Download discarded.")) return
+        if (id == 0L || discardVerifiedDownload(id, getString(R.string.main_download_discarded))) return
         NativeBridge.cancelTransfer(id)
     }
 
     private fun discardVerifiedDownload(id: Long, message: String): Boolean {
         val temp = transferTemp ?: return false
         if (verifiedDownloads.discard(id) == null) return false
-        finishTransferUi(id, temp, message)
+        finishTransferUi(id, temp, message, RemoteTransferOutcome.CANCELLED)
         return true
     }
 
     private fun showTransferResult(result: String) {
         diagnostic = result
+        lastTransferResult = result
+        transferProgressView?.visibility = View.GONE
         transferStatusView?.text = result
         message(result)
     }
 
-    private fun finishTransferUi(id: Long, temp: File, result: String, knownDone: Boolean = true) {
+    private fun finishTransferUi(id: Long, temp: File, result: String,
+                                 outcome: RemoteTransferOutcome = RemoteTransferOutcome.UNCERTAIN, knownDone: Boolean = true) {
         if (id != transfer || !alive.get()) return
+        val scope = transferNoteScope
+        val checkpoint = transferCheckpoint
+        transferNoteScope = null
+        transferCheckpoint = null
         transfer = 0L
         transferTemp = null
         verifiedDownloads.complete(id)
-        showTransferResult(result)
-        if (knownDone) worker.execute { NativeBridge.finishTransfer(id); deleteStaging(temp) }
+        if (scope == noteScope) showTransferResult(result)
+        worker.execute {
+            scope?.let { transferNote.write(it, outcome) }
+            if (knownDone) {
+                NativeBridge.finishTransfer(id)
+                if (checkpoint == null) deleteStaging(temp)
+                else {
+                    downloadCheckpoint.release(checkpoint, keep = outcome == RemoteTransferOutcome.FAILED)
+                    ui.post {
+                        if (alive.get() && scope == noteScope && transferStatusView != null && transfer == 0L && !preparingTransfer) showFiles()
+                    }
+                }
+            }
+        }
     }
 
-    private fun retireActiveTransfer(id: Long, temp: File) {
+    private fun retireActiveTransfer(id: Long, temp: File, checkpoint: DownloadCheckpoint.Saved?) {
         NativeBridge.cancelTransfer(id)
         repeat(150) {
             val state = NativeBridge.transferStatus(id)?.getOrNull(0) ?: return
-            if (state != 0L) { NativeBridge.finishTransfer(id); deleteStaging(temp); return }
+            if (state != 0L) {
+                NativeBridge.finishTransfer(id)
+                if (checkpoint == null) deleteStaging(temp)
+                else downloadCheckpoint.release(checkpoint, keep = true)
+                return
+            }
             Thread.sleep(100)
         }
         // Native may still own the path. Do not remove it on an elapsed wait.
@@ -761,7 +1388,45 @@ class MainActivity : Activity() {
         temp.delete()
         File(temp.absolutePath + ".yrl-part").delete()
     }
-    private fun showSecurity() { panel("Security"); label("Device wrapping key: ${if (store.hardwareBacked()) "hardware-backed Keystore" else "software or unverified Keystore"}"); label("X25519 key is exportable while the session runs. No hardware X25519 claim."); button(if (isDark) "Light theme" else "Dark theme") { isDark = !isDark; getPreferences(0).edit().putBoolean("dark", isDark).apply(); showSecurity() } }
+
+    private fun recoverTransferCache() = synchronized(transferCacheLock) {
+        if (transferCacheChecked) return@synchronized
+        val stagingName = Regex("""transfer-[0-9]{1,20}\.data(?:\.yrl-part)?""")
+        cacheDir.listFiles()?.forEach { file ->
+            if (stagingName.matches(file.name) &&
+                java.nio.file.Files.isRegularFile(file.toPath(), java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+                file.delete()
+            }
+        }
+        transferCacheChecked = true
+    }
+    private fun showAppearanceSettings() {
+        panel(getString(R.string.main_appearance_settings))
+        val settings = AndroidPresentationSession.state(this)
+        fun choice(title: Int, options: List<Pair<String, Int>>, selected: String): Pair<RadioGroup, Map<Int, String>> {
+            label(getString(title))
+            val group = RadioGroup(this).apply { orientation = LinearLayout.VERTICAL }
+            val ids = mutableMapOf<Int, String>()
+            for ((value, resource) in options) {
+                val view = RadioButton(this).apply { id = View.generateViewId(); text = getString(resource); setTextColor(brandHeadingColor) }
+                ids[view.id] = value;group.addView(view);if(value == selected)group.check(view.id)
+            }
+            body.addView(group);return group to ids
+        }
+        val (language, languages) = choice(R.string.main_preferences_language,listOf("system" to R.string.main_preferences_system_language,"ru" to R.string.main_preferences_russian,"en" to R.string.main_preferences_english),settings.pending.language)
+        val (theme, themes) = choice(R.string.main_preferences_theme,listOf("default" to R.string.main_preferences_default,"dark" to R.string.main_dark_theme,"light" to R.string.main_light_theme),settings.pending.theme)
+        label(getString(R.string.main_preferences_restart))
+        val status = label(if(settings.loadFailed)getString(R.string.main_preferences_unavailable) else "")
+        status.accessibilityLiveRegion=View.ACCESSIBILITY_LIVE_REGION_POLITE
+        button(getString(R.string.main_preferences_save)) {
+            val selectedLanguage=languages[language.checkedRadioButtonId] ?: return@button
+            val selectedTheme=themes[theme.checkedRadioButtonId] ?: return@button
+            val confirmed=AndroidPresentationSession.save(this,PresentationPreferences(selectedLanguage,selectedTheme))
+            status.text=getString(if(confirmed)R.string.main_preferences_saved else R.string.main_preferences_save_failed)
+        }
+        button(getString(R.string.main_back)) { showServers() }
+    }
+    private fun showSecurity() { panel(getString(R.string.main_security)); label(getString(R.string.main_wrapping_key, getString(if (store.hardwareBacked()) R.string.main_keystore_hardware else R.string.main_keystore_software))); label(getString(R.string.main_x25519_boundary)); button(getString(R.string.main_appearance_settings)) { showAppearanceSettings() } }
     private fun showAbout() {
         panel(getString(R.string.yrl_about_title))
         body.addView(brandMark(88).apply {
@@ -770,15 +1435,19 @@ class MainActivity : Activity() {
         label(getString(R.string.yrl_app_name) + " (YRL)")
         label(getString(R.string.yrl_about_description))
     }
-    private fun showDiagnostics() { panel("Diagnostics"); label(diagnostic); if (handle > 0L) label(NativeBridge.diagnostics(handle)); label("No passwords, keys or peer payloads are logged."); button("Back") { showServers() } }
+    private fun showDiagnostics() { panel(getString(R.string.main_diagnostics)); label(if (NativeBridge.available) diagnostic else getString(R.string.main_native_component_unavailable)); if (NativeBridge.available && handle > 0L) label(NativeBridge.diagnostics(handle)); label(getString(R.string.main_no_logging)); button(getString(R.string.main_back)) { showServers() } }
     private fun hexToBytes(s: String): ByteArray = ByteArray(s.length / 2) { i -> ((s[i * 2].digitToInt(16) shl 4) or s[i * 2 + 1].digitToInt(16)).toByte() }
+    override fun onPause() {
+        modifiers.clear()
+        super.onPause()
+    }
     override fun onDestroy() {
-        val (id, temp) = synchronized(transferRegistration) {
+        val (id, temp, checkpoint) = synchronized(transferRegistration) {
             alive.set(false)
-            transfer to transferTemp
+            Triple(transfer, transferTemp, transferCheckpoint)
         }
         disconnect()
-        if (id != 0L && temp != null) worker.execute { retireActiveTransfer(id, temp) }
+        if (id != 0L && temp != null) worker.execute { retireActiveTransfer(id, temp, checkpoint) }
         worker.shutdown()
         super.onDestroy()
     }

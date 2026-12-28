@@ -17,6 +17,12 @@ pub mod build_capabilities;
 pub mod client;
 pub mod client_transport;
 pub mod client_tun;
+#[cfg(target_os = "linux")]
+pub mod desktop_session;
+#[cfg(target_os = "linux")]
+pub mod desktop_save;
+#[cfg(target_os = "linux")]
+pub mod desktop_download_codec;
 #[cfg(unix)]
 pub mod enroll;
 pub mod enroll_wire;
@@ -44,10 +50,25 @@ pub mod files;
 #[cfg(unix)]
 pub mod fsops;
 pub mod fswire;
+pub mod local_directory;
 #[cfg(unix)]
 pub mod identity;
 #[cfg(unix)]
 pub mod install;
+#[cfg(target_os = "linux")]
+pub mod activation_codec;
+#[cfg(target_os = "linux")]
+pub mod activation_audit;
+#[cfg(target_os = "linux")]
+pub mod activation_audit_h;
+#[cfg(target_os = "linux")]
+pub mod activation_recovery_claims;
+#[cfg(target_os = "linux")]
+pub mod activation_lock;
+#[cfg(all(target_os = "linux", feature = "lab-local-prepare"))]
+pub mod lab_local_prepare;
+#[cfg(target_os = "linux")]
+pub mod activation_slot;
 #[cfg(unix)]
 pub mod keys;
 pub mod key_types;
@@ -102,3 +123,7 @@ pub mod users;
 #[cfg(unix)]
 pub mod visual;
 pub mod wire;
+
+#[cfg(all(target_os = "linux", feature = "lab-installed-audit"))]
+#[doc(hidden)]
+pub mod installed_audit_lab;

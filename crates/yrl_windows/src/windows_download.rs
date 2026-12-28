@@ -5,6 +5,9 @@ use yrl::client::{Client, TransferControl};
 
 const MAX_FILE: u64 = 512 * 1024 * 1024;
 const WAIT: Duration = Duration::from_secs(8);
+// The server still hashes and syncs the file and directory after byte progress
+// reaches 100%. Concurrent 512 MiB writes on the lab guest exceeded WAIT here.
+const UPLOAD_RECEIPT_WAIT: Duration = Duration::from_secs(30);
 const TOTAL_WAIT: Duration = Duration::from_secs(300);
 const INVALID: i32 = -1;
 const LOST: i32 = -2;
@@ -30,6 +33,37 @@ fn save_error(err: SaveError) -> i32 {
 pub unsafe extern "C" fn yrl_win_download_start(
     session: i64, remote: *const u8, remote_len: usize, target: *const u8, target_len: usize,
 ) -> i64 {
+    unsafe { start_transfer(session, remote, remote_len, target, target_len, false) }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn yrl_win_upload_start(
+    session: i64, remote: *const u8, remote_len: usize, source: *const u8, source_len: usize,
+) -> i64 {
+    unsafe { start_transfer(session, remote, remote_len, source, source_len, true) }
+}
+
+fn lookup(session: i64) -> Option<Arc<Client>> {
+    handles().lock().ok()?.sessions.get(&u64::try_from(session).ok()?).cloned()
+}
+
+#[no_mangle]
+pub extern "C" fn yrl_win_create_support(session: i64) -> i32 {
+    let (Some(rt), Some(client)) = (runtime(), lookup(session)) else { return 0; };
+    i32::from(rt.block_on(client.supports_create_only(Duration::from_secs(2))))
+}
+
+#[no_mangle]
+pub extern "C" fn yrl_win_transport_state(session: i64) -> i32 {
+    lookup(session).map_or(0, |client| {
+        if client.session_lost() { 0 }
+        else if client.connection_diagnostics().current.is_some() { 2 }
+        else { 1 }
+    })
+}
+
+unsafe fn start_transfer(session: i64, remote: *const u8, remote_len: usize,
+    target: *const u8, target_len: usize, upload: bool) -> i64 {
     if session <= 0 || remote.is_null() || target.is_null() || remote_len == 0
         || remote_len > directory_snapshot::MAX_PATH || target_len == 0 || target_len > 960
     { return INVALID.into(); }
@@ -47,7 +81,8 @@ pub unsafe extern "C" fn yrl_win_download_start(
     let (client, job) = {
         let Ok(mut r) = handles().lock() else { return LOST.into(); };
         let Some(client) = r.sessions.get(&owner).cloned() else { return LOST.into(); };
-        let Some(job) = r.downloads.admit(owner, id, TransferControl::new(Some(MAX_FILE))) else {
+        let control = TransferControl::new(Some(MAX_FILE)).with_upload_receipt_wait(UPLOAD_RECEIPT_WAIT);
+        let Some(job) = r.downloads.admit(owner, id, control) else {
             return BUSY.into();
         };
         (client, job)
@@ -55,7 +90,8 @@ pub unsafe extern "C" fn yrl_win_download_start(
     let path = path.to_vec();
     let target = target.to_owned();
     rt.spawn(async move {
-        let result = run(owner, id, client, &job, path, target).await;
+        let result = if upload { send_file(&client, &job, path, target).await }
+            else { run(owner, id, client, &job, path, target).await };
         if let Ok(mut r) = handles().lock() {
             job.finish(result);
             if !r.sessions.contains_key(&owner) {
@@ -64,6 +100,27 @@ pub unsafe extern "C" fn yrl_win_download_start(
         }
     });
     id as i64
+}
+
+async fn send_file(client: &Client, job: &DownloadJob<TransferControl>, remote: Vec<u8>,
+    source: String) -> i32 {
+    if !client.supports_create_only(Duration::from_secs(2)).await { return -11; }
+    let source = std::path::Path::new(&source);
+    let transfer = client.put_file_create_controlled(source, &remote, WAIT, &job.control);
+    tokio::pin!(transfer);
+    let result = tokio::select! {
+        result = &mut transfer => result,
+        _ = tokio::time::sleep(TOTAL_WAIT) => {
+            job.control.cancel();
+            transfer.await
+        }
+    };
+    match result {
+        Ok(_) => 0,
+        Err(error) if error.downcast_ref::<yrl::client::ServerError>()
+            .is_some_and(|error| error.0 == yrl::fswire::E_EXISTS) => EXISTS,
+        Err(_) => -10,
+    }
 }
 
 async fn run(owner: u64, id: u64, client: Arc<Client>, job: &Arc<DownloadJob<TransferControl>>,

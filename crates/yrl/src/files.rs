@@ -30,6 +30,7 @@ fn code_text(code: u16) -> &'static str {
         E_OFFSET => "offset beyond the end of the file",
         E_QUOTA => "disk quota exhausted",
         E_NO_SPACE => "not enough free disk space",
+        crate::fswire::E_EXISTS => "destination already exists; no file was replaced",
         _ => "input/output error",
     }
 }
@@ -59,7 +60,7 @@ fn helper_error(line: &str) -> u16 {
 }
 
 #[allow(clippy::too_many_arguments)]
-pub async fn put(req: PutReq, target: Target, helper: std::path::PathBuf, max_size: u64, disk: std::sync::Arc<crate::disk::DiskManager>, key: Vec<u8>, account: String, mut rx: mpsc::Receiver<FileIn>, tx: mpsc::Sender<Frame>, cgroup: Option<crate::cgroup::Attachment>) {
+pub async fn put(req: PutReq, create_only: bool, target: Target, helper: std::path::PathBuf, max_size: u64, disk: std::sync::Arc<crate::disk::DiskManager>, key: Vec<u8>, account: String, mut rx: mpsc::Receiver<FileIn>, tx: mpsc::Sender<Frame>, cgroup: Option<crate::cgroup::Attachment>) {
     let id = req.id;
     if req.size > max_size {
         let _ = tx.send(err(id, E_TOO_BIG, code_text(E_TOO_BIG))).await;
@@ -77,11 +78,14 @@ pub async fn put(req: PutReq, target: Target, helper: std::path::PathBuf, max_si
             let _ = tx.send(err(id, E_IO, code_text(E_IO))).await; return;
         }
     };
-    let Some((_child, mut stdin, mut out)) = spawn_helper(&helper, &target, cgroup.as_ref()).await else {
+    let Some((mut child, mut stdin, mut out)) = spawn_helper(&helper, &target, cgroup.as_ref()).await else {
         let _ = tx.send(err(id, E_IO, code_text(E_IO))).await;
         return;
     };
-    let head = format!("PUT {:o} {} {} {} {}\n", req.mode, req.size, hex::encode(req.hash), reservation.token_hex(), hex::encode(&req.path));
+    // Older helpers reject CREATE before opening the destination. Never retry
+    // this operation with the legacy verb after a helper error.
+    let verb = if create_only { "CREATE" } else { "PUT" };
+    let head = format!("{verb} {:o} {} {} {} {}\n", req.mode, req.size, hex::encode(req.hash), reservation.token_hex(), hex::encode(&req.path));
     if stdin.write_all(head.as_bytes()).await.is_err() {
         let _ = tx.send(err(id, E_IO, code_text(E_IO))).await;
         return;
@@ -101,6 +105,7 @@ pub async fn put(req: PutReq, target: Target, helper: std::path::PathBuf, max_si
     let _ = tx.send(Frame::new(FILE_READY, 0, with_id(id, &offset.to_be_bytes()))).await;
     let expected = req.size - offset;
     let mut got = 0u64;
+    let mut reported = 0u64;
     loop {
         match rx.recv().await {
             Some(FileIn::Data(d)) => {
@@ -113,6 +118,13 @@ pub async fn put(req: PutReq, target: Target, helper: std::path::PathBuf, max_si
                 if stdin.write_all(&d).await.is_err() {
                     break; // the helper stopped: its reason follows
                 }
+                if create_only && (got == expected || got - reported >= 256 * 1024) {
+                    let progress = with_id(id, &(offset + got).to_be_bytes());
+                    if tx.send(Frame::new(FILE_CREATE_PROGRESS, 0, progress)).await.is_err() {
+                        return;
+                    }
+                    reported = got;
+                }
             }
             Some(FileIn::End) => {
                 if got != expected {
@@ -121,7 +133,14 @@ pub async fn put(req: PutReq, target: Target, helper: std::path::PathBuf, max_si
                 }
                 break;
             }
-            Some(FileIn::Abort) => return,
+            Some(FileIn::Abort) => {
+                // Reap the writer before releasing the tagged partial and its
+                // charge. A disconnected peer may still resume via the ledger.
+                if child.kill().await.is_err() {
+                    reservation.preserve();
+                }
+                return;
+            }
             None => {
                 reservation.preserve();
                 return;

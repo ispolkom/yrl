@@ -25,7 +25,7 @@ use tokio::sync::{mpsc, Mutex};
 /// A local high-water mark failure is terminal for this connection attempt.
 /// Retrying routes must not replace its cause with a network timeout.
 #[derive(Debug)]
-struct LocalProfileStoreFailure(anyhow::Error);
+pub(crate) struct LocalProfileStoreFailure(anyhow::Error);
 
 impl std::fmt::Display for LocalProfileStoreFailure {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -500,6 +500,11 @@ impl Client {
         self.link.push(f).await.map_err(|_| if self.session_lost() { anyhow::Error::new(SessionLost) } else { anyhow::anyhow!("the session is closed") })
     }
 
+    #[cfg(target_os = "linux")]
+    pub(crate) async fn wait_for_local_close(&self) {
+        self.link.wait_closed().await;
+    }
+
     /// Best-effort orderly server close, followed by bounded local link closure.
     /// Returning does not prove that the server received CLOSE.
     pub async fn close(&self) {
@@ -562,6 +567,8 @@ impl Client {
                     | wire::PTY_EXIT
                     | fw::FILE_DATA
                     | fw::FILE_READY
+                    | fw::FILE_CREATE_SUPPORT
+                    | fw::FILE_CREATE_PROGRESS
                     | fw::FILE_END
                     | crate::fswire::FS_RESP
                     | crate::fswire::FS_DONE
@@ -643,6 +650,8 @@ impl Client {
                     | wire::PTY_EXIT
                     | fw::FILE_DATA
                     | fw::FILE_READY
+                    | fw::FILE_CREATE_SUPPORT
+                    | fw::FILE_CREATE_PROGRESS
                     | fw::FILE_END
                     | crate::fswire::FS_RESP
                     | crate::fswire::FS_DONE
@@ -775,6 +784,8 @@ impl Client {
                     | wire::PTY_EXIT
                     | fw::FILE_DATA
                     | fw::FILE_READY
+                    | fw::FILE_CREATE_SUPPORT
+                    | fw::FILE_CREATE_PROGRESS
                     | fw::FILE_END
                     | crate::fswire::FS_RESP
                     | crate::fswire::FS_DONE
@@ -1262,10 +1273,17 @@ pub struct TransferControl {
     cancelled: std::sync::atomic::AtomicBool,
     notify: tokio::sync::Notify,
     max_size: Option<u64>,
+    upload_receipt_wait: Option<Duration>,
 }
 impl TransferControl {
     pub fn new(max_size: Option<u64>) -> Self {
-        Self { done: 0.into(), total: 0.into(), cancelled: false.into(), notify: tokio::sync::Notify::new(), max_size }
+        Self { done: 0.into(), total: 0.into(), cancelled: false.into(), notify: tokio::sync::Notify::new(), max_size, upload_receipt_wait: None }
+    }
+    /// Bounds the wait for durable publication after a create-only upload is
+    /// fully acknowledged. Earlier I/O keeps its original timeout.
+    pub fn with_upload_receipt_wait(mut self, wait: Duration) -> Self {
+        self.upload_receipt_wait = Some(wait);
+        self
     }
     pub fn cancel(&self) {
         self.cancelled.store(true, std::sync::atomic::Ordering::SeqCst);
@@ -1334,16 +1352,23 @@ fn server_error(f: &Frame) -> anyhow::Error {
 }
 
 fn hash_file(path: &std::path::Path) -> std::io::Result<(u64, [u8; 32])> {
-    use std::io::Read;
-    let mut f = std::fs::File::open(path)?;
+    hash_reader(std::fs::File::open(path)?, None)
+}
+fn hash_reader(mut f: impl std::io::Read, max: Option<u64>) -> std::io::Result<(u64, [u8; 32])> {
     let (mut h, mut buf, mut n) = (blake3::Hasher::new(), vec![0u8; 1 << 20], 0u64);
     loop {
-        let k = f.read(&mut buf)?;
+        let k = match f.read(&mut buf) {
+            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+            result => result?,
+        };
         if k == 0 {
             return Ok((n, *h.finalize().as_bytes()));
         }
-        h.update(&buf[..k]);
         n += k as u64;
+        if max.is_some_and(|max| n > max) {
+            return Err(std::io::Error::other("upload source exceeds local limit"));
+        }
+        h.update(&buf[..k]);
     }
 }
 
@@ -1451,12 +1476,61 @@ mod close_budget_tests {
     }
 }
 
+enum UploadSource<'a> {
+    Path(&'a std::path::Path),
+    Opened(std::fs::File),
+}
+
 impl Client {
+    /// Discover the exact create-only contract on this authenticated session.
+    pub async fn supports_create_only(&self, wait: Duration) -> bool {
+        let id = self.next_id.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        let (tx, mut rx) = mpsc::channel(1);
+        let Ok(pending) = PendingReply::register(&self.waiting, id, tx).await else { return false };
+        let request = Frame::new(fw::FILE_CREATE_SUPPORT, 0, with_id(id, &[]));
+        let answer = async {
+            self.send(&request).await.ok()?;
+            rx.recv().await
+        };
+        let result = matches!(tokio::time::timeout(wait, answer).await,
+            Ok(Some(f)) if f.kind == fw::FILE_CREATE_SUPPORT && f.payload == with_id(id, fw::CREATE_CONTRACT));
+        pending.finish().await;
+        result
+    }
+
+    /// Requires the distinct no-replace request; old peers cannot interpret it
+    /// as a legacy upload. Callers must discover support on the same session.
+    pub async fn put_file_create_controlled(&self, local: &std::path::Path, remote: &[u8],
+        wait: Duration, control: &TransferControl) -> Result<Transfer> {
+        if control.cancelled() { bail!("transfer cancelled") }
+        let path = local.to_owned();
+        let limit = control.max_size;
+        let (file, size, hash) = tokio::task::spawn_blocking(move || {
+            let mut options = std::fs::OpenOptions::new();
+            options.read(true);
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::OpenOptionsExt;
+                options.custom_flags(libc::O_NONBLOCK | libc::O_NOFOLLOW);
+            }
+            let file = options.open(&path)?;
+            let metadata = file.metadata()?;
+            if !metadata.is_file() || limit.is_some_and(|max| metadata.len() > max) {
+                bail!("upload source is not an allowed regular file");
+            }
+            let (size, hash) = hash_reader(&file, limit)?;
+            Ok::<_, anyhow::Error>((file, size, hash))
+        }).await??;
+        if control.cancelled() { bail!("transfer cancelled") }
+        self.put_file_claiming_controlled(UploadSource::Opened(file), remote, 0o600, size, hash,
+            wait, Some(control), fw::FILE_CREATE).await
+    }
+
     /// uploads a file; continues where the server's partial copy ends; the file appears on the server only after its hash matched
     pub async fn put_file(&self, local: &std::path::Path, remote: &[u8], mode: u16, wait: Duration) -> Result<Transfer> {
         let l = local.to_owned();
         let (size, hash) = tokio::task::spawn_blocking(move || hash_file(&l)).await??;
-        self.put_file_claiming_controlled(local, remote, mode, size, hash, wait, None).await
+        self.put_file_claiming_controlled(UploadSource::Path(local), remote, mode, size, hash, wait, None, fw::FILE_PUT).await
     }
 
     pub async fn put_file_controlled(&self, local: &std::path::Path, remote: &[u8], mode: u16, wait: Duration, control: &TransferControl) -> Result<Transfer> {
@@ -1465,64 +1539,124 @@ impl Client {
         let (size, hash) = tokio::task::spawn_blocking(move || hash_file(&l)).await??;
         if control.cancelled() { bail!("transfer cancelled") }
         if control.max_size.is_some_and(|max| size > max) { bail!("transfer exceeds local limit") }
-        self.put_file_claiming_controlled(local, remote, mode, size, hash, wait, Some(control)).await
+        self.put_file_claiming_controlled(UploadSource::Path(local), remote, mode, size, hash, wait, Some(control), fw::FILE_PUT).await
     }
 
     /// the same with the size and hash given by the caller (tests lie here on purpose)
     pub async fn put_file_claiming(&self, local: &std::path::Path, remote: &[u8], mode: u16, size: u64, hash: [u8; 32], wait: Duration) -> Result<Transfer> {
-        self.put_file_claiming_controlled(local, remote, mode, size, hash, wait, None).await
+        self.put_file_claiming_controlled(UploadSource::Path(local), remote, mode, size, hash, wait, None, fw::FILE_PUT).await
     }
 
-    async fn put_file_claiming_controlled(&self, local: &std::path::Path, remote: &[u8], mode: u16, size: u64, hash: [u8; 32], wait: Duration, control: Option<&TransferControl>) -> Result<Transfer> {
+    async fn put_file_claiming_controlled(&self, source: UploadSource<'_>, remote: &[u8], mode: u16, size: u64, hash: [u8; 32], wait: Duration, control: Option<&TransferControl>, request_kind: u8) -> Result<Transfer> {
         use tokio::io::{AsyncReadExt, AsyncSeekExt};
         let id = self.next_id.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         let (tx, mut rx) = mpsc::channel(256);
         let pending = PendingReply::register(&self.waiting, id, tx).await?;
+        let send = |frame: Frame| async move {
+            if let Some(control) = control.filter(|_| request_kind == fw::FILE_CREATE) {
+                tokio::select! {
+                    biased;
+                    _ = control.wait_cancelled() => bail!("transfer cancelled"),
+                    result = tokio::time::timeout(wait, self.send(&frame)) => result??,
+                }
+                Ok(())
+            } else {
+                self.send(&frame).await
+            }
+        };
+        let abort = || async {
+            let frame = Frame::new(fw::FILE_ABORT, 0, with_id(id, &[]));
+            let _ = tokio::time::timeout(Duration::from_secs(1), self.send(&frame)).await;
+        };
         let r = async {
             let req = PutReq { id, mode, size, hash, path: remote.to_vec() }.encode().map_err(|e| anyhow::anyhow!("{e:?}"))?;
-            self.send(&Frame::new(fw::FILE_PUT, 0, req)).await?;
+            send(Frame::new(request_kind, 0, req)).await?;
             let offset = match transfer_recv(&mut rx, control, wait).await {
                 Some(f) if f.kind == fw::FILE_READY => split_id(&f.payload).ok().and_then(|(_, r)| r.try_into().ok()).map(u64::from_be_bytes).ok_or_else(|| anyhow::anyhow!("bad READY"))?,
                 Some(f) if f.kind == wire::ERROR => return Err(server_error(&f)),
                 _ if self.session_lost() => return Err(SessionLost.into()),
-                _ if control.is_some_and(|c| c.cancelled()) => { let _ = self.send(&Frame::new(fw::FILE_ABORT, 0, with_id(id, &[]))).await; bail!("transfer cancelled") },
+                _ if control.is_some_and(|c| c.cancelled()) => { if request_kind == fw::FILE_PUT { abort().await; } bail!("transfer cancelled") },
                 _ => bail!("no answer to the upload request"),
             };
+            if offset > size { bail!("bad upload offset"); }
             if let Some(c) = control { c.set(offset, size); }
-            let mut file = tokio::fs::File::open(local).await?;
+            let mut file = match source {
+                UploadSource::Path(path) => tokio::fs::File::open(path).await?,
+                UploadSource::Opened(file) => tokio::fs::File::from_std(file),
+            };
             file.seek(std::io::SeekFrom::Start(offset)).await?;
-            let (mut buf, mut sent) = (vec![0u8; fw::CHUNK], 0u64);
+            let (mut buf, mut sent, mut acknowledged) = (vec![0u8; fw::CHUNK], 0u64, offset);
+            let observe = |frame: Frame, sent: u64, acknowledged: &mut u64| -> Result<()> {
+                if frame.kind == wire::ERROR { return Err(server_error(&frame)); }
+                if request_kind == fw::FILE_CREATE && frame.kind == fw::FILE_CREATE_PROGRESS {
+                    let count = split_id(&frame.payload).ok()
+                        .and_then(|(rid, body)| (rid == id).then_some(body))
+                        .and_then(|body| body.try_into().ok())
+                        .map(u64::from_be_bytes)
+                        .ok_or_else(|| anyhow::anyhow!("invalid upload progress"))?;
+                    if count < *acknowledged || count > offset + sent {
+                        bail!("invalid upload progress");
+                    }
+                    *acknowledged = count;
+                    if let Some(control) = control { control.set(count, size); }
+                }
+                Ok(())
+            };
             loop {
                 if control.is_some_and(|c| c.cancelled()) {
-                    let _ = self.send(&Frame::new(fw::FILE_ABORT, 0, with_id(id, &[]))).await;
+                    if request_kind == fw::FILE_PUT { abort().await; }
                     bail!("transfer cancelled")
                 }
-                if let Ok(f) = rx.try_recv() {
-                    if f.kind == wire::ERROR {
-                        return Err(server_error(&f));
-                    }
+                while let Ok(f) = rx.try_recv() {
+                    observe(f, sent, &mut acknowledged)?;
                 }
                 let n = file.read(&mut buf).await?;
                 if n == 0 {
                     break;
                 }
-                self.send(&Frame::new(fw::FILE_DATA, 0, with_id(id, &buf[..n]))).await?;
+                if request_kind == fw::FILE_CREATE && sent + n as u64 > size - offset {
+                    abort().await;
+                    bail!("upload source changed size");
+                }
+                send(Frame::new(fw::FILE_DATA, 0, with_id(id, &buf[..n]))).await?;
                 sent += n as u64;
-                if let Some(c) = control { c.advance(n as u64); }
+                if request_kind == fw::FILE_PUT {
+                    if let Some(c) = control { c.advance(n as u64); }
+                }
             }
-            self.send(&Frame::new(fw::FILE_END, 0, with_id(id, &[]))).await?;
+            send(Frame::new(fw::FILE_END, 0, with_id(id, &[]))).await?;
+            let mut receipt_deadline = None;
             loop {
-                match transfer_recv(&mut rx, control, wait).await {
-                    Some(f) if f.kind == fw::FILE_END => return Ok(Transfer { bytes: sent, resumed_from: offset }),
-                    Some(f) if f.kind == wire::ERROR => return Err(server_error(&f)),
-                    Some(_) => {}
+                let mut reply_wait = wait;
+                if request_kind == fw::FILE_CREATE && acknowledged == size {
+                    if let Some(budget) = control.and_then(|c| c.upload_receipt_wait) {
+                        let deadline = *receipt_deadline.get_or_insert_with(|| tokio::time::Instant::now() + budget);
+                        reply_wait = deadline.saturating_duration_since(tokio::time::Instant::now());
+                        if reply_wait.is_zero() {
+                            bail!("no confirmation of the upload");
+                        }
+                    }
+                }
+                match transfer_recv(&mut rx, control, reply_wait).await {
+                    Some(f) if f.kind == fw::FILE_END => {
+                        if f.payload != with_id(id, &[]) || sent != size - offset
+                            || (request_kind == fw::FILE_CREATE && acknowledged != size)
+                        {
+                            bail!("invalid upload receipt");
+                        }
+                        return Ok(Transfer { bytes: sent, resumed_from: offset });
+                    }
+                    Some(f) => observe(f, sent, &mut acknowledged)?,
                     _ if self.session_lost() => return Err(SessionLost.into()),
-                    _ if control.is_some_and(|c| c.cancelled()) => { let _ = self.send(&Frame::new(fw::FILE_ABORT, 0, with_id(id, &[]))).await; bail!("transfer cancelled") },
+                    _ if control.is_some_and(|c| c.cancelled()) => { if request_kind == fw::FILE_PUT { abort().await; } bail!("transfer cancelled") },
                     _ => bail!("no confirmation of the upload"),
                 }
             }
         }
         .await;
+        if request_kind == fw::FILE_CREATE && r.is_err() && control.is_some_and(|c| c.cancelled()) {
+            abort().await;
+        }
         pending.finish().await;
         r
     }
@@ -1822,7 +1956,7 @@ mod directory_budget_tests {
         let target = dir.path().join("not-opened");
         let control = TransferControl::new(None);
         let mut upload = Box::pin(client.put_file_claiming_controlled(
-            &target, b"test-path", 0o600, 0, [0; 32], Duration::from_secs(2), Some(&control),
+            UploadSource::Path(&target), b"test-path", 0o600, 0, [0; 32], Duration::from_secs(2), Some(&control), fw::FILE_PUT,
         ));
         let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
         assert!(std::future::Future::poll(upload.as_mut(), &mut cx).is_pending());
@@ -1833,6 +1967,72 @@ mod directory_budget_tests {
         assert_eq!(result.err().unwrap().to_string(), "transfer cancelled");
         assert_eq!(client.link.unconfirmed().0, 2);
         assert_eq!(client.pending_streams().await, 0);
+    }
+
+    #[tokio::test]
+    async fn create_upload_distinguishes_byte_progress_from_durable_receipt() {
+        let short_wait = Duration::from_secs(8);
+        let receipt_wait = Duration::from_secs(30);
+        for (configure_receipt_wait, progress, receipt, expected) in [
+            (false, true, true, Some("no confirmation of the upload")),
+            (true, true, true, None),
+            (true, false, true, Some("no confirmation of the upload")),
+            (true, true, false, Some("no confirmation of the upload")),
+        ] {
+            let client = local_exec_fixture();
+            let dir = tempfile::tempdir().unwrap();
+            let source = dir.path().join("source");
+            std::fs::write(&source, b"x").unwrap();
+            let mut control = TransferControl::new(Some(1));
+            if configure_receipt_wait {
+                control = control.with_upload_receipt_wait(receipt_wait);
+            }
+            let mut upload = Box::pin(client.put_file_claiming_controlled(
+                UploadSource::Path(&source), b"/test-path", 0o600, 1, [0; 32],
+                short_wait, Some(&control), fw::FILE_CREATE,
+            ));
+            let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
+            assert!(std::future::Future::poll(upload.as_mut(), &mut cx).is_pending());
+            let reply = client.waiting.lock().await.get(&1).unwrap().clone();
+            reply.try_send(Frame::new(fw::FILE_READY, 0, with_id(1, &0u64.to_be_bytes()))).unwrap();
+            tokio::select! {
+                result = &mut upload => panic!("upload finished before its receipt: {result:?}"),
+                () = async {
+                    while client.link.unconfirmed().0 < 3 {
+                        tokio::task::yield_now().await;
+                    }
+                } => {}
+            }
+            if progress {
+                reply.try_send(Frame::new(fw::FILE_CREATE_PROGRESS, 0, with_id(1, &1u64.to_be_bytes()))).unwrap();
+            }
+            tokio::time::pause();
+            let began = tokio::time::Instant::now();
+            let send_receipt = async {
+                tokio::time::sleep(Duration::from_secs(10)).await;
+                if receipt {
+                    let _ = reply.try_send(Frame::new(fw::FILE_END, 0, with_id(1, &[])));
+                }
+            };
+            let result = tokio::select! {
+                result = &mut upload => result,
+                () = send_receipt => (&mut upload).await,
+            };
+            match expected {
+                Some(error) => assert_eq!(result.unwrap_err().to_string(), error),
+                None => assert_eq!(result.unwrap().bytes, 1),
+            }
+            let expected_wait = match (configure_receipt_wait, progress, receipt) {
+                (true, true, false) => receipt_wait,
+                (true, true, true) => Duration::from_secs(10),
+                _ => short_wait,
+            };
+            let elapsed = began.elapsed();
+            assert!(elapsed >= expected_wait && elapsed <= expected_wait + Duration::from_millis(2),
+                "expected {expected_wait:?}, elapsed {elapsed:?}");
+            assert_eq!(client.pending_streams().await, 0);
+            tokio::time::resume();
+        }
     }
 
     #[tokio::test]

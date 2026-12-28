@@ -88,3 +88,16 @@ to get past an admission error.
 The client intentionally receives a generic login refusal. On a
 managed server the operator can check the Executor service log for the
 admission reason. Do not place passwords or private keys in diagnostics.
+
+### Repair a canonical layout
+
+Use the real state and runtime paths, not symbolic aliases. Their
+parent directories must already exist. Stop the lab services before
+running a layout repair. The installer validates
+directory components, rejects a symbolic or multiply linked managed
+file, and applies ownership and modes through the already opened
+object. A missing required file is reported rather than invented.
+If an object changes during the pass, treat the result as incomplete:
+this is not an atomic rollback of earlier changes. Inspect the
+reported path before running any further repair. The checks do not
+establish generation admission or authorize starting a service.

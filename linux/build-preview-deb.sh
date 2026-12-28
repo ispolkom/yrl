@@ -43,6 +43,9 @@ icons="$stage/usr/share/icons/hicolor/512x512/apps"
 install -d -m 0755 "$stage/DEBIAN" "$app" "$doc" "$icons" "$stage/usr/share/applications"
 install -m 0755 "$root/linux/yrl_desktop.py" "$app/yrl_desktop.py"
 install -m 0644 "$root/linux/build_info.py" "$app/build_info.py"
+for module in connection_profile session_state desktop_worker terminal_bridge terminal_frames catalog_bridge catalog_pane remote_catalog local_catalog local_folder local_catalog_pane local_selection local_integrity local_integrity_pane local_copy local_copy_dialog local_copy_queue local_copy_queue_dialog local_files_window local_ui_text local_preferences local_preferences_dialog local_profile_metadata local_profile_metadata_dialog local_history_dialog desktop_layout desktop_layout_demo download_frames files_bridge download_pane transfer_rate; do
+    install -m 0644 "$root/linux/$module.py" "$app/$module.py"
+done
 install -m 0644 "$logo" "$app/yandi-node-logo.png"
 /usr/bin/python3 -B - "$logo" "$icons/org.yrl.desktop.png" <<'PYICON'
 import sys
@@ -69,7 +72,7 @@ Section: net
 Priority: optional
 Architecture: all
 Maintainer: YRL preview packaging <noreply@localhost>
-Depends: python3, python3-gi, gir1.2-gtk-3.0
+Depends: python3, python3-gi, gir1.2-gtk-3.0, librsvg2-common
 Description: YANDI Remote Link offline desktop preview
  Opens the native GTK application, shows public compile-time information from
  an existing managed YRL command-line client, and includes the original mark.

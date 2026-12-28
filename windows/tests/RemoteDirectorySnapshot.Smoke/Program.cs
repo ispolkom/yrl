@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Text;
 using Yrl.Client;
 
 int checks = 0;
@@ -33,6 +34,17 @@ Check(RemoteDirectorySnapshot.Parse([.. "YDL1"u8, 1, 0, 0, 0, (byte)'/']).Parent
       "parent at root escaped that root");
 Check(RemoteDirectorySnapshot.DisplayBytes("имя\u202e\n\\😀"u8) == @"имя\u{202E}\u{A}\\😀",
       "control or escape delimiter rendered directly");
+Check(view.DisplayChildPath(view.Entries[0]) == @"/home/\xF0/a\xFF", "escaped full path changed");
+string longName = new string('я', 117) + "_конец.dat";
+var longEntry = new RemoteDirectoryEntry(Encoding.UTF8.GetBytes(longName), RemoteEntryKind.File, 0, 0, 0);
+var root = new RemoteDirectorySnapshot("/"u8.ToArray(), [longEntry]);
+Check(root.DisplayChildPath(longEntry) == "/" + longName, "full name was lost at root");
+var nested = new RemoteDirectorySnapshot("/данные/проверка"u8.ToArray(), [longEntry]);
+Check(nested.DisplayChildPath(longEntry) == "/данные/проверка/" + longName, "full nested path was truncated");
+Check(nested.ChildPath(longEntry).AsSpan().SequenceEqual(Encoding.UTF8.GetBytes(nested.DisplayChildPath(longEntry))),
+      "valid UTF-8 bytes changed");
+var trailing = new RemoteDirectorySnapshot("/данные/"u8.ToArray(), [longEntry]);
+Check(trailing.DisplayChildPath(longEntry) == "/данные/" + longName, "the separator was doubled");
 for (int length = 0; length < golden.Length; length++)
     Reject(golden[..length], $"accepted truncated record {length}");
 Reject([.. golden, 0], "accepted trailing bytes");

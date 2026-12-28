@@ -1,6 +1,7 @@
 using System.Text;
 using System.Windows;
 using System.Windows.Input;
+using System.Windows.Threading;
 
 namespace Yrl.Client;
 
@@ -28,11 +29,12 @@ public partial class MainWindow
     {
         if (_busy || _session == 0 || _terminal != 0) return;
         long session = _session;
+        long opened = 0;
         Busy(true);
         try
         {
             var handle = await Task.Run(() => Native.TerminalOpen(session, 24, 80));
-            if (handle <= 0) { Status.Text = "Терминал не открылся."; return; }
+            if (handle <= 0) { Status.Text = LocalUiText.T("Терминал не открылся.", "Terminal did not open."); return; }
             _terminal = handle;
             _terminalEnded = false;
             TerminalOutput.Clear();
@@ -43,10 +45,24 @@ public partial class MainWindow
             var stop = new CancellationTokenSource();
             _terminalCancel = stop;
             _terminalPump = Task.Run(() => ReadTerminalAsync(handle, stop.Token));
-            Status.Text = "Канал терминала открыт. Ожидание вывода.";
+            Status.Text = LocalUiText.T("Канал терминала открыт. Ожидание вывода.", "Terminal channel open. Waiting for output.");
+            opened = handle;
         }
-        catch { Status.Text = "Терминал недоступен для этой версии клиента."; }
+        catch { Status.Text = LocalUiText.T("Терминал недоступен для этой версии клиента.", "Terminal unavailable in this client version."); }
         finally { Busy(false); }
+
+        if (opened != 0)
+        {
+            // Wait for the newly visible panel to be laid out. Do not steal
+            // focus after disconnect, an early terminal end or a window switch.
+            _ = Dispatcher.InvokeAsync(() =>
+            {
+                if (_session != session || _terminal != opened || !IsActive || !TerminalInput.IsEnabled)
+                    return;
+                TerminalInput.BringIntoView();
+                TerminalInput.Focus();
+            }, DispatcherPriority.Loaded);
+        }
     }
 
     private async Task ReadTerminalAsync(long handle, CancellationToken stop)
@@ -75,7 +91,7 @@ public partial class MainWindow
         {
             if (stop.IsCancellationRequested || _terminal != handle) return;
             _terminalEnded = true;
-            Status.Text = "Вывод терминала завершён. Закройте терминал перед повторным открытием.";
+            Status.Text = LocalUiText.T("Вывод терминала завершён. Закройте терминал перед повторным открытием.", "Terminal output ended. Close the terminal before reopening.");
             SetTerminalControls();
         });
     }
@@ -134,7 +150,7 @@ public partial class MainWindow
         if (!TryPtyDimension(TerminalRows.Text, out var rows) ||
             !TryPtyDimension(TerminalColumns.Text, out var columns))
         {
-            Status.Text = "Строки и столбцы должны быть целыми числами от 1 до 500.";
+            Status.Text = LocalUiText.T("Строки и столбцы должны быть целыми числами от 1 до 500.", "Rows and columns must be integers from 1 to 500.");
             return;
         }
         var handle = _terminal;
@@ -145,12 +161,12 @@ public partial class MainWindow
             int result = await Task.Run(() => Native.TerminalResize(handle, rows, columns));
             if (_terminal == handle && !_terminalEnded)
                 Status.Text = result == 0
-                    ? $"Запрошен размер PTY: {rows} × {columns}."
-                    : "Не удалось отправить новый размер PTY.";
+                    ? LocalUiText.T($"Запрошен размер PTY: {rows} × {columns}.", $"PTY size requested: {rows} × {columns}.")
+                    : LocalUiText.T("Не удалось отправить новый размер PTY.", "Could not send PTY size request.");
         }
         catch
         {
-            if (_terminal == handle && !_terminalEnded) Status.Text = "Изменение размера PTY недоступно.";
+            if (_terminal == handle && !_terminalEnded) Status.Text = LocalUiText.T("Изменение размера PTY недоступно.", "PTY resize unavailable.");
         }
         finally
         {
@@ -168,8 +184,8 @@ public partial class MainWindow
     {
         if (_busy || _terminal == 0) return;
         Busy(true);
-        try { await EndTerminalAsync(); Status.Text = "Терминал закрыт."; }
-        catch { Status.Text = "Не удалось штатно закрыть терминал."; }
+        try { await EndTerminalAsync(); Status.Text = LocalUiText.T("Терминал закрыт.", "Terminal closed."); }
+        catch { Status.Text = LocalUiText.T("Не удалось штатно закрыть терминал.", "Could not close the terminal normally."); }
         finally { Busy(false); }
     }
 
@@ -195,9 +211,9 @@ public partial class MainWindow
         try
         {
             int result = await Task.Run(() => Native.TerminalWrite(handle, input, (nuint)input.Length));
-            if (result != 0 && _terminal == handle) Status.Text = "Терминал не принял ввод.";
+            if (result != 0 && _terminal == handle) Status.Text = LocalUiText.T("Терминал не принял ввод.", "Terminal did not accept input.");
         }
-        catch { if (_terminal == handle) Status.Text = "Ввод в терминал недоступен."; }
+        catch { if (_terminal == handle) Status.Text = LocalUiText.T("Ввод в терминал недоступен.", "Terminal input unavailable."); }
         finally
         {
             System.Security.Cryptography.CryptographicOperations.ZeroMemory(input);

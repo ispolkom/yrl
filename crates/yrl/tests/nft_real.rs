@@ -129,3 +129,39 @@ async fn n1_inner() {
     assert_eq!(f2.handle(Request::Open { addr: lo(), port: OTHER, ttl_secs: 5, session: [0; 16] }).await, Err(Refusal::PortNotAllowed));
     assert!(!can_connect(PORT));
 }
+
+/// Only run in an independently reported fresh, empty network namespace.
+#[test]
+#[ignore = "requires a new root-mapped user and private network namespace"]
+fn n2_atomic_ruleset_preserves_last_good_configuration() {
+    for (name, env) in [("net", "YRL_ATOMIC_OUTER_NET"), ("user", "YRL_ATOMIC_OUTER_USER")] {
+        let outer = std::env::var(env).expect("the fixture must supply an independent namespace identity");
+        let own = std::fs::read_link(format!("/proc/self/ns/{name}")).unwrap();
+        assert_ne!(own, std::path::Path::new(&outer), "the fixture must not run in the calling namespace");
+    }
+    assert_eq!(unsafe { libc::geteuid() }, 0, "root only inside the new mapped user namespace");
+    let list_table = |runner: &mut RealRunner| {
+        runner.run(&["list".into(), "table".into(), "inet".into(), TABLE.into()], None)
+    };
+    let mut backend = NftBackend { runner: RealRunner };
+    assert!(backend.runner.run(&["list".into(), "tables".into()], None).unwrap().trim().is_empty());
+    backend.install(&[PORT]).unwrap();
+    let first = list_table(&mut backend.runner).unwrap();
+    assert!(first.contains(&format!("tcp dport {PORT} drop")));
+    backend.install(&[OTHER]).unwrap();
+    let second = list_table(&mut backend.runner).unwrap();
+    assert!(second.contains(&format!("tcp dport {OTHER} drop")));
+    assert!(!second.contains(&format!("tcp dport {PORT} drop")));
+
+    struct RejectInBatch(RealRunner);
+    impl Runner for RejectInBatch {
+        fn run(&mut self, args: &[String], stdin: Option<&str>) -> anyhow::Result<String> {
+            let text = stdin.expect("the replacement must be one transaction")
+                .to_owned() + "add rule inet yrl bsi_fixture_absent_chain counter\n";
+            self.0.run(args, Some(&text))
+        }
+    }
+    let mut failing = NftBackend { runner: RejectInBatch(RealRunner) };
+    assert!(failing.install(&[PORT]).is_err());
+    assert_eq!(list_table(&mut backend.runner).unwrap(), second);
+}

@@ -14,11 +14,12 @@ import kotlin.math.abs
 class RemoteTerminalView(context: Context, private val onResize: (Int, Int) -> Unit, private val onTap: () -> Unit) : View(context) {
     private val renderer = TerminalRenderer((14 * resources.displayMetrics.scaledDensity).toInt(), Typeface.MONOSPACE)
     private var emulator: TerminalEmulator? = null
+    private val viewport = ViewportObservation()
     private var topRow = 0
     private var touchY = 0f
     private var touchStartY = 0f
 
-    init { setBackgroundColor(Color.BLACK); isFocusable = true; contentDescription = "Remote terminal" }
+    init { setBackgroundColor(Color.BLACK); isFocusable = true }
 
     fun attach(value: TerminalEmulator) { emulator = value; updateSize(); invalidate() }
     fun changed() { topRow = 0; invalidate() }
@@ -28,14 +29,13 @@ class RemoteTerminalView(context: Context, private val onResize: (Int, Int) -> U
         updateSize()
     }
     private fun updateSize() {
-        val e = emulator ?: return
+        if (emulator == null) return
         if (width == 0 || height == 0) return
         val cols = (width / renderer.fontWidth).toInt().coerceIn(2, 500)
         val rows = (height / renderer.fontLineSpacing).coerceIn(2, 500)
-        if (e.mColumns != cols || e.mRows != rows) {
-            e.resize(cols, rows)
+        if (viewport.changed(TerminalGeometry(rows, cols))) {
+            // A changed physical viewport is reported even if the old emulator size matches it.
             onResize(rows, cols)
-            invalidate()
         }
     }
     override fun onDraw(canvas: Canvas) {

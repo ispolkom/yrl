@@ -13,6 +13,41 @@ use std::path::{Path, PathBuf};
 mod sealed;
 #[cfg(target_os = "linux")]
 pub use sealed::copy_sealed_pinned;
+#[cfg(target_os = "linux")]
+pub(crate) use sealed::with_private_sealed_copy;
+
+/// Open a verified, bounded private copy with a scratch-only reader lock.
+#[cfg(target_os = "linux")]
+pub(crate) fn with_private_sealed_journal<T>(
+    source: &Path, scratch: &Path, signer: &Public, manifest_sha256: [u8; 32],
+    inspect: impl FnOnce(&Path) -> Result<T>,
+) -> Result<T> {
+    use std::os::unix::fs::PermissionsExt;
+    const DIAGNOSTIC_PACKAGE_LIMIT: u64 = 256 << 20;
+    with_private_sealed_copy(source, scratch, signer, manifest_sha256, DIAGNOSTIC_PACKAGE_LIMIT, |copy| {
+        let audit = copy.join("audit");
+        let lock = OpenOptions::new().create_new(true).write(true).mode(0o600)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC).open(audit.join("lock"))?;
+        lock.set_permissions(fs::Permissions::from_mode(0o600))?;
+        drop(lock);
+        inspect(&audit)
+    })
+}
+
+/// Check an exact ordinary event in a previously signed portable export.
+/// A successful observation does not act as a live ACK, retry permission,
+/// retention guarantee or absence proof outside the pinned interval.
+#[cfg(target_os = "linux")]
+#[allow(clippy::too_many_arguments)]
+pub fn observe_ordinary_receipt_from_sealed_copy(
+    source: &Path, scratch: &Path, manifest_sha256: [u8; 32], signer: &Public,
+    prior: &auditsegments::CheckedOrdinaryReceiptAnchor, terminal: auditsegments::ActiveCheckpointPin,
+    event_source: crate::auditlog::Source, expected: &crate::auditlog::Event,
+) -> Result<auditsegments::AuditReceiptWindow> {
+    with_private_sealed_journal(source, scratch, signer, manifest_sha256, |audit| {
+        auditsegments::observe_ordinary_receipt_window(audit, prior, terminal, signer, event_source, expected)
+    })
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Outcome {
@@ -471,6 +506,63 @@ mod snapshot_diagnostic_tests {
     use super::*;
     use crate::{audit::AuditService, auditlog::{Event, Source, LEVEL_USER, RESULT_OK}};
 
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
+    async fn updater_receipt_reads_only_preexisting_sealed_audit_and_cleans_private_copy() {
+        use sha2::{Digest, Sha256};
+        use crate::{auditlog::LEVEL_NONE, auditsegments::ActiveCheckpointPin, update::verify_activation_audit_intent};
+        let root = tempfile::tempdir().unwrap();
+        let state = root.path().join("state");
+        let dest = root.path().join("export");
+        let scratch = root.path().join("scratch");
+        fs::DirBuilder::new().mode(0o700).create(&scratch).unwrap();
+        let svc = AuditService::open(&state, 100).unwrap();
+        let signer = svc.verifying_key();
+        let anchor = svc.trust_anchor().unwrap();
+        let signed = TrustAnchor::decode(&anchor, Some(&signer)).unwrap();
+        let start = &signed.points[1];
+        let floor = start.seq.map(|n| (n, start.hash));
+        let hash = |bytes: &[u8]| -> [u8; 32] { Sha256::digest(bytes).into() };
+        let intent = format!("YRL-UPDATE-ACTIVATION-AUDIT-2 9 2 {} {}\n", "a".repeat(64), "b".repeat(32));
+        let checked = verify_activation_audit_intent(intent.as_bytes(), hash(intent.as_bytes())).unwrap();
+        let event = Event::new("update_activate", LEVEL_NONE, RESULT_OK).target("release=9")
+            .session(&hash(intent.as_bytes())).request(9);
+        let seq = svc.append(Source::Owner, event).unwrap();
+        svc.rotate_all().unwrap();
+        svc.append(Source::Owner, Event::new("update_prepare", LEVEL_NONE, RESULT_OK).target("fixture")).unwrap();
+        svc.seal().unwrap();
+        export_with_signer(&state, &dest, |digest| std::future::ready(svc.sign_export(&digest))).await.unwrap();
+        drop(svc);
+        let archive = dest.join("audit");
+        let endpoint = ActiveCheckpointPin { generation: 1,
+            active_sha256: hash(&fs::read(archive.join("security.active")).unwrap()),
+            head_sha256: hash(&fs::read(archive.join("security.head")).unwrap()) };
+        let before = || (fs::read(dest.join("manifest.txt")).unwrap(),
+            fs::read(dest.join("manifest.auth")).unwrap(), manifest(&dest).unwrap());
+        let snapshot = before();
+        let export_hash = hash(&snapshot.0);
+        let inspect = |parent: &Path, pinned, signer: &Public| checked.observe_exact_security_receipt_from_sealed_copy(
+            &dest, parent, pinned, &anchor, hash(&anchor), start.generation, floor, endpoint, signer,
+        );
+        assert!(!archive.join("lock").exists());
+        let (segment, observed, _) = inspect(&scratch, export_hash, &signer).unwrap().location();
+        assert_eq!((segment, observed), (0, seq));
+        assert_eq!(fs::read_dir(&scratch).unwrap().count(), 0);
+        assert!(inspect(&scratch, [0x33; 32], &signer).unwrap_err().to_string().contains("pinned manifest"));
+        assert!(inspect(&dest, export_hash, &signer).unwrap_err().to_string().contains("outside its source"));
+        let wrong_dir = root.path().join("wrong-signer-test");
+        let wrong = AuditService::open(&wrong_dir, 100).unwrap().verifying_key();
+        assert!(inspect(&scratch, export_hash, &wrong).is_err());
+        let limit: Result<()> = with_private_sealed_copy(&dest, &scratch, &signer, export_hash, 1, |_| {
+            panic!("size refusal must precede inspection");
+        });
+        assert!(limit.unwrap_err().to_string().contains("copy limits"));
+        assert_eq!(fs::read_dir(&scratch).unwrap().count(), 0);
+        assert_eq!(before(), snapshot);
+        assert!(!archive.join("lock").exists(), "no lock may be created in the signed source");
+        verify_export_pinned(&dest, &signer).unwrap();
+    }
+
     #[tokio::test]
     async fn refused_audit_export_cleans_staging_and_does_not_repeat_snapshot() {
         let root = tempfile::tempdir().unwrap();
@@ -824,6 +916,21 @@ mod sealed_copy_tests {
                 .to_string_lossy()
                 .starts_with(".yrl-sealed-export-")
         })
+    }
+
+    #[test]
+    fn sealed_diagnostic_budget_refusal_preserves_source_and_scratch() {
+        use sha2::{Digest, Sha256};
+        let (temp, source, trusted) = fixture();
+        let before = files(&source);
+        let scratch = temp.path().join("bounded-scratch");
+        fs::create_dir(&scratch).unwrap();
+        let pin: [u8; 32] = Sha256::digest(fs::read(source.join("manifest.txt")).unwrap()).into();
+        let result = sealed::with_private_sealed_copy(&source, &scratch, &trusted, pin,
+            1, |_| -> anyhow::Result<()> { panic!("a refused copy cannot be inspected") });
+        assert!(result.is_err());
+        assert_eq!(files(&source), before);
+        assert_eq!(fs::read_dir(scratch).unwrap().count(), 0);
     }
 
     #[test]

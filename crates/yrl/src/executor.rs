@@ -86,16 +86,8 @@ fn fs_mutation_name(op: u8) -> Option<&'static str> {
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(crate) async fn session_main(cfg: ServerConfig, label: String, account: String, key: Vec<u8>, exec_key: crate::keys::KeyPair, session_rights: Vec<String>, target: Target, auth: AuthSnapshot, mut inbound: mpsc::Receiver<Frame>, tx: mpsc::Sender<Frame>) {
+async fn session_main(cfg: ServerConfig, label: String, account: String, key: Vec<u8>, exec_key: crate::keys::KeyPair, session_rights: Vec<String>, target: Target, auth: AuthSnapshot, mut inbound: mpsc::Receiver<Frame>, tx: mpsc::Sender<Frame>, session_no: u64, mut session_cgroup: Option<crate::cgroup::SessionCgroup>) {
     let who = crate::keys::Authorized { public: key, label, rights: vec![] };
-    static SESSION_NO: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
-    let session_no = SESSION_NO.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-    let mut session_cgroup = if std::env::var_os("YRL_SESSION_CGROUPS").is_some() {
-        match crate::cgroup::SessionCgroup::create(session_no, &cfg.session_cgroup_limits) {
-            Ok(cg) => Some(cg),
-            Err(e) => { cfg.log(format!("session refused: cgroup isolation unavailable: {e}")); return; }
-        }
-    } else { None };
     use crate::auditlog::{Event, LEVEL_USER, RESULT_DENIED, RESULT_OK};
     let sess = session_no.to_be_bytes();
     let ev = |op: &str, result: u8| Event::new(op, LEVEL_USER, result).session(&sess).device(&who.public).user(&account);
@@ -293,9 +285,20 @@ pub(crate) async fn session_main(cfg: ServerConfig, label: String, account: Stri
                     let _ = c.send(PtyCmd::Hangup).await;
                 }
             }
-            fw::FILE_PUT | fw::FILE_GET => {
+            fw::FILE_CREATE_SUPPORT => {
+                let Ok((id, request)) = split_id(&frame.payload) else { break };
+                if !request.is_empty() { break; }
+                if session_rights.iter().any(|r| r == "files") {
+                    let _ = tx.send(Frame::new(fw::FILE_CREATE_SUPPORT, 0,
+                        with_id(id, fw::CREATE_CONTRACT))).await;
+                } else {
+                    let _ = tx.send(denied(1, b"not permitted", id)).await;
+                }
+            }
+            fw::FILE_PUT | fw::FILE_CREATE | fw::FILE_GET => {
+                let create_only = frame.kind == fw::FILE_CREATE;
                 let (fid, put) = match frame.kind {
-                    fw::FILE_PUT => match PutReq::decode(&frame.payload) {
+                    fw::FILE_PUT | fw::FILE_CREATE => match PutReq::decode(&frame.payload) {
                         Ok(r) => (r.id, Some(r)),
                         Err(_) => break,
                     },
@@ -342,7 +345,7 @@ pub(crate) async fn session_main(cfg: ServerConfig, label: String, account: Stri
                         };
                         let (key, account) = (who.public.clone(), account.clone());
                         jobs.spawn(async move {
-                            files::put(r, t, helper, max_file_size, disk, key, account, crx, tx2, cgroup).await;
+                            files::put(r, create_only, t, helper, max_file_size, disk, key, account, crx, tx2, cgroup).await;
                             drop(resource);
                         });
                     }
@@ -606,6 +609,9 @@ pub(crate) async fn session_main(cfg: ServerConfig, label: String, account: Stri
 // ---------------------------------------------------------------- the local door
 
 pub async fn serve_ipc(listener: UnixListener, cfg: ServerConfig, ipc: crate::ipc::ExecutorIpc) {
+    if let Some(disk) = &cfg.disk {
+        disk.start_expiry();
+    }
     let preauth = Arc::new(Semaphore::new(64));
     loop {
         let Ok((stream, _)) = listener.accept().await else { continue };
@@ -731,6 +737,22 @@ pub async fn open_tunnel(g: &crate::ipc::GatekeeperIpc, peer: Option<std::net::S
 /// Starts the already authenticated user's operational session inside Executor. The inputs come
 /// from the Client <-> Executor Noise endpoint, not from Gatekeeper, and are checked against disk again.
 pub(crate) async fn direct_session(cfg: &ServerConfig, key: &[u8], account: &str, wanted: &[String]) -> Option<(mpsc::Sender<Frame>, mpsc::Receiver<Frame>)> {
+    direct_session_with_setup(cfg, key, account, wanted, |session_no, limits| {
+        if std::env::var_os("YRL_SESSION_CGROUPS").is_some() {
+            crate::cgroup::SessionCgroup::create(session_no, limits).map(Some)
+        } else {
+            Ok(None)
+        }
+    })
+}
+
+fn direct_session_with_setup(
+    cfg: &ServerConfig,
+    key: &[u8],
+    account: &str,
+    wanted: &[String],
+    setup: impl FnOnce(u64, &crate::cgroup::SessionLimits) -> anyhow::Result<Option<crate::cgroup::SessionCgroup>>,
+) -> Option<(mpsc::Sender<Frame>, mpsc::Receiver<Frame>)> {
     let Some((rights, os_user)) = rights_for(&cfg.dir, key, account, wanted) else {
         cfg.log("executor authorization refused: account/key rights do not permit the request".into());
         return None;
@@ -744,12 +766,20 @@ pub(crate) async fn direct_session(cfg: &ServerConfig, key: &[u8], account: &str
     };
     let exec_key = cfg.exec_identity.clone()?;
     let auth = auth_snapshot(&cfg.dir, key, account)?;
+    static SESSION_NO: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    let session_no = SESSION_NO.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    // Complete required isolation before handing channels back to LOGIN.
+    // The cgroup remains owned by the session worker through teardown.
+    let session_cgroup = match setup(session_no, &cfg.session_cgroup_limits) {
+        Ok(cg) => cg,
+        Err(e) => { cfg.log(format!("session refused: cgroup isolation unavailable: {e}")); return None; }
+    };
     let (to_exec, in_rx) = mpsc::channel::<Frame>(64);
     let (out_tx, from_exec) = mpsc::channel::<Frame>(64);
     let cfg = cfg.clone();
     let key = key.to_vec();
     let account = account.to_string();
-    tokio::spawn(session_main(cfg, "end-to-end client".into(), account, key, exec_key, rights, target, auth, in_rx, out_tx));
+    tokio::spawn(session_main(cfg, "end-to-end client".into(), account, key, exec_key, rights, target, auth, in_rx, out_tx, session_no, session_cgroup));
     Some((to_exec, from_exec))
 }
 
@@ -854,4 +884,68 @@ mod fs_audit_tests {
             assert_eq!(observed_rx.await.unwrap().result, expected);
         }
     }
+}
+
+
+#[cfg(test)]
+mod session_start_tests {
+    use super::*;
+    use std::sync::Mutex;
+
+    fn fixture() -> (tempfile::TempDir, ServerConfig, Arc<Mutex<Vec<String>>>, [u8; 32]) {
+        let dir = tempfile::tempdir().unwrap();
+        let mut cfg = ServerConfig::new(dir.path().into());
+        cfg.exec_identity = Some(crate::keys::generate());
+        let logs = Arc::new(Mutex::new(Vec::new()));
+        cfg.log_sink = Some(logs.clone());
+        let key = [42; 32];
+        let os_user = (identity::euid() == 0).then_some("nobody");
+        crate::users::set_user_os(&dir.path().join("users"), "lab", "shell", os_user,
+            b"artificial test account").unwrap();
+        crate::keys::authorize(&dir.path().join("authorized_keys"),
+            &hex::encode(key), "fixture", "shell").unwrap();
+        (dir, cfg, logs, key)
+    }
+
+    #[tokio::test]
+    async fn required_setup_failure_cannot_publish_session_channels() {
+        let (_dir, cfg, logs, key) = fixture();
+        let account = "lab";
+        let wanted = ["shell".into()];
+        let denied = direct_session_with_setup(&cfg, &key, account, &wanted, |n, _| {
+            assert_ne!(n, 0);
+            anyhow::bail!("synthetic delegation refusal")
+        });
+        assert!(denied.is_none());
+        assert!(logs.lock().unwrap().iter().any(|entry| entry.contains("synthetic delegation refusal")));
+
+        let (sender, mut receiver) =
+            direct_session_with_setup(&cfg, &key, account, &wanted, |_, _| Ok(None)).unwrap();
+        sender.send(Frame::new(wire::PING, 7, b"fixture".to_vec())).await.unwrap();
+        let pong = tokio::time::timeout(Duration::from_secs(2), receiver.recv()).await.unwrap().unwrap();
+        assert_eq!((pong.kind, pong.stream, pong.payload.as_slice()), (wire::PONG, 7, b"fixture".as_slice()));
+        drop(sender);
+        assert!(tokio::time::timeout(Duration::from_secs(2), receiver.recv()).await.unwrap().is_none());
+    }
+
+    #[tokio::test]
+    #[ignore = "requires an offline guest and a private read-only cgroup-v2 view"]
+    async fn required_kernel_isolation_failure_cannot_trigger_successful_login() {
+        for (kind, outer_var) in [("mnt", "BSI_OUTER_MNT"), ("net", "BSI_OUTER_NET")] {
+            let outer = std::env::var(outer_var).expect("capture outer namespace before unshare");
+            assert!(outer.starts_with(&format!("{kind}:[")) && outer.ends_with(']'));
+            assert_ne!(std::fs::read_link(format!("/proc/self/ns/{kind}")).unwrap(),
+                std::path::Path::new(&outer));
+        }
+        assert_eq!(std::env::var("YRL_SESSION_CGROUPS").as_deref(), Ok("required"));
+        let mut fs = std::mem::MaybeUninit::<libc::statvfs>::uninit();
+        assert_eq!(unsafe { libc::statvfs(c"/sys/fs/cgroup".as_ptr(), fs.as_mut_ptr()) }, 0);
+        let fs = unsafe { fs.assume_init() };
+        assert_ne!(fs.f_flag & libc::ST_RDONLY, 0, "disposable read-only cgroup view required");
+        let (_dir, cfg, logs, key) = fixture();
+        assert!(direct_session(&cfg, &key, "lab", &["shell".into()]).await.is_none(),
+            "a rejected kernel setup must never return the operational session channels");
+        assert!(logs.lock().unwrap().iter().any(|entry| entry.contains("cgroup isolation unavailable")));
+    }
+
 }

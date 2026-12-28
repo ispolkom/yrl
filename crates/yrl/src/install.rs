@@ -4,9 +4,11 @@
 //!
 //! The parts: gatekeeper (network, user `yrl-gate`), firewall (`yrl-fw`, the only one with CAP_NET_ADMIN), audit (`yrl-audit`), broker (`yrl-broker`),
 //! executor (root, but with nothing in its capability set except changing to the account's user): it acts for the logged-in people, which a non-root user cannot do.
-use anyhow::{bail, Result};
-use std::os::unix::fs::{MetadataExt, PermissionsExt};
+use anyhow::Result;
+use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
+
+mod layout_apply;
 
 pub const GATE: &str = "yrl-gate";
 pub const FW: &str = "yrl-fw";
@@ -215,33 +217,10 @@ pub fn describe(p: &Problem) -> String {
     }
 }
 
-/// make the directories, give everything its owner, group and mode (as root). A required file that is not there is reported, not invented.
+/// Make the directories and set ownership and modes on the opened
+/// objects; required missing files are reported, not invented.
 pub fn apply(base: &Path, layout: &[Item], names: &dyn Names) -> Result<Vec<Problem>> {
-    let mut missing = vec![];
-    for item in layout {
-        let path = at(base, &item.path);
-        if !path.exists() {
-            if item.kind == Kind::Dir {
-                std::fs::create_dir(&path).or_else(|e| if e.kind() == std::io::ErrorKind::AlreadyExists { Ok(()) } else { Err(e) })?;
-            } else {
-                if item.required {
-                    missing.push(Problem::Missing(item.path.clone()));
-                }
-                continue;
-            }
-        }
-        let (Some(u), Some(g)) = (names.uid(item.owner), names.gid(item.group)) else { bail!("no such system user or group for {}: {} / {}", item.path, item.owner, item.group) };
-        // never follow a link planted where a file belongs
-        if std::fs::symlink_metadata(&path)?.file_type().is_symlink() {
-            bail!("{} is a link; refusing to touch it", path.display());
-        }
-        let c = std::ffi::CString::new(path.as_os_str().as_encoded_bytes())?;
-        if unsafe { libc::chown(c.as_ptr(), u, g) } != 0 {
-            bail!("cannot give {} to {}:{}: {}", path.display(), item.owner, item.group, std::io::Error::last_os_error());
-        }
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(item.mode))?;
-    }
-    Ok(missing)
+    layout_apply::apply(base, layout, names)
 }
 
 /// shell commands that make the accounts (idempotent); the owner reads them before running them

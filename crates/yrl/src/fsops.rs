@@ -110,6 +110,11 @@ pub fn helper_command(f: &[&str], out: &mut impl Write) -> Result<(), u16> {
 /// The new name must not exist. Fall closed if the atomic operation is
 /// unsupported; a separate existence check cannot preserve this guarantee.
 fn rename_noreplace(from: &Path, to: &Path) -> Result<(), u16> {
+    rename_noreplace_for(from, to, io_code)
+}
+
+pub(crate) fn rename_noreplace_for(from: &Path, to: &Path,
+    other_error: impl FnOnce(&std::io::Error) -> u16) -> Result<(), u16> {
     rename_noreplace_with(from, to, |from, to| {
         let r = unsafe {
             libc::syscall(
@@ -122,19 +127,20 @@ fn rename_noreplace(from: &Path, to: &Path) -> Result<(), u16> {
             )
         };
         if r == 0 { Ok(()) } else { Err(std::io::Error::last_os_error()) }
-    })
+    }, other_error)
 }
 
 fn rename_noreplace_with(
     from: &Path,
     to: &Path,
     rename: impl FnOnce(&std::ffi::CStr, &std::ffi::CStr) -> std::io::Result<()>,
+    other_error: impl FnOnce(&std::io::Error) -> u16,
 ) -> Result<(), u16> {
     let c = |p: &Path| std::ffi::CString::new(p.as_os_str().as_bytes()).map_err(|_| E_REQUEST);
     let (a, b) = (c(from)?, c(to)?);
     rename(&a, &b).map_err(|e| match e.raw_os_error() {
         Some(libc::EEXIST) | Some(libc::ENOTEMPTY) => E_EXISTS,
-        _ => io_code(&e),
+        _ => other_error(&e),
     })
 }
 
@@ -169,7 +175,7 @@ mod no_replace_tests {
             fs::write(&from, b"source").unwrap();
             let result = rename_noreplace_with(&from, &to, |_, _| {
                 Err(io::Error::from_raw_os_error(errno))
-            });
+            }, io_code);
             assert_eq!(result, Err(E_IO));
             assert_eq!(fs::read(&from).unwrap(), b"source");
             assert!(!to.exists());

@@ -22,7 +22,8 @@ ProtectHome=yes
 ReadWritePaths=/opt/yrl /var/lib/yrl-update
 StateDirectory=yrl-update
 StateDirectoryMode=0700
-ReadOnlyPaths=/var/lib/yrl /etc/yrl/release-trust
+# Ordinary services must not write managed activation state. Do not hide the path from the startup guard.
+ReadOnlyPaths=/var/lib/yrl /etc/yrl/release-trust -/var/lib/yrl-activation
 RestrictAddressFamilies=AF_UNIX
 CapabilityBoundingSet=
 AmbientCapabilities=

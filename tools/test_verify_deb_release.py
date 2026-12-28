@@ -9,7 +9,7 @@ import sys
 import tempfile
 import unittest
 
-from verify_deb_release import NAMES, digest, validate
+from verify_deb_release import MAX_METADATA_BYTES, NAMES, digest, validate
 from build_manifest import NAMED_ROLES
 
 
@@ -55,6 +55,57 @@ class DebReleaseTests(unittest.TestCase):
             self.assertNotEqual(result.returncode, 0)
             self.assertIn("component role", result.stderr)
 
+    def test_consistent_lab_feature_rejected_before_packaging(self):
+        # All six manifests agree: provenance matching alone must not pass it.
+        self.base["compiled"]["cargo_features"].append("lab-local-prepare")
+        self.write()
+        verifier = pathlib.Path(__file__).with_name("verify_deb_release.py")
+        for flag in ([], ["-O"]):
+            with self.subTest(flag=flag):
+                result = subprocess.run(
+                    [sys.executable, *flag, str(verifier), str(self.root)],
+                    capture_output=True, text=True,
+                )
+                self.assertEqual(result.returncode, 1)
+                self.assertEqual(result.stdout, "")
+                self.assertIn("lab-only Cargo features in server package: lab-local-prepare", result.stderr)
+
+        packager = verifier.parents[1] / "deploy" / "build-deb-preview.sh"
+        output = self.root / "must-not-exist"
+        result = subprocess.run(
+            ["bash", str(packager), str(output), str(self.root)],
+            capture_output=True, text=True,
+        )
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("lab-only Cargo features in server package: lab-local-prepare", result.stderr)
+        self.assertFalse(output.exists())
+
+    def test_all_separate_preview_features_refused_by_standard_packager(self):
+        verifier = pathlib.Path(__file__).with_name("verify_deb_release.py")
+        packager = verifier.parents[1] / "deploy" / "build-deb-preview.sh"
+        for feature in ("lab-local-prepare", "lab-installed-audit",
+                        "managed-start-probe", "activation-bootstrap"):
+            self.base["compiled"]["cargo_features"] = ["crypto-profiles", feature]
+            self.write()
+            for flag in ([], ["-O"]):
+                with self.subTest(feature=feature, flag=flag):
+                    result = subprocess.run(
+                        [sys.executable, *flag, str(verifier), str(self.root)],
+                        capture_output=True, text=True,
+                    )
+                    self.assertEqual(result.returncode, 1)
+                    self.assertIn(feature, result.stderr)
+            output = self.root / ("must-not-exist-" + feature)
+            result = subprocess.run(
+                ["bash", str(packager), str(output), str(self.root)],
+                capture_output=True, text=True,
+            )
+            with self.subTest(feature=feature):
+                self.assertEqual(result.returncode, 1)
+                self.assertIn("lab-only Cargo features in server package", result.stderr)
+                self.assertIn(feature, result.stderr)
+                self.assertFalse(output.exists())
+
     def test_missing_and_duplicate_checksums_rejected(self):
         sums = self.root / "SHA256SUMS"
         lines = sums.read_text().splitlines(keepends=True)
@@ -95,6 +146,37 @@ class DebReleaseTests(unittest.TestCase):
                 raise AssertionError("digest tried to read entire artifact")
 
         self.assertEqual(digest(Artifact()), hashlib.sha256(blob).hexdigest())
+
+    def test_metadata_shape_errors_are_clean_refusals(self):
+        path = self.root / "capabilities" / "yrld.json"
+        verifier = pathlib.Path(__file__).with_name("verify_deb_release.py")
+        original = json.loads(path.read_text())
+        for content in ("[]", json.dumps({**original, "compiled": []}),
+                        json.dumps({**original, "yrl_version": None}),
+                        json.dumps({**original, "source_tree_clean": 1}),
+                        json.dumps(original) + " " * MAX_METADATA_BYTES):
+            path.write_text(content)
+            result = subprocess.run([sys.executable, "-B", str(verifier), str(self.root)],
+                                    capture_output=True, text=True)
+            self.assertEqual(result.returncode, 1)
+            self.assertEqual(result.stdout, "")
+            self.assertIn("FAIL:", result.stderr)
+            self.assertNotIn("Traceback", result.stderr)
+
+    def test_duplicate_manifest_fields_refused(self):
+        path = self.root / "capabilities" / "yrld.json"
+        original = path.read_text()
+        path.write_text(original[:-1] + ', "build_class": "preview"}')
+        with self.assertRaisesRegex(ValueError, "duplicate manifest field"):
+            validate(self.root)
+
+    def test_metadata_symlink_refused(self):
+        path = self.root / "capabilities" / "yrld.json"
+        copied = self.root / "fixture.json"
+        path.rename(copied)
+        path.symlink_to(copied)
+        with self.assertRaisesRegex(ValueError, "invalid metadata file"):
+            validate(self.root)
 
     def test_artifact_tampering_rejected(self):
         (self.root / "artifacts" / "yrld").write_bytes(b"tampered")

@@ -106,6 +106,16 @@ internal static class Native
     internal static extern long DownloadStart(long session, [In] byte[] path, nuint pathLength,
         [In] byte[] target, nuint targetLength);
 
+    [DllImport("yrl_windows.dll", EntryPoint = "yrl_win_upload_start", CallingConvention = CallingConvention.Cdecl)]
+    internal static extern long UploadStart(long session, [In] byte[] path, nuint pathLength,
+        [In] byte[] local, nuint localLength);
+
+    [DllImport("yrl_windows.dll", EntryPoint = "yrl_win_create_support", CallingConvention = CallingConvention.Cdecl)]
+    internal static extern int CreateSupport(long session);
+
+    [DllImport("yrl_windows.dll", EntryPoint = "yrl_win_transport_state", CallingConvention = CallingConvention.Cdecl)]
+    internal static extern int TransportState(long session);
+
     [DllImport("yrl_windows.dll", EntryPoint = "yrl_win_download_poll", CallingConvention = CallingConvention.Cdecl)]
     internal static extern int DownloadPoll(long session, long handle, out ulong done, out ulong total);
 

@@ -1,0 +1,112 @@
+<resources>
+    <string name="local_files_title">YANDI Remote Link\nOn device · local only</string>
+    <string name="local_files_entry">Local files (offline)</string>
+    <string name="local_files_empty">No files selected. Select documents explicitly.</string>
+    <string name="local_files_selected">Selected: %1$d · no transfer started.</string>
+    <string name="local_files_interrupted">Previous selection retained. Lookup stopped when the window was recreated.</string>
+    <string name="local_files_choose">Choose files…</string>
+    <string name="local_files_clear">Clear selection</string>
+    <string name="local_files_cancel">Cancel operation</string>
+    <string name="local_files_cancelling">Cancellation requested…</string>
+    <string name="local_files_hash">Read SHA-256</string>
+    <string name="local_files_compare">Compare SHA-256 (manual)</string>
+    <string name="local_files_find">Find chosen name</string>
+    <string name="local_files_size">%1$d B</string>
+    <string name="local_files_size_unknown">Size unavailable</string>
+    <string name="local_files_count">%1$d of %2$d</string>
+    <string name="local_files_back">Back</string>
+    <string name="local_files_picker_unavailable">Document picker unavailable.</string>
+    <string name="local_files_limit">Choose 1–%1$d documents; previous selection retained.</string>
+    <string name="local_files_unavailable">Lookup cancelled or unavailable; previous selection retained.</string>
+    <string name="local_files_reading">Reading selected metadata only…</string>
+    <string name="local_files_hashing">Reading the explicitly selected document (max 512 MiB)…</string>
+    <string name="local_files_hash_failed">Digest cancelled, unavailable or size limit exceeded. No digest recorded.</string>
+    <string name="local_files_hash_done">SHA-256 of %1$d bytes read. No file was written or transferred.</string>
+    <string name="local_digest_title">YANDI Remote Link\nLocal SHA-256 comparison</string>
+    <string name="local_digest_instruction">Enter two checksums manually. Exactly 64 hexadecimal characters, case insensitive.</string>
+    <string name="local_digest_hint">64 hex characters</string>
+    <string name="local_digest_obtained">Obtained</string>
+    <string name="local_digest_reference">Reference</string>
+    <string name="local_digest_idle">Comparison not performed.</string>
+    <string name="local_digest_compare">Compare</string>
+    <string name="local_digest_missing">Enter both checksums.</string>
+    <string name="local_digest_invalid_first">Obtained SHA-256 has invalid format.</string>
+    <string name="local_digest_invalid_second">Reference SHA-256 has invalid format.</string>
+    <string name="local_digest_match">Entered checksums match.</string>
+    <string name="local_digest_mismatch">Entered checksums do NOT match.</string>
+    <string name="local_digest_clear">Clear</string>
+    <string name="local_digest_boundary">This compares text only. It does not read files, verify transfers or establish the origin of a reference.</string>
+    <string name="local_files_sort_picked">Picker order</string>
+    <string name="local_files_sort_name">Name A–Z</string>
+    <string name="local_files_sort_size_asc">Size ↑</string>
+    <string name="local_files_sort_size_desc">Size ↓</string>
+    <string name="local_files_size_display">%1$s %2$s (%3$d B)</string>
+    <string-array name="local_files_size_units">
+        <item>B</item>
+        <item>KiB</item>
+        <item>MiB</item>
+        <item>GiB</item>
+        <item>TiB</item>
+        <item>PiB</item>
+        <item>EiB</item>
+    </string-array>
+    <string name="local_files_name_unavailable">name unavailable</string>
+    <string name="local_files_name_shortened">name shortened for display</string>
+    <string name="local_workspace_show">Local workspace · copy</string>
+    <string name="local_workspace_boundary">App-private destination only. Selected source documents are read-only; existing names are never replaced. Maximum total 512 MiB, known sizes and safe names required.</string>
+    <string name="local_workspace_folder">Workspace folder name</string>
+    <string name="local_workspace_open">Open folder</string>
+    <string name="local_workspace_create">Create folder</string>
+    <string name="local_workspace_folder_created">Folder created and selected.</string>
+    <string name="local_workspace_folder_conflict">The name is already in use. No folder created. Current destination unchanged.</string>
+    <string name="local_workspace_browse">Choose existing folder</string>
+    <string name="local_workspace_no_folders">No existing workspace folders. Enter a name to create one.</string>
+    <string name="local_workspace_folders_more">Showing a limited list. Enter a name to choose another folder.</string>
+    <string name="local_workspace_folder_error">Workspace folder unavailable or name invalid.</string>
+    <string name="local_workspace_none">No workspace folder chosen.</string>
+    <string name="local_workspace_contents">%1$s · %2$d saved files</string>
+    <string name="local_workspace_more">More files exist; first 64 shown.</string>
+    <string name="local_workspace_copy">Copy chosen files locally</string>
+    <string name="local_workspace_confirm">Copy %1$d selected documents to the app-private folder %2$s? Existing names will not be replaced.</string>
+    <string name="local_workspace_start">Local copy started. No network transfer.</string>
+    <string name="local_workspace_queue_totals">Verified saved: %1$d/%2$d files · %3$s / %4$s · processed: %5$d · not started: %6$d · warnings: %7$d · uncertain: %8$d</string>
+    <string name="local_workspace_file_start">Preparing local file %1$d/%2$d</string>
+    <string name="local_workspace_progress">Staging %1$d/%2$d · %3$s / %4$s · %5$s/s · ~%6$s s</string>
+    <string name="local_workspace_verifying">File %1$d/%2$d · verifying saved bytes before publication</string>
+    <string name="local_workspace_summary">Saved %1$d of %2$d files · %3$s. See each result.</string>
+    <string name="local_workspace_saved">Saved; SHA-256 verified</string>
+    <string name="local_workspace_saved_warning">Saved; SHA-256 verified; cleanup or directory sync uncertain</string>
+    <string name="local_workspace_conflict">Name exists; not replaced</string>
+    <string name="local_workspace_cancelled">Cancelled before publication</string>
+    <string name="local_workspace_no_space">Not enough free space</string>
+    <string name="local_workspace_invalid">Invalid name, size or folder</string>
+    <string name="local_workspace_failed">Copy not saved</string>
+    <string name="local_workspace_cleanup_warning">Copy not saved; temporary cleanup not confirmed</string>
+    <string name="local_workspace_skipped">Not started — queue stopped</string>
+    <string name="local_workspace_no_retry">Inspect the destination; no automatic retry.</string>
+    <string name="local_workspace_failure_capacity">Free space could not be checked; copy not saved</string>
+    <string name="local_workspace_failure_stage">Temporary file could not be created; copy not saved</string>
+    <string name="local_workspace_failure_source">Selected document could not be opened; copy not saved</string>
+    <string name="local_workspace_failure_copy">Read, write or size check failed; copy not saved</string>
+    <string name="local_workspace_failure_verify">SHA-256 readback failed; copy not saved</string>
+    <string name="local_workspace_failure_publish">Safe no-replacement publication unavailable; copy not saved</string>
+    <string name="local_workspace_pending">%1$d interrupted or pending entries. Not counted as saved; no automatic removal.</string>
+    <string name="local_workspace_publish_uncertain">Publication uncertain; inspect the destination. A private pending entry may remain.</string>
+    <string name="local_workspace_manage">Manage workspace</string>
+    <string name="local_workspace_refresh">Refresh contents</string>
+    <string name="local_workspace_sort">Sort workspace files</string>
+    <string name="local_workspace_sort_name">By name</string>
+    <string name="local_workspace_sort_size">By size, largest first</string>
+    <string name="local_workspace_sort_date">By modification time, newest first</string>
+    <string name="local_workspace_rename_folder">Rename folder</string>
+    <string name="local_workspace_delete_folder">Delete empty folder</string>
+    <string name="local_workspace_properties">Properties</string>
+    <string name="local_workspace_rename">Rename</string>
+    <string name="local_workspace_move">Move to workspace folder</string>
+    <string name="local_workspace_delete">Delete</string>
+    <string name="local_workspace_delete_confirm">Permanently delete %1$s? A folder must be empty.</string>
+    <string name="local_workspace_changed">Operation complete.</string>
+    <string name="local_workspace_edit_refused">Operation refused. Refresh the workspace and check the selection.</string>
+    <string name="local_workspace_cancel_queue">Cancel queue</string>
+    <string name="local_workspace_cancel_current">Cancel current file</string>
+</resources>

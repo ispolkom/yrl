@@ -244,12 +244,14 @@ pub const SET6: &str = "allowed6";
 /// The base chain must accept this bit only on the configured YRL work ports.
 pub const ADMITTED_MARK: &str = "0x40000000";
 
-/// the permanent part: the work ports are dropped unless the source is in a set whose entries the kernel removes by itself
+/// One atomic nft transaction for the permanent rules. The nonexclusive
+/// add works for both absent and existing tables; deleting and recreating
+/// within this same batch never leaves a committed partial ruleset.
 pub fn base_ruleset(work_ports: &[u16]) -> String {
     let ports: Vec<String> = work_ports.iter().map(|p| p.to_string()).collect();
     let list = ports.join(", ");
     format!(
-        "flush table inet {t}\ndelete table inet {t}\n\
+        "add table inet {t}\ndelete table inet {t}\n\
          table inet {t} {{\n\
          \x20 set {s4} {{ type ipv4_addr . inet_service; flags timeout; }}\n\
          \x20 set {s6} {{ type ipv6_addr . inet_service; flags timeout; }}\n\
@@ -279,9 +281,7 @@ fn set_of(a: &IpAddr) -> &'static str {
 
 impl<R: Runner> NftBackend<R> {
     pub fn install(&mut self, work_ports: &[u16]) -> Result<()> {
-        // a table that is not there yet makes the first `flush` fail; that is fine, the rest decides
-        let text = base_ruleset(work_ports).replace("flush table inet yrl\ndelete table inet yrl\n", "");
-        let _ = self.runner.run(&["delete".into(), "table".into(), "inet".into(), TABLE.into()], None);
+        let text = base_ruleset(work_ports);
         self.runner.run(&["-f".into(), "-".into()], Some(&text))?;
         Ok(())
     }

@@ -1,9 +1,9 @@
 <Window x:Class="Yrl.Client.FilesWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Style="{DynamicResource NodeWindowStyle}" Title="Файлы сервера — YANDI Remote Link (YRL)" Icon="Assets/Yrl.ico"
-        WindowStartupLocation="CenterOwner" ShowInTaskbar="False" Width="700" Height="510"
-        MinWidth="490" MinHeight="385" Loaded="Window_Loaded" Closing="Window_Closing" Closed="Window_Closed">
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:local="clr-namespace:Yrl.Client"
+        Style="{DynamicResource NodeWindowStyle}" Title="{x:Static local:ShellUiText.FilesTitle}" Icon="Assets/Yrl.ico"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False" Width="1040" Height="590"
+        MinWidth="650" MinHeight="385" Loaded="Window_Loaded" Closing="Window_Closing" Closed="Window_Closed">
   <Grid Margin="18">
     <Grid.RowDefinitions>
       <RowDefinition Height="Auto" />
@@ -16,43 +16,113 @@
       <Border Width="38" Height="38" CornerRadius="7" Background="#0D1117" Margin="0,0,10,0">
         <Image Source="Assets/YandiLogo.png" Width="30" Height="30" Stretch="Uniform" />
       </Border>
-      <TextBlock Text="Файлы сервера" FontSize="20" FontWeight="SemiBold"
+      <TextBlock Text="{x:Static local:ShellUiText.FilesHeading}" FontSize="20" FontWeight="SemiBold"
                  TextWrapping="Wrap" VerticalAlignment="Center" />
     </DockPanel>
     <StackPanel Grid.Row="1" Margin="0,0,0,8">
-      <Label Content="_Путь на сервере" Target="{Binding ElementName=PathDisplay}" />
+      <Label Content="{x:Static local:ShellUiText.RemotePath}" Target="{Binding ElementName=PathDisplay}" />
       <TextBox x:Name="PathDisplay" IsReadOnly="True" TextWrapping="NoWrap"
                HorizontalScrollBarVisibility="Auto" />
+      <TextBlock x:Name="TransportStatus" AutomationProperties.LiveSetting="Polite" />
       <WrapPanel Margin="0,7,0,0">
-        <Button x:Name="HomeButton" Content="_Домой" Padding="9,4" Click="Home_Click" />
-        <Button x:Name="UpButton" Content="_Выше" Padding="9,4" Margin="7,0,0,0" Click="Up_Click" />
-        <Button x:Name="RefreshButton" Content="_Обновить" Padding="9,4" Margin="7,0,0,0" Click="Refresh_Click" />
-        <Button x:Name="EnterButton" Content="_Открыть папку" Padding="9,4" Margin="7,0,0,0" Click="Enter_Click" />
-        <Button x:Name="DownloadButton" Content="_Скачать…" ToolTipService.ShowOnDisabled="True" Padding="9,4" Margin="7,0,0,0" Click="Download_Click" />
+        <Button x:Name="HomeButton" Content="{x:Static local:ShellUiText.Home}" Padding="9,4" Click="Home_Click" />
+        <Button x:Name="UpButton" Content="{x:Static local:ShellUiText.Up}" Padding="9,4" Margin="7,0,0,0" Click="Up_Click" />
+        <Button x:Name="RefreshButton" Content="{x:Static local:ShellUiText.RefreshFiles}" Padding="9,4" Margin="7,0,0,0" Click="Refresh_Click" />
+        <Button x:Name="EnterButton" Content="{x:Static local:ShellUiText.OpenFolder}" Padding="9,4" Margin="7,0,0,0" Click="Enter_Click" />
+        <Button x:Name="DownloadButton" Content="{x:Static local:ShellUiText.Download}" ToolTipService.ShowOnDisabled="True" Padding="9,4" Margin="7,0,0,0" Click="Download_Click" />
+        <Button x:Name="UploadButton" ToolTipService.ShowOnDisabled="True" Padding="9,4" Margin="7,0,0,0" Click="Upload_Click" />
       </WrapPanel>
     </StackPanel>
-    <ListView Grid.Row="2" x:Name="DirectoryRows" SelectionMode="Single"
+    <Grid Grid.Row="2">
+      <Grid.ColumnDefinitions>
+        <ColumnDefinition Width="*" MinWidth="190" />
+        <ColumnDefinition Width="12" />
+        <ColumnDefinition Width="*" MinWidth="250" />
+      </Grid.ColumnDefinitions>
+      <Grid Grid.Column="0">
+        <Grid.RowDefinitions>
+          <RowDefinition Height="Auto" />
+          <RowDefinition Height="Auto" />
+          <RowDefinition Height="*" />
+          <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+        <TextBlock Text="{x:Static local:ShellUiText.OnDevice}" FontWeight="SemiBold" Margin="0,0,0,5" />
+        <WrapPanel Grid.Row="1" Margin="0,0,0,6">
+          <Button Content="{x:Static local:ShellUiText.ChooseFiles}" Padding="9,4" Click="ChooseLocal_Click" />
+          <Button x:Name="ClearLocalButton" Content="{x:Static local:ShellUiText.ClearFiles}" Padding="9,4"
+                  Margin="7,0,0,0" IsEnabled="False" Click="ClearLocal_Click" />
+        </WrapPanel>
+        <ListView Grid.Row="2" x:Name="LocalFiles" SelectionMode="Single"
+                  ItemContainerStyle="{DynamicResource NodeDirectoryRowStyle}"
+                  AutomationProperties.Name="{x:Static local:ShellUiText.SelectedLocal}">
+          <ListView.View>
+            <GridView>
+              <GridViewColumn Header="{x:Static local:ShellUiText.FileName}" Width="305">
+                <GridViewColumn.CellTemplate>
+                  <DataTemplate>
+                    <TextBlock Text="{Binding Name}" ToolTip="{Binding FullPath}"
+                               TextTrimming="CharacterEllipsis" AutomationProperties.Name="{Binding FullPath}" />
+                  </DataTemplate>
+                </GridViewColumn.CellTemplate>
+              </GridViewColumn>
+            </GridView>
+          </ListView.View>
+        </ListView>
+        <StackPanel Grid.Row="3" Margin="0,5,0,0">
+          <TextBox IsReadOnly="True" Text="{Binding SelectedItem.FullPath, ElementName=LocalFiles, Mode=OneWay, TargetNullValue=''}"
+                   HorizontalScrollBarVisibility="Auto" AutomationProperties.Name="{x:Static local:ShellUiText.LocalPath}"
+                   ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" />
+          <TextBlock x:Name="LocalSelectionStatus" Text="{x:Static local:ShellUiText.NoLocalSelection}"
+                     TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+        </StackPanel>
+      </Grid>
+      <GridSplitter Grid.Column="1" Width="6" HorizontalAlignment="Center"
+                    VerticalAlignment="Stretch" ResizeBehavior="PreviousAndNext" />
+      <ListView Grid.Column="2" x:Name="DirectoryRows" SelectionMode="Single"
               ItemContainerStyle="{DynamicResource NodeDirectoryRowStyle}"
-              AutomationProperties.Name="Содержимое каталога на сервере"
+              AutomationProperties.Name="{x:Static local:ShellUiText.RemoteListing}"
               SelectionChanged="Rows_SelectionChanged" MouseDoubleClick="Rows_DoubleClick">
       <ListView.View>
         <GridView>
-          <GridViewColumn Header="Имя" Width="300" DisplayMemberBinding="{Binding Name}" />
-          <GridViewColumn Header="Тип" Width="110" DisplayMemberBinding="{Binding Type}" />
-          <GridViewColumn Header="Байт" Width="105" DisplayMemberBinding="{Binding Bytes}" />
+          <GridViewColumn Header="{x:Static local:ShellUiText.FileName}" Width="300">
+            <GridViewColumn.CellTemplate>
+              <DataTemplate>
+                <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis"
+                           ToolTip="{Binding Name}" AutomationProperties.Name="{Binding Name}" />
+              </DataTemplate>
+            </GridViewColumn.CellTemplate>
+          </GridViewColumn>
+          <GridViewColumn Header="{x:Static local:ShellUiText.FileType}" Width="110" DisplayMemberBinding="{Binding Type}" />
+          <GridViewColumn Header="{x:Static local:ShellUiText.FileBytes}" Width="105" DisplayMemberBinding="{Binding Bytes}" />
         </GridView>
       </ListView.View>
-    </ListView>
+      </ListView>
+    </Grid>
     <StackPanel Grid.Row="3" Margin="0,8,0,6">
+      <Label Content="{x:Static local:ShellUiText.SelectedPath}" Target="{Binding ElementName=SelectionPath}" />
+      <TextBox x:Name="SelectionPath" IsReadOnly="True" TextWrapping="NoWrap"
+               HorizontalScrollBarVisibility="Auto" Margin="0,0,0,6"
+               ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"
+               AutomationProperties.Name="{x:Static local:ShellUiText.SelectedPathAccess}" />
       <TextBlock x:Name="Result" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
-      <TextBlock x:Name="DownloadStatus" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
-      <TextBlock x:Name="DownloadBytes" Visibility="Collapsed" />
-      <ProgressBar x:Name="DownloadProgress" Style="{DynamicResource NodeProgressBarStyle}" Height="7" Margin="0,5,0,0" Maximum="100"
-                   Visibility="Collapsed" AutomationProperties.Name="Ход скачивания" />
-      <Button x:Name="CancelDownloadButton" Content="Отменить _скачивание" Click="CancelDownload_Click"
-              HorizontalAlignment="Left" Visibility="Collapsed" Margin="0,5,0,0" />
+      <Border x:Name="TransferCard" Style="{DynamicResource NodeTransferCardStyle}"
+              Visibility="Collapsed" Padding="12" Margin="0,6,0,0"
+              CornerRadius="7" BorderThickness="1" AutomationProperties.Name="{x:Static local:ShellUiText.CurrentTransfer}">
+        <StackPanel>
+          <TextBlock x:Name="DownloadFileName" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
+                     ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" />
+          <TextBlock x:Name="TransferDirection" Text="{x:Static local:ShellUiText.ServerToDevice}" Margin="0,2,0,0" />
+          <TextBlock x:Name="DownloadStatus" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+          <TextBlock x:Name="DownloadBytes" Visibility="Collapsed" TextWrapping="Wrap" />
+          <ProgressBar x:Name="DownloadProgress" Style="{DynamicResource NodeProgressBarStyle}"
+                       Height="7" Margin="0,5,0,0" Maximum="100" Visibility="Collapsed"
+                       AutomationProperties.Name="{x:Static local:ShellUiText.DownloadProgress}" />
+          <Button x:Name="CancelDownloadButton" Content="{x:Static local:ShellUiText.CancelDownload}" Click="CancelDownload_Click"
+                  HorizontalAlignment="Left" Visibility="Collapsed" Margin="0,5,0,0" />
+        </StackPanel>
+      </Border>
     </StackPanel>
-    <Button Grid.Row="4" Content="_Закрыть" IsCancel="True" HorizontalAlignment="Right"
+    <Button Grid.Row="4" Content="{x:Static local:ShellUiText.CloseFiles}" IsCancel="True" HorizontalAlignment="Right"
             Padding="10,5" Click="Close_Click" />
   </Grid>
 </Window>

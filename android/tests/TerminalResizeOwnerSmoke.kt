@@ -1,0 +1,38 @@
+package org.yrl.android
+
+fun main() {
+    val a = TerminalGeometry(24, 80)
+    val b = TerminalGeometry(12, 80)
+    val c = TerminalGeometry(18, 132)
+    fun verify(label: String, ok: Boolean) { check(ok) { label }; println("PASS $label") }
+    val observed = ViewportObservation()
+    observed.changed(a)
+    verify("keyboard shown emits B while renderer is A", observed.changed(b))
+    verify("keyboard hidden emits A while B remains pending", observed.changed(a))
+    verify("repeated unchanged observation is ignored", !observed.changed(a))
+    verify("second keyboard show emits B", observed.changed(b))
+    verify("orientation change emits C while B remains pending", observed.changed(c))
+    verify("same physical geometry not repeated when renderer lags", !observed.changed(c))
+    val owner = TerminalResizeOwner()
+    fun begin(geometry: TerminalGeometry) = checkNotNull(owner.begin(7, geometry))
+    val show = begin(b)
+    val hide = begin(a)
+    verify("A-B-A old enqueue completion stale", owner.finish(show, 7, 0) == TerminalFeedback.STALE)
+    verify("A-B-A current request A retains ownership", hide.geometry == a && owner.finish(hide, 7, 0) == TerminalFeedback.QUEUED_LOCALLY)
+    val intermediate = begin(b)
+    val rotated = begin(c)
+    verify("A-B-C old queue refusal stale", owner.finish(intermediate, 7, -1) == TerminalFeedback.STALE)
+    verify("rotated request completes locally only", rotated.geometry == c && owner.finish(rotated, 7, 0) == TerminalFeedback.QUEUED_LOCALLY)
+    val manual = begin(a)
+    val manualAgain = begin(a)
+    verify("explicit manual request has distinct identity", manual !== manualAgain && owner.finish(manual, 7, 0) == TerminalFeedback.STALE)
+    verify("current manual request queue failure unconfirmed", owner.finish(manualAgain, 7, -1) == TerminalFeedback.UNCONFIRMED)
+    verify("duplicate failure cannot resurrect pending state", owner.finish(manualAgain, 7, -1) == TerminalFeedback.STALE)
+    val onClose = begin(b)
+    owner.clear()
+    verify("close invalidates outstanding success", owner.finish(onClose, 0, 0) == TerminalFeedback.STALE)
+    val newTerminal = begin(c)
+    verify("old completion cannot affect reopened handle", owner.finish(onClose, 7, 0) == TerminalFeedback.STALE && owner.finish(newTerminal, 7, 0) == TerminalFeedback.QUEUED_LOCALLY)
+    verify("no queue request for absent terminal", owner.begin(0, c) == null)
+
+}

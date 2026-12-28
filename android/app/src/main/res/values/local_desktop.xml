@@ -1,0 +1,36 @@
+<resources>
+    <string name="local_desktop_title">YANDI Remote Link\nDesktop illustration</string>
+    <string name="local_desktop_offline">Not connected • Local illustration only</string>
+    <string name="local_desktop_boundary">Synthetic sample only. No screen capture, remote input or clipboard.</string>
+    <string name="local_desktop_stop">Stop illustration</string>
+    <string name="local_desktop_start">Show illustration</string>
+    <string name="local_desktop_shown">Illustration visible</string>
+    <string name="local_desktop_stopped">Illustration stopped</string>
+    <string name="local_desktop_aspect">Illustration aspect ratio %1$s</string>
+    <string name="local_desktop_description">%1$s. Embedded synthetic sample. Aspect %2$s.</string>
+    <string name="local_desktop_canvas">YRL · TEST CANVAS</string>
+    <string name="local_desktop_sample">SYNTHETIC · %1$d × %2$d</string>
+    <string name="local_desktop_view_only">View only</string>
+    <string name="local_desktop_interaction_active">Local interaction active</string>
+    <string name="local_desktop_interaction_enable">Enable local interaction</string>
+    <string name="local_desktop_interaction_disable">Stop local interaction</string>
+    <string name="local_desktop_note">Synthetic note only (256 characters max)</string>
+    <string name="local_desktop_event_single">Single tap</string>
+    <string name="local_desktop_event_double">Double tap</string>
+    <string name="local_desktop_event_long">Long press</string>
+    <string name="local_desktop_event_pointer">Pointer moved</string>
+    <string name="local_desktop_event_drag">Synthetic object moved</string>
+    <string name="local_desktop_event_scroll">Synthetic panel scrolled</string>
+    <string name="local_desktop_event_zoom">Viewport scaled</string>
+    <string name="local_desktop_event_pan">Viewport moved</string>
+    <string name="local_desktop_event_note">Synthetic note changed</string>
+    <string name="local_desktop_scale">Scale %1$d%%</string>
+    <string name="local_desktop_actions">Artificial desktop actions · local only</string>
+    <string name="local_desktop_create_folder">Create artificial folder</string>
+    <string name="local_desktop_copy_shape">Copy selected shape (local scene only)</string>
+    <string name="local_desktop_paste_shape">Paste artificial copy</string>
+    <string name="local_desktop_event_folder">Artificial folder created</string>
+    <string name="local_desktop_event_copied">Artificial shape copied in memory</string>
+    <string name="local_desktop_event_pasted">Artificial copy placed</string>
+    <string name="local_desktop_event_unavailable">No space or selection in local scene</string>
+</resources>

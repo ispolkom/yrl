@@ -24,10 +24,16 @@ def parse_stat(text, pid):
     fields = values.split()  # index 0 is Linux field 3 (state)
     if len(fields) < 20:
         raise ValueError("incomplete stat")
-    result = int(fields[19]), int(fields[11]), int(fields[12])
-    if result[0] <= 0 or min(result[1:]) < 0:
+    result = int(fields[19]), int(fields[11]), int(fields[12]), int(fields[17])
+    if result[0] <= 0 or min(result[1:3]) < 0 or result[3] <= 0:
         raise ValueError("invalid stat counters")
     return result
+
+
+def count_fds(base):
+    # Count descriptor entry names only; never resolve links or open their targets.
+    with os.scandir(base / "fd") as entries:
+        return sum(entry.name.isascii() and entry.name.isdecimal() for entry in entries)
 
 
 def parse_smaps(text):
@@ -58,10 +64,14 @@ def snapshot(proc_root, role, pid, expected_start):
         if before[0] != expected_start:
             raise ValueError("unexpected process identity")
         mem = parse_smaps((base / "smaps_rollup").read_text(encoding="ascii"))
+        fd_count = count_fds(base)
         after = parse_stat((base / "stat").read_text(errors="replace"), pid)
-        if before[0] != after[0] or any(a > b for a,b in zip(before[1:], after[1:])):
+        if before[0] != after[0] or any(a > b for a,b in zip(before[1:3], after[1:3])):
             raise ValueError("process changed during snapshot")
-        result.update(status="ok", user_ticks=after[1], system_ticks=after[2], **mem)
+        # Thread count may legitimately change while sampling. FD count is a
+        # directory observation within the time window, not an atomic census.
+        result.update(status="ok", user_ticks=after[1], system_ticks=after[2],
+                      threads_begin=before[3], threads_end=after[3], fd_count=fd_count, **mem)
     except FileNotFoundError:
         result.update(status="missing")
     except PermissionError:

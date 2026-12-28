@@ -1,0 +1,4 @@
+<resources>
+    <string name="yrl_about_title">О программе YRL</string>
+    <string name="yrl_about_description">Клиент удалённого доступа · предварительная версия</string>
+</resources>

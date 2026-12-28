@@ -32,6 +32,16 @@ internal class VerifiedDownloadGate {
 
     fun matchesPicker(requestCode: Int): Boolean = request == requestCode
 
+    fun cancelPicker(requestCode: Int) {
+        if (request == requestCode) request = null
+    }
+
+    fun retryExport(transfer: Long, session: Long): Boolean {
+        if (!exporting || ready?.transfer != transfer || ready?.owner != session) return false
+        exporting = false
+        return true
+    }
+
     /** A matching picker result consumes its single permit to open a provider.
      * With no document, the caller discards the private file instead. */
     fun admitExport(requestCode: Int, activeSession: Long, transfer: Long): VerifiedDownload? {

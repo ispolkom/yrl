@@ -23,8 +23,8 @@ public partial class MainWindow
                 _notificationImage = (System.Drawing.Icon)loaded.Clone();
 
             _notificationMenu = new Forms.ContextMenuStrip();
-            _notificationMenu.Items.Add("Открыть YRL", null, (_, _) => PostTrayAction(exit: false));
-            _notificationMenu.Items.Add("Выход", null, (_, _) => PostTrayAction(exit: true));
+            _notificationMenu.Items.Add(LocalUiText.T("Открыть YRL", "Open YRL"), null, (_, _) => PostTrayAction(exit: false));
+            _notificationMenu.Items.Add(LocalUiText.T("Выход", "Exit"), null, (_, _) => PostTrayAction(exit: true));
             _notificationIcon = new Forms.NotifyIcon
             {
                 Icon = _notificationImage,

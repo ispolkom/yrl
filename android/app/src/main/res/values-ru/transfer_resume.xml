@@ -1,0 +1,7 @@
+<resources>
+    <string name="resume_download_saved">Прерванное скачивание: %1$s · на устройстве уже есть %2$s</string>
+    <string name="resume_download_continue">Продолжить прерванное скачивание</string>
+    <string name="resume_download_discard">Удалить временное скачивание</string>
+    <string name="resume_download_discard_question">Удалить временную копию? Уже сохранённые файлы останутся на месте.</string>
+    <string name="resume_download_unavailable">Временная копия или соединение с её сервером недоступны.</string>
+</resources>

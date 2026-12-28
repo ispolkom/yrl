@@ -148,6 +148,32 @@ pub struct TrustStore {
     pub revoked_delegates: BTreeSet<(u64, String)>,
 }
 
+impl TrustStore {
+    /// Identity of the effective public policy actually used to verify a
+    /// release. This is not a new root, a signature, nor a whole-disk floor.
+    pub(crate) fn activation_policy_sha256(&self) -> [u8; 32] {
+        use sha2::{Digest, Sha256};
+        let mut h = Sha256::new();
+        h.update(b"YRL-CP2-RELEASE-POLICY-1\n");
+        h.update(self.generation.to_be_bytes());
+        h.update(self.minimum_root.to_be_bytes());
+        h.update((self.roots.len() as u64).to_be_bytes());
+        for (generation, key) in &self.roots {
+            let bytes = key.to_bytes();
+            h.update(generation.to_be_bytes());
+            h.update((bytes.len() as u64).to_be_bytes());
+            h.update(bytes);
+        }
+        h.update((self.revoked_delegates.len() as u64).to_be_bytes());
+        for (generation, fingerprint) in &self.revoked_delegates {
+            h.update(generation.to_be_bytes());
+            h.update((fingerprint.len() as u64).to_be_bytes());
+            h.update(fingerprint.as_bytes());
+        }
+        h.finalize().into()
+    }
+}
+
 fn optional_log(path: &Path) -> Result<String> {
     match fs::read_to_string(path) {
         Ok(log) => Ok(log),
@@ -189,23 +215,64 @@ pub fn recover_root(trust: &Path, recovery_private: &Path, new_private: &Path, n
     ))
 }
 
+/// Initialize public trust metadata only. Never replace an existing store.
+#[cfg(target_os = "linux")]
 pub fn init_trust(root_public: &Path, trust_dir: &Path) -> Result<()> {
-    if trust_dir.exists() {
-        bail!("release trust directory already exists");
+    init_trust_with(root_public, trust_dir, |_| Ok(()))
+}
+
+#[cfg(not(target_os = "linux"))]
+pub fn init_trust(_root_public: &Path, _trust_dir: &Path) -> Result<()> {
+    bail!("atomic release trust initialization unavailable on this platform")
+}
+
+#[cfg(target_os = "linux")]
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum TrustInitStep { RootWritten, RecordsSynced, Published }
+
+#[cfg(target_os = "linux")]
+fn init_trust_with(
+    root_public: &Path,
+    trust_dir: &Path,
+    mut observe: impl FnMut(TrustInitStep) -> Result<()>,
+) -> Result<()> {
+    // Reject existing entries (including a dangling symlink) and distinguish
+    // lookup errors from absence. Existing, even partial, stores are not repaired
+    // or replaced automatically; their independent trust must be established.
+    match fs::symlink_metadata(trust_dir) {
+        Ok(_) => bail!("release trust directory already exists"),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => (),
+        Err(error) => return Err(error.into()),
     }
-    fs::create_dir(trust_dir)?;
-    fs::set_permissions(trust_dir, fs::Permissions::from_mode(0o755))?;
     let key = verifying(root_public, true, 0)?;
-    atomic(
-        &trust_dir.join("root.pub"),
-        format!("{}\n", hex::encode(key.to_bytes())).as_bytes(),
-        0o644,
-    )?;
-    atomic(
-        &trust_dir.join("current.pub"),
-        format!("0 {}\n", hex::encode(key.to_bytes())).as_bytes(),
-        0o644,
-    )
+    let parent = trust_dir.parent().context("trust directory has no parent")?;
+    let parent = if parent.as_os_str().is_empty() { Path::new(".") } else { parent };
+    // Both records are assembled off to the side, in a uniquely owned private
+    // directory on the same filesystem. Ordinary errors clean up this stage;
+    // an abrupt exit can leave an orphan, never an initialized destination.
+    let stage = tempfile::Builder::new().prefix(".yrl-trust-init-").tempdir_in(parent)?;
+    let bytes = hex::encode(key.to_bytes());
+    atomic(&stage.path().join("root.pub"), format!("{bytes}\n").as_bytes(), 0o644)?;
+    observe(TrustInitStep::RootWritten)?;
+    atomic(&stage.path().join("current.pub"), format!("0 {bytes}\n").as_bytes(), 0o644)?;
+    fs::set_permissions(stage.path(), fs::Permissions::from_mode(0o755))?;
+    File::open(stage.path())?.sync_all()?;
+    observe(TrustInitStep::RecordsSynced)?;
+    // Publish the complete directory with atomic no-replace semantics. There is
+    // deliberately no check-then-rename fallback on unsupported filesystems.
+    let from = std::ffi::CString::new(stage.path().as_os_str().as_encoded_bytes())?;
+    let to = std::ffi::CString::new(trust_dir.as_os_str().as_encoded_bytes())?;
+    let parent_file = File::open(parent)?;
+    if unsafe { libc::renameat2(libc::AT_FDCWD, from.as_ptr(), libc::AT_FDCWD,
+                                to.as_ptr(), libc::RENAME_NOREPLACE) } != 0 {
+        return Err(io::Error::last_os_error()).context("publishing initial release trust without replacement");
+    }
+    // Publication is irreversible here. Disarm stage cleanup and, if the final
+    // parent sync fails, report uncertainty without removing the current store.
+    let _ = stage.keep();
+    observe(TrustInitStep::Published).context("initial trust published; verify state, do not replace")?;
+    parent_file.sync_all().context("initial trust published; parent sync failed; verify state, do not replace")?;
+    Ok(())
 }
 
 pub fn rotate_root(
@@ -582,7 +649,7 @@ fn open_artifact(path: &Path) -> Result<(File, fs::Metadata)> {
 
 /// Hash exactly the promised extent and reject a short or longer stream.
 /// Probe at most one byte past the promised extent even if it is growing.
-fn digest_artifact(input: impl Read, size: u64) -> Result<[u8; 32]> {
+pub(crate) fn digest_artifact(input: impl Read, size: u64) -> Result<[u8; 32]> {
     let mut digest = blake3::Hasher::new();
     let mut limited = input.take(size);
     if io::copy(&mut limited, &mut digest)? != size
@@ -690,6 +757,20 @@ pub fn verify_release(
     trust: &Path,
     now: u64,
 ) -> Result<Manifest> {
+    verify_release_with_manifest_bytes(artifacts, manifest, signature, delegation, trust, now)
+        .map(|(manifest, _, _)| manifest)
+}
+
+/// Retains the exact signed manifest bytes and effective trust store used
+/// during verification. Do not reopen either source to create a binding.
+pub(crate) fn verify_release_with_manifest_bytes(
+    artifacts: &Path,
+    manifest: &Path,
+    signature: &Path,
+    delegation: &Path,
+    trust: &Path,
+    now: u64,
+) -> Result<(Manifest, Vec<u8>, TrustStore)> {
     let store = load_trust(trust)?;
     let d = parse_delegation(delegation, &store)?;
     if now < d.valid_from || now > d.valid_until {
@@ -731,7 +812,7 @@ pub fn verify_release(
             bail!("release artifact mismatch: {path}");
         }
     }
-    Ok(m)
+    Ok((m, bytes, store))
 }
 
 #[cfg(test)]
@@ -762,5 +843,167 @@ mod artifact_digest_tests {
         let expected = reader.promised as u64;
         assert!(digest_artifact(&mut reader, expected).is_err());
         assert_eq!(reader.got as u64, expected + 1);
+    }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod initial_trust_tests {
+    use super::*;
+
+    fn synthetic_public(path: &Path, tag: u8) {
+        let key = SigningKey::from_bytes(&[tag; 32]).verifying_key();
+        fs::write(path, format!("{}\n", hex::encode(key.to_bytes()))).unwrap();
+    }
+
+    #[test]
+    fn invalid_public_input_must_not_leave_trust_directory() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("artificial.pub");
+        let trust = tmp.path().join("trust");
+        fs::write(&root, b"invalid artificial public key\n").unwrap();
+        assert!(init_trust(&root, &trust).is_err());
+        assert!(!trust.exists(), "invalid input left an incomplete trust directory");
+        synthetic_public(&root, 7);
+        init_trust(&root, &trust).unwrap();
+        let loaded = load_trust(&trust).unwrap();
+        assert_eq!(loaded.generation, 0);
+        assert_eq!(loaded.current, verifying(&root, true, 0).unwrap());
+    }
+
+    #[test]
+    fn interrupted_before_publication_can_be_retried() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("artificial.pub");
+        let trust = tmp.path().join("trust");
+        synthetic_public(&root, 7);
+        for (boundary, errno) in [(TrustInitStep::RootWritten, libc::EACCES),
+                                  (TrustInitStep::RecordsSynced, libc::ENOSPC)] {
+            let result = init_trust_with(&root, &trust, |step| {
+                if step == boundary { return Err(io::Error::from_raw_os_error(errno).into()); }
+                Ok(())
+            });
+            assert!(result.is_err());
+            assert!(!trust.exists());
+            assert_eq!(fs::read_dir(tmp.path()).unwrap().count(), 1, "owned stage not cleaned up");
+        }
+        init_trust(&root, &trust).unwrap();
+        assert_eq!(load_trust(&trust).unwrap().generation, 0);
+    }
+
+    #[test]
+    fn abrupt_interruption_leaves_only_unpublished_stage() {
+        const CHILD: &str = "YRL_TEST_INITIAL_TRUST_CHILD_TEMP";
+        if let Some(dir) = std::env::var_os(CHILD) {
+            let dir = std::path::PathBuf::from(dir);
+            let _ = init_trust_with(&dir.join("artificial.pub"), &dir.join("trust"), |step| {
+                if step == TrustInitStep::RootWritten { std::process::exit(73); }
+                Ok(())
+            });
+            panic!("interruption boundary not reached");
+        }
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("artificial.pub");
+        let trust = tmp.path().join("trust");
+        synthetic_public(&root, 7);
+        let child = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "release::initial_trust_tests::abrupt_interruption_leaves_only_unpublished_stage"])
+            .env(CHILD, tmp.path()).output().unwrap();
+        assert_eq!(child.status.code(), Some(73));
+        assert!(!trust.exists());
+        let stages: Vec<_> = fs::read_dir(tmp.path()).unwrap().map(|e| e.unwrap())
+            .filter(|e| e.file_name().to_string_lossy().starts_with(".yrl-trust-init-")).collect();
+        assert_eq!(stages.len(), 1);
+        assert!(stages[0].path().join("root.pub").is_file());
+        assert!(!stages[0].path().join("current.pub").exists());
+        init_trust(&root, &trust).unwrap();
+        assert_eq!(load_trust(&trust).unwrap().generation, 0);
+        assert!(stages[0].path().is_dir(), "retry must not promote or remove old stage");
+    }
+
+    #[test]
+    fn write_refused_and_partial_existing_store_untouched() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("artificial.pub");
+        synthetic_public(&root, 7);
+        let not_dir = tmp.path().join("not-a-directory");
+        fs::write(&not_dir, b"fixture").unwrap();
+        assert!(init_trust(&root, &not_dir.join("trust")).is_err());
+        assert_eq!(fs::read(&not_dir).unwrap(), b"fixture");
+        let partial = tmp.path().join("partial");
+        fs::create_dir(&partial).unwrap();
+        fs::write(partial.join("root.pub"), b"unverified legacy record").unwrap();
+        assert!(init_trust(&root, &partial).is_err());
+        assert_eq!(fs::read(partial.join("root.pub")).unwrap(), b"unverified legacy record");
+        assert!(!partial.join("current.pub").exists());
+    }
+
+    #[test]
+    fn post_publication_error_is_not_a_rollback_or_replacement() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("artificial.pub");
+        let trust = tmp.path().join("trust");
+        synthetic_public(&root, 7);
+        let result = init_trust_with(&root, &trust, |step| {
+            if step == TrustInitStep::Published { return Err(io::Error::from_raw_os_error(libc::EIO).into()); }
+            Ok(())
+        });
+        assert!(result.is_err());
+        let old_root = fs::read(trust.join("root.pub")).unwrap();
+        let old_current = fs::read(trust.join("current.pub")).unwrap();
+        assert_eq!(load_trust(&trust).unwrap().generation, 0);
+        assert!(init_trust(&root, &trust).is_err());
+        assert_eq!(fs::read(trust.join("root.pub")).unwrap(), old_root);
+        assert_eq!(fs::read(trust.join("current.pub")).unwrap(), old_current);
+    }
+
+    #[test]
+    fn simultaneous_initializers_cannot_replace_the_winner() {
+        let tmp = tempfile::tempdir().unwrap();
+        let first = tmp.path().join("artificial-a.pub");
+        let second = tmp.path().join("artificial-b.pub");
+        let trust = tmp.path().join("trust");
+        synthetic_public(&first, 7);
+        synthetic_public(&second, 8);
+        let (a_tx, a_rx) = std::sync::mpsc::channel::<()>();
+        let (b_tx, b_rx) = std::sync::mpsc::channel::<()>();
+        let results = std::thread::scope(|scope| {
+            let first = &first;
+            let second = &second;
+            let start = |root: &Path, tx: std::sync::mpsc::Sender<()>, rx: std::sync::mpsc::Receiver<()>| {
+                init_trust_with(root, &trust, |step| {
+                    if step == TrustInitStep::RecordsSynced {
+                        tx.send(())?;
+                        rx.recv_timeout(std::time::Duration::from_secs(3))?;
+                    }
+                    Ok(())
+                })
+            };
+            let a = scope.spawn(move || start(first, a_tx, b_rx));
+            let b = scope.spawn(move || start(second, b_tx, a_rx));
+            (a.join().unwrap(), b.join().unwrap())
+        });
+        assert_ne!(results.0.is_ok(), results.1.is_ok(), "exactly one initial publication required");
+        let winner = if results.0.is_ok() { &first } else { &second };
+        let loaded = load_trust(&trust).unwrap();
+        assert_eq!(loaded.generation, 0);
+        assert_eq!(loaded.current, verifying(winner, true, 0).unwrap());
+        assert_eq!(fs::read_dir(tmp.path()).unwrap().count(), 3, "stage remained after ordinary failure");
+    }
+
+    #[test]
+    fn existing_trust_is_not_replaced() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("artificial.pub");
+        let other = tmp.path().join("other.pub");
+        let trust = tmp.path().join("trust");
+        synthetic_public(&root, 7);
+        synthetic_public(&other, 8);
+        init_trust(&root, &trust).unwrap();
+        let old_root = fs::read(trust.join("root.pub")).unwrap();
+        let old_current = fs::read(trust.join("current.pub")).unwrap();
+        assert!(init_trust(&other, &trust).is_err());
+        assert_eq!(fs::read(trust.join("root.pub")).unwrap(), old_root);
+        assert_eq!(fs::read(trust.join("current.pub")).unwrap(), old_current);
+        assert_eq!(load_trust(&trust).unwrap().generation, 0);
     }
 }

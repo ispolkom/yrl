@@ -59,6 +59,15 @@ struct J {
     active: Active,
 }
 
+/// Owned, bounded synthetic evidence; does not contain any signing key
+/// or ordinary journal. Never exposed from the installed Audit process.
+#[cfg(all(test, target_os = "linux", feature = "lab-local-prepare"))]
+pub(crate) struct SourceClosureFixtureSnapshot {
+    pub active: Vec<u8>,
+    pub head: Vec<u8>,
+    pub log: Vec<u8>,
+}
+
 struct Inner {
     journals: [J; 2],
     seen: HashSet<(Source, Vec<u8>, u64, String)>,
@@ -146,6 +155,148 @@ pub struct AuditService {
     _lock: std::fs::File,
 }
 
+/// Both normal startup and restricted preparation must contend for
+/// the same non-linked lock in the existing Audit store. An existing
+/// pathname is never permission to follow a link or accept another
+/// owner's file. This does not claim protection against a host root
+/// or service owner deliberately replacing its files afterward.
+fn lock_audit_store(base: &Path, create: bool) -> Result<std::fs::File> {
+    use std::{fs::{File, Metadata, OpenOptions}, os::fd::{AsRawFd, FromRawFd, OwnedFd},
+        os::unix::fs::{MetadataExt, OpenOptionsExt}};
+    let directory = OpenOptions::new().read(true)
+        .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC).open(base)?;
+    let owner = unsafe { libc::geteuid() };
+    let parent = directory.metadata()?;
+    if !parent.is_dir() || parent.uid() != owner || parent.mode() & 0o022 != 0 {
+        bail!("unexpected existing Audit store directory");
+    }
+    let open = |make| -> Result<File> {
+        let flags = libc::O_RDWR | libc::O_NOFOLLOW | libc::O_CLOEXEC | libc::O_NONBLOCK
+            | if make { libc::O_CREAT } else { 0 };
+        let fd = unsafe { libc::openat(directory.as_raw_fd(), c"lock".as_ptr(), flags, 0o600) };
+        if fd < 0 { return Err(std::io::Error::last_os_error()).context("cannot open canonical Audit lock"); }
+        let lock = File::from(unsafe { OwnedFd::from_raw_fd(fd) });
+        let m = lock.metadata()?;
+        if !m.is_file() || m.uid() != owner || m.mode() & 0o7777 != 0o600
+            || m.nlink() != 1 || m.dev() != parent.dev()
+        {
+            bail!("unexpected existing Audit lock identity");
+        }
+        Ok(lock)
+    };
+    let lock = open(create)?;
+    let before = lock.metadata()?;
+    if unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
+        bail!("another audit process holds this journal");
+    }
+    let observe = |m: &Metadata| (m.dev(), m.ino(), m.uid(), m.mode(), m.nlink());
+    let current = open(false)?;
+    let parent_now = std::fs::symlink_metadata(base)?;
+    if observe(&before) != observe(&current.metadata()?) || observe(&before) != observe(&lock.metadata()?)
+        || observe(&parent) != observe(&parent_now)
+    {
+        bail!("canonical Audit lock or directory changed while acquiring the journal");
+    }
+    Ok(lock)
+}
+
+/// Laboratory-only restricted writer: starts from an already sealed
+/// exact old point; never initializes, repairs, rotates, or emits a
+/// regular startup event. Product authorization does not exist yet.
+#[cfg(all(test, target_os = "linux"))]
+pub(crate) struct AuditHFixtureWriter {
+    svc: AuditService,
+    intent: crate::activation_audit_h::AuditHWriteIntent,
+}
+
+#[cfg(all(test, target_os = "linux"))]
+impl AuditHFixtureWriter {
+    pub(crate) fn open_existing(dir: &Path,
+        expected: &crate::auditsegments::CheckedAuditPreparationAnchor,
+        intent: crate::activation_audit_h::AuditHWriteIntent,
+        rotation: RotationPolicy) -> Result<Self> {
+        use std::os::unix::fs::MetadataExt;
+        if !intent.matches_fixture_handoff_anchor(expected) {
+            bail!("Audit H fixture intent is not bound to the retained anchor");
+        }
+        let base = dir.join("audit");
+        let parent = std::fs::symlink_metadata(&base)?;
+        if !parent.is_dir() || parent.uid() != unsafe { libc::geteuid() } || parent.mode() & 0o7777 != 0o700 {
+            bail!("unexpected existing Audit store layout");
+        }
+        let lock = lock_audit_store(&base, false)?;
+        // Never run the ordinary bootstrap/recovery constructor here.
+        for entry in std::fs::read_dir(&base)? {
+            if entry?.file_name().as_encoded_bytes().ends_with(b".pending") {
+                bail!("pending Audit mutation needs independent recovery");
+            }
+        }
+        let anchor = expected.fixture_retained_anchor();
+        let history = crate::auditkeys::load(dir)?;
+        if history.current.to_bytes() != anchor.key {
+            bail!("Audit H fixture requires the retained signer");
+        }
+        if std::env::var_os("YRL_AUDIT_REQUIRE_HYBRID").is_some()
+            && matches!(history.current, Public::Classical(_))
+        {
+            bail!("Audit requires a provisioned hybrid signing key");
+        }
+        auditsegments::verify_chain(dir, Some(anchor))?;
+        let mut states = Vec::new();
+        for journal in [Journal::Ordinary, Journal::Security] {
+            let path = base.join(format!("{}.log", journal.file()));
+            let head = base.join(format!("{}.head", journal.file()));
+            let active_path = base.join(format!("{}.active", journal.file()));
+            auditsegments::open_optional_file(&active_path)?.context("missing existing signed Audit descriptor")?;
+            let active = auditsegments::read_active(&base, journal, &history.current, now())?;
+            let point = &anchor.points[journal as usize];
+            let checked = crate::auditlog::verify_file(&path, &head, journal, &history.current, |_, _| {})?;
+            if checked.fault.is_some() || checked.unsealed != 0 || active.generation != point.generation
+                || checked.last != point.seq.map(|seq| (seq, point.hash))
+            {
+                bail!("Audit store moved past the exact retained handoff point");
+            }
+            let (prev, next) = match checked.last {
+                Some((seq, hash)) => (hash, seq.checked_add(1).context("Audit sequence exhausted")?),
+                None => ([0; 32], 0),
+            };
+            states.push(J { path, head, prev, next, since_cp: 0, active });
+        }
+        let [ordinary, security]: [J; 2] = states.try_into().ok().context("missing Audit journal states")?;
+        let key = Secret::load(&base.join("sign.key"), &history.current, Purpose::Journal)?;
+        if key.verifying_key() != history.current {
+            bail!("existing Audit key does not match the retained signer");
+        }
+        Ok(Self { intent, svc: AuditService {
+            key, every: 1, base, rotation,
+            inner: Mutex::new(Inner { journals: [ordinary, security], seen: HashSet::new(), broken: false }),
+            owner_gate: OwnerAuditGate::default(), _lock: lock,
+        } })
+    }
+
+    pub(crate) fn publish(self) -> Result<u64> {
+        let expected = self.intent.expected_event();
+        self.svc.append_record_with(expected.source(), expected.event().clone(), |svc, g, journal| {
+            if journal != Journal::Security {
+                bail!("Audit H handoff can only write the Security journal");
+            }
+            let j = &g.journals[journal as usize];
+            let len = auditsegments::open_optional_file(&j.path)?
+                .map(|file| file.metadata().map(|m| m.len())).transpose()?.unwrap_or(0);
+            let budget = 4 * MAX_RECORD as u64;
+            if j.next.checked_add(2).is_none()
+                || len.saturating_add(budget) > svc.rotation.max_bytes
+                || (len > 0 && now().saturating_sub(j.active.started) >= svc.rotation.max_age_secs)
+                || auditsegments::free_bytes(&svc.base)? < svc.rotation.min_free_bytes.saturating_add(budget)
+                || auditsegments::total_bytes(&svc.base)?.saturating_add(budget) > svc.rotation.max_total_bytes
+            {
+                bail!("Audit H fixture requires space without repair or rotation");
+            }
+            Ok(())
+        })
+    }
+}
+
 fn now() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -173,22 +324,8 @@ impl AuditService {
             std::fs::create_dir_all(&base)?;
             std::fs::set_permissions(&base, std::fs::Permissions::from_mode(0o700))?;
         }
-        // one audit process per directory
-        let lock = std::fs::OpenOptions::new()
-            .create(true)
-            .write(true)
-            .truncate(false)
-            .mode(0o600)
-            .open(base.join("lock"))?;
-        if unsafe {
-            libc::flock(
-                std::os::fd::AsRawFd::as_raw_fd(&lock),
-                libc::LOCK_EX | libc::LOCK_NB,
-            )
-        } != 0
-        {
-            bail!("another audit process holds this journal");
-        }
+        // The same protected lock is used by restricted preparation.
+        let lock = lock_audit_store(&base, true)?;
         let key_path = base.join("sign.key");
         let require_hybrid = std::env::var_os("YRL_AUDIT_REQUIRE_HYBRID").is_some();
         let key = if key_path.exists() {
@@ -268,16 +405,28 @@ impl AuditService {
 
     /// Produces a portable signed checkpoint after sealing both current tails.
     pub fn trust_anchor(&self) -> Result<Vec<u8>> {
-        let mut g = self.inner.lock().unwrap();
+        self.trust_anchor_locked(&mut self.inner.lock().unwrap())
+    }
+
+    fn trust_anchor_locked(&self, g: &mut Inner) -> Result<Vec<u8>> {
         if g.broken {
             bail!("the Audit journal is closed");
         }
         for journal in [Journal::Ordinary, Journal::Security] {
             if g.journals[journal as usize].since_cp > 0 {
-                self.checkpoint_locked(&mut g, journal)?;
+                self.checkpoint_locked(g, journal)?;
             }
         }
-        let point = |journal: Journal| {
+        let anchor = auditsegments::TrustAnchor {
+            created: now(),
+            key: self.key.verifying_key().to_bytes(),
+            points: Self::anchor_points(g),
+        };
+        anchor.encode(&self.key)
+    }
+
+    fn anchor_points(g: &Inner) -> [auditsegments::AnchorPoint; 2] {
+        [Journal::Ordinary, Journal::Security].map(|journal| {
             let j = &g.journals[journal as usize];
             auditsegments::AnchorPoint {
                 journal,
@@ -285,13 +434,37 @@ impl AuditService {
                 seq: j.next.checked_sub(1),
                 hash: if j.next == 0 { [0; 32] } else { j.prev },
             }
-        };
-        let anchor = auditsegments::TrustAnchor {
-            created: now(),
-            key: self.key.verifying_key().to_bytes(),
-            points: [point(Journal::Ordinary), point(Journal::Security)],
-        };
-        anchor.encode(&self.key)
+        })
+    }
+
+    /// The test signer captures the portable anchor before releasing the
+    /// same mutex that admits the exact closure append. No public method
+    /// or Owner request obtains this path.
+    #[cfg(all(test, target_os = "linux", feature = "lab-local-prepare"))]
+    pub(crate) fn append_anchored_source_closure_fixture(
+        &self, intent: &crate::activation_lock::SourceAuditClosureIntent,
+        prior: &auditsegments::CheckedAuditPreparationAnchor,
+    ) -> Result<(u64, Vec<u8>)> {
+        let mut g = self.inner.lock().unwrap();
+        let before = prior.fixture_retained_anchor();
+        if g.broken || !intent.matches_fixture_prior(prior)
+            || before.key != self.key.verifying_key().to_bytes()
+            || before.points != Self::anchor_points(&g)
+            || g.journals.iter().any(|j| j.since_cp != 0)
+        {
+            bail!("source closure requires the exact still-current sealed prior");
+        }
+        let sequence = self.append_record_locked(&mut g, Source::Audit, intent.fixture_event(),
+            Self::prepare_locked)?;
+        // A failure here leaves the result indeterminate, never a request
+        // to append again. Close the writer even if only signing failed.
+        match self.trust_anchor_locked(&mut g) {
+            Ok(anchor) => Ok((sequence, anchor)),
+            Err(err) => {
+                g.broken = true;
+                Err(err)
+            }
+        }
     }
 
     pub fn sign_export(&self, digest: &[u8; 32]) -> Result<Vec<u8>> {
@@ -306,7 +479,89 @@ impl AuditService {
     }
 
     /// writes one event; returns its number. Errors are real: the caller decides what that means for what it was about to do.
-    pub fn append(&self, src: Source, mut ev: Event) -> Result<u64> {
+    pub fn append(&self, src: Source, ev: Event) -> Result<u64> {
+        // Owner IPC credentials authorize ordinary events, not a managed
+        // transition. Reject before prepare_locked can rotate or prune.
+        if crate::auditlog::is_reserved_managed_update(&ev) {
+            bail!("managed Audit transition requires independent authorization");
+        }
+        self.append_record(src, ev)
+    }
+
+    /// The production server has no managed writer until an independent
+    /// coordinator authorization is wired. Only the local history fixture
+    /// can synthesize one of these records to exercise verification.
+    #[cfg(all(test, target_os = "linux"))]
+    pub(crate) fn append_managed_transition_fixture(
+        &self, expected: &crate::activation_audit::ExpectedManagedTransitionAudit,
+    ) -> Result<u64> {
+        assert!(crate::auditlog::is_reserved_managed_update(expected.event()));
+        self.append_record(expected.source(), expected.event().clone())
+    }
+
+    #[cfg(all(test, target_os = "linux", feature = "lab-local-prepare"))]
+    pub(crate) fn append_source_closure_fixture(
+        &self, intent: &crate::activation_lock::SourceAuditClosureIntent,
+    ) -> Result<u64> {
+        self.append_record(Source::Audit, intent.fixture_event())
+    }
+
+    /// Capture only the test Security evidence while the existing writer
+    /// keeps its exclusive file lock. Does not write or seal the store.
+    #[cfg(all(test, target_os = "linux", feature = "lab-local-prepare"))]
+    pub(crate) fn snapshot_source_closure_fixture(&self) -> Result<SourceClosureFixtureSnapshot> {
+        use std::{io::Read, os::unix::fs::MetadataExt};
+        let inner = self.inner.lock().map_err(|_| anyhow::anyhow!("Audit fixture lock unavailable"))?;
+        let journal = &inner.journals[Journal::Security as usize];
+        if inner.broken || journal.active.generation != 0 || journal.active.previous_seal != [0; 32] {
+            bail!("source closure fixture requires intact initial Security segment");
+        }
+        for kind in ["seal", "seal.pending"] {
+            match std::fs::symlink_metadata(auditsegments::archived(&self.base, Journal::Security, 0, kind)) {
+                Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
+                Err(err) => return Err(err.into()),
+                Ok(_) => bail!("source closure fixture has pending or finished rotation"),
+            }
+        }
+        let read = |path: &Path, max: u64| -> Result<Vec<u8>> {
+            let file = std::fs::OpenOptions::new().read(true)
+                .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC).open(path)?;
+            let info = file.metadata()?;
+            if !info.is_file() || info.nlink() != 1 || info.len() > max {
+                bail!("unsafe or oversized source closure fixture artifact");
+            }
+            let mut bytes = Vec::new();
+            file.take(max + 1).read_to_end(&mut bytes)?;
+            if bytes.len() as u64 != info.len() {
+                bail!("fixture artifact changed while capturing");
+            }
+            Ok(bytes)
+        };
+        Ok(SourceClosureFixtureSnapshot {
+            active: read(&self.base.join("security.active"), 64 << 10)?,
+            head: read(&journal.head, 64 << 10)?,
+            log: read(&journal.path, 1 << 20)?,
+        })
+    }
+
+    #[cfg(all(target_os = "linux", feature = "lab-installed-audit"))]
+    pub(crate) fn append_installed_lab_closed(
+        &self, grant: &crate::installed_audit_lab::CheckedClosure,
+    ) -> Result<u64> {
+        self.append_record(Source::Audit, grant.event())
+    }
+
+    fn append_record(&self, src: Source, ev: Event) -> Result<u64> {
+        self.append_record_with(src, ev, Self::prepare_locked)
+    }
+
+    fn append_record_with(&self, src: Source, ev: Event,
+        prepare: impl FnOnce(&Self, &mut Inner, Journal) -> Result<()>) -> Result<u64> {
+        self.append_record_locked(&mut self.inner.lock().unwrap(), src, ev, prepare)
+    }
+
+    fn append_record_locked(&self, g: &mut Inner, src: Source, mut ev: Event,
+        prepare: impl FnOnce(&Self, &mut Inner, Journal) -> Result<()>) -> Result<u64> {
         if !src.may_report(&ev.op) {
             bail!("{} cannot report '{}'", src.name(), ev.op);
         }
@@ -317,11 +572,10 @@ impl AuditService {
             .take(64)
             .collect();
         let journal = Journal::of(&ev.op);
-        let mut g = self.inner.lock().unwrap();
         if g.broken {
             bail!("the journal could not be written earlier and is closed");
         }
-        if self.prepare_locked(&mut g, journal).is_err() {
+        if prepare(self, g, journal).is_err() {
             g.broken = true;
             bail!("Audit storage budget or rotation failed");
         }
@@ -358,7 +612,7 @@ impl AuditService {
         g.journals[idx].next += 1;
         g.journals[idx].since_cp += 1;
         if g.journals[idx].since_cp >= self.every
-            && self.checkpoint_locked(&mut g, journal).is_err()
+            && self.checkpoint_locked(g, journal).is_err()
         {
             g.broken = true;
             bail!("cannot write the checkpoint");
@@ -849,6 +1103,23 @@ impl<'a, T> ConnectionExchange<'a, T> {
     }
 }
 
+/// The legacy ACK reports a segment-local sequence, not a durable receipt.
+/// A transport or peer failure after starting the write is ambiguous even
+/// when no ACK arrived: the journal may already contain the event.
+pub(crate) enum AuditEventFailure {
+    BeforeSend(anyhow::Error),
+    Unconfirmed(anyhow::Error),
+}
+
+impl AuditEventFailure {
+    pub(crate) fn into_error(self) -> anyhow::Error {
+        match self {
+            Self::BeforeSend(error) => error.context("Audit event was not sent"),
+            Self::Unconfirmed(error) => error.context("Audit event persistence unconfirmed"),
+        }
+    }
+}
+
 pub struct AuditClient {
     socket: PathBuf,
     key: KeyPair,
@@ -895,46 +1166,55 @@ impl AuditClient {
         Ok(exchange)
     }
 
-    async fn send_once_on(&self, cache: &AuditConnectionCache, ev: &Event) -> Result<u64> {
-        let mut exchange = self.begin_exchange(cache).await?;
+    async fn send_once_on(
+        &self, cache: &AuditConnectionCache, ev: &Event,
+    ) -> std::result::Result<u64, AuditEventFailure> {
+        let payload = encode_event(ev).map_err(AuditEventFailure::BeforeSend)?;
+        let mut exchange = self.begin_exchange(cache).await.map_err(AuditEventFailure::BeforeSend)?;
         let (sec, rd, wr) = exchange.connection.as_mut().expect("exchange has a connection");
-        let r: Result<u64> = async {
-            tokio::time::timeout(
-                self.timeout,
-                write_msg(
-                    wr,
-                    &sec.seal(&Frame::new(AUDIT_EVENT, 0, encode_event(ev)?))?,
-                ),
-            )
-            .await??;
-            let msg = tokio::time::timeout(self.timeout, read_msg(rd)).await??;
-            let f = sec.open(&msg)?;
-            if f.kind != AUDIT_ACK || f.payload.len() != 8 {
-                bail!("the audit process refused the event");
+        let bytes = sec.seal(&Frame::new(AUDIT_EVENT, 0, payload))
+            .map_err(AuditEventFailure::BeforeSend)?;
+        let result: Result<u64> = async {
+            // From here even a write error may leave the peer with a complete
+            // request. REJECT can also follow an append/checkpoint failure.
+            tokio::time::timeout(self.timeout, write_msg(wr, &bytes)).await??;
+            let response = tokio::time::timeout(self.timeout, read_msg(rd)).await??;
+            let f = sec.open(&response)?;
+            if f.kind != AUDIT_ACK || f.stream != 0 || f.payload.len() != 8 {
+                bail!("missing valid legacy Audit ACK");
             }
             Ok(u64::from_be_bytes(f.payload[..8].try_into().unwrap()))
-        }
-        .await;
-        if r.is_ok() {
+        }.await;
+        if result.is_ok() {
             exchange.keep();
         }
-        r
+        result.map_err(AuditEventFailure::Unconfirmed)
     }
 
-    async fn send_once(&self, ev: &Event) -> Result<u64> {
-        self.send_once_on(&self.conn, ev).await
-    }
-
-    /// For things that must not happen unrecorded (SUDO and ROOT approvals, a new device): an error means "do not go on".
-    pub async fn record_critical(&self, ev: Event) -> Result<u64> {
-        match self.send_once_on(&self.critical_conn, &ev).await {
-            Ok(n) => Ok(n),
-            Err(e) if e.to_string().contains("refused") => Err(e), // the audit process said no: it will say no again
-            Err(_) => self.send_once_on(&self.critical_conn, &ev).await,
+    async fn send_with_pre_dispatch_retry(
+        &self, cache: &AuditConnectionCache, ev: &Event,
+    ) -> std::result::Result<u64, AuditEventFailure> {
+        match self.send_once_on(cache, ev).await {
+            Err(AuditEventFailure::BeforeSend(_)) => self.send_once_on(cache, ev).await,
+            result => result,
         }
     }
 
-    /// For the ordinary course of things: delivered in the background; if the audit process is away the loss is counted, and reported once it is back
+    pub(crate) async fn record_critical_classified(
+        &self, ev: Event,
+    ) -> std::result::Result<u64, AuditEventFailure> {
+        self.send_with_pre_dispatch_retry(&self.critical_conn, &ev).await
+    }
+
+    /// Critical callers must not proceed on error. Receipt ambiguity
+    /// cannot be repaired by dispatching the same request again.
+    pub async fn record_critical(&self, ev: Event) -> Result<u64> {
+        self.record_critical_classified(ev).await.map_err(AuditEventFailure::into_error)
+    }
+
+    /// Submit an ordinary event in the background. Count unavailable or
+    /// unconfirmed results for later diagnostic reporting; never replay an
+    /// event whose bytes could already have reached the writer.
     pub fn record(self: &Arc<Self>, ev: Event) {
         let Ok(slot) = self.background.clone().try_acquire_owned() else {
             self.lost.fetch_add(1, SeqCst);
@@ -946,11 +1226,11 @@ impl AuditClient {
             if lost > 0 {
                 let mut d = Event::new("audit_degraded", LEVEL_NONE, RESULT_ERROR);
                 d.code = lost.min(65535) as u16;
-                if me.send_once(&d).await.is_ok() {
+                if me.send_once_on(&me.conn, &d).await.is_ok() {
                     me.lost.fetch_sub(lost.min(me.lost.load(SeqCst)), SeqCst);
                 }
             }
-            if me.send_once(&ev).await.is_err() && me.send_once(&ev).await.is_err() {
+            if me.send_with_pre_dispatch_retry(&me.conn, &ev).await.is_err() {
                 me.lost.fetch_add(1, SeqCst);
             }
             drop(slot);
@@ -1216,6 +1496,120 @@ mod overload_tests {
     }
 
     #[tokio::test]
+    async fn critical_append_is_not_replayed_when_the_ack_is_unconfirmed() {
+        for reply in [None, Some(AUDIT_REJECT), Some(AUDIT_ACK)] {
+            let d = tempfile::tempdir().unwrap();
+            let socket = d.path().join("test-audit.sock");
+            let listener = UnixListener::bind(&socket).unwrap();
+            let journal = AuditService::open(d.path(), 100).unwrap();
+            let sender = crate::keys::generate();
+            let key = crate::keys::generate();
+            let authorized = [Authorized { public: sender.public.clone(), label: "fixture".into(), rights: vec![] }];
+            let client = AuditClient::new(socket, sender, key.public.clone());
+            let request = Event::new("repair", LEVEL_NONE, RESULT_OK);
+            let caller = client.record_critical(request.clone());
+            let peer = async {
+                let (mut stream, _) = listener.accept().await.unwrap();
+                let (mut sec, _) = server_handshake(&mut stream, &key, &authorized, REKEY_EVERY).await.unwrap();
+                let frame = sec.open(&read_msg(&mut stream).await.unwrap()).unwrap();
+                assert_eq!(frame.kind, AUDIT_EVENT);
+                let actual = decode_event(&frame.payload).unwrap();
+                assert_eq!(actual, request);
+                let seq = journal.append(Source::Audit, actual).unwrap();
+                if let Some(kind) = reply {
+                    let payload = if kind == AUDIT_ACK { seq.to_be_bytes().to_vec() } else { vec![] };
+                    let encoded = sec.seal(&Frame::new(kind, 0, payload)).unwrap();
+                    write_msg(&mut stream, &encoded).await.unwrap();
+                }
+                drop(stream);
+                seq
+            };
+            let (result, seq) = tokio::time::timeout(Duration::from_secs(8), async {
+                tokio::join!(caller, peer)
+            }).await.unwrap();
+            assert!(tokio::time::timeout(Duration::from_millis(30), listener.accept()).await.is_err(),
+                "a dispatched event must not open another attempt when its receipt is absent");
+            if reply == Some(AUDIT_ACK) {
+                assert_eq!(result.unwrap(), seq);
+            } else {
+                assert_eq!(result.unwrap_err().to_string(), "Audit event persistence unconfirmed");
+            }
+            assert!(std::fs::metadata(d.path().join("audit/security.log")).unwrap().len() > 0);
+        }
+    }
+
+    #[tokio::test]
+    async fn ordinary_append_is_not_replayed_when_the_ack_is_unconfirmed() {
+        for reply in [None, Some(AUDIT_REJECT), Some(AUDIT_ACK)] {
+            let d = tempfile::tempdir().unwrap();
+            let socket = d.path().join("test-audit.sock");
+            let listener = UnixListener::bind(&socket).unwrap();
+            let writer = AuditService::open(d.path(), 100).unwrap();
+            let sender = crate::keys::generate();
+            let server = crate::keys::generate();
+            let authorized = [Authorized { public: sender.public.clone(), label: "fixture".into(), rights: vec![] }];
+            let client = AuditClient::new(socket, sender, server.public.clone());
+            let expected = Event::new("repair", LEVEL_NONE, RESULT_OK);
+            client.record(expected.clone());
+            tokio::time::timeout(Duration::from_secs(8), async {
+                let (mut stream, _) = listener.accept().await.unwrap();
+                let (mut sec, _) = server_handshake(&mut stream, &server, &authorized, REKEY_EVERY).await.unwrap();
+                let frame = sec.open(&read_msg(&mut stream).await.unwrap()).unwrap();
+                assert_eq!(frame.kind, AUDIT_EVENT);
+                let actual = decode_event(&frame.payload).unwrap();
+                assert_eq!(actual, expected);
+                let seq = writer.append(Source::Audit, actual).unwrap();
+                if let Some(kind) = reply {
+                    let payload = if kind == AUDIT_ACK { seq.to_be_bytes().to_vec() } else { vec![] };
+                    let encoded = sec.seal(&Frame::new(kind, 0, payload)).unwrap();
+                    write_msg(&mut stream, &encoded).await.unwrap();
+                }
+                drop(stream);
+                tokio::select! {
+                    second = listener.accept() => panic!("ordinary event opened a second connection after append: {}", second.is_ok()),
+                    () = async {
+                        while client.background.available_permits() != BACKGROUND_EVENTS {
+                            tokio::task::yield_now().await;
+                        }
+                    } => {}
+                }
+                assert_eq!(client.lost(), u64::from(reply != Some(AUDIT_ACK)));
+            }).await.unwrap();
+        }
+    }
+
+    #[tokio::test]
+    async fn ordinary_append_can_retry_a_pre_dispatch_handshake_failure() {
+        let d = tempfile::tempdir().unwrap();
+        let socket = d.path().join("test-audit.sock");
+        let listener = UnixListener::bind(&socket).unwrap();
+        let sender = crate::keys::generate();
+        let server = crate::keys::generate();
+        let authorized = [Authorized { public: sender.public.clone(), label: "fixture".into(), rights: vec![] }];
+        let client = AuditClient::new(socket, sender, server.public.clone());
+        let expected = Event::new("repair", LEVEL_NONE, RESULT_OK);
+        client.record(expected.clone());
+        tokio::time::timeout(Duration::from_secs(8), async {
+            let (mut first, _) = listener.accept().await.unwrap();
+            // The first exchange never completes Noise setup; there is
+            // no authenticated application request to replay here.
+            read_msg(&mut first).await.unwrap();
+            drop(first);
+            let (mut second, _) = listener.accept().await.unwrap();
+            let (mut sec, _) = server_handshake(&mut second, &server, &authorized, REKEY_EVERY).await.unwrap();
+            let frame = sec.open(&read_msg(&mut second).await.unwrap()).unwrap();
+            assert_eq!(frame.kind, AUDIT_EVENT);
+            assert_eq!(decode_event(&frame.payload).unwrap(), expected);
+            let ack = sec.seal(&Frame::new(AUDIT_ACK, 0, 7u64.to_be_bytes().to_vec())).unwrap();
+            write_msg(&mut second, &ack).await.unwrap();
+            while client.background.available_permits() != BACKGROUND_EVENTS {
+                tokio::task::yield_now().await;
+            }
+            assert_eq!(client.lost(), 0);
+        }).await.unwrap();
+    }
+
+    #[tokio::test]
     async fn ordinary_backlog_is_bounded_and_critical_lane_is_reserved() {
         let client = AuditClient::new(
             PathBuf::from("/does/not/exist"),
@@ -1287,4 +1681,46 @@ fn good_prefix(bytes: &[u8], j: Journal, vk: &impl crate::auditsign::Verify) -> 
         at = end;
     }
     last_ok
+}
+
+
+#[cfg(test)]
+mod audit_store_lock_tests {
+    use super::*;
+    use std::{fs, os::unix::fs::{symlink, PermissionsExt}};
+
+    #[test]
+    fn audit_store_lock_refuses_aliases_and_never_replaces_existing_identity() {
+        let t = tempfile::tempdir().unwrap();
+        let base = t.path().join("audit");
+        fs::create_dir(&base).unwrap();
+        fs::set_permissions(&base, fs::Permissions::from_mode(0o700)).unwrap();
+        let lock = base.join("lock");
+        assert!(lock_audit_store(&base, false).is_err());
+        assert!(!lock.exists());
+        let ordinary = lock_audit_store(&base, true).unwrap();
+        assert!(lock_audit_store(&base, false).is_err());
+        assert!(lock_audit_store(&base, true).is_err());
+        drop(ordinary);
+        let prepare = lock_audit_store(&base, false).unwrap();
+        assert!(lock_audit_store(&base, true).is_err());
+        drop(prepare);
+
+        let other = t.path().join("synthetic-other-lock");
+        fs::rename(&lock, &other).unwrap();
+        symlink(&other, &lock).unwrap();
+        assert!(lock_audit_store(&base, true).is_err());
+        assert!(lock_audit_store(&base, false).is_err());
+        assert_eq!(fs::read_link(&lock).unwrap(), other);
+        fs::remove_file(&lock).unwrap();
+        fs::hard_link(&other, &lock).unwrap();
+        assert!(lock_audit_store(&base, true).is_err());
+        assert!(lock_audit_store(&base, false).is_err());
+        fs::remove_file(&lock).unwrap();
+        fs::rename(&other, &lock).unwrap();
+        let alias = t.path().join("synthetic-alternate-store");
+        symlink(&base, &alias).unwrap();
+        assert!(lock_audit_store(&alias, true).is_err());
+        assert!(lock_audit_store(&base, false).is_ok());
+    }
 }

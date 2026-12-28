@@ -9,11 +9,10 @@ import android.view.inputmethod.InputConnectionWrapper
 import android.widget.EditText
 
 /** Sends committed IME text to the remote PTY without keeping a local command line. */
-class RemoteInputEditText(context: Context, private val send: (String) -> Unit, private val key: (Int) -> Unit) : EditText(context) {
+class RemoteInputEditText(context: Context, private val send: (String) -> Unit, private val key: (Int) -> Unit, private val cancelModifiers: () -> Unit) : EditText(context) {
     init {
         inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
         isSingleLine = true
-        hint = "Tap terminal or here for keyboard"
     }
 
     override fun onCreateInputConnection(outAttrs: EditorInfo): InputConnection {
@@ -21,7 +20,7 @@ class RemoteInputEditText(context: Context, private val send: (String) -> Unit, 
         outAttrs.imeOptions = EditorInfo.IME_FLAG_NO_EXTRACT_UI or EditorInfo.IME_ACTION_NONE
         return object : InputConnectionWrapper(base, true) {
             override fun commitText(text: CharSequence?, newCursorPosition: Int): Boolean {
-                if (!text.isNullOrEmpty()) send(text.toString())
+                if (!text.isNullOrEmpty()) send(text.toString()) else cancelModifiers()
                 this@RemoteInputEditText.text.clear()
                 return true
             }
@@ -34,6 +33,11 @@ class RemoteInputEditText(context: Context, private val send: (String) -> Unit, 
             }
         }
     }
+    override fun onKeyPreIme(keyCode: Int, event: KeyEvent): Boolean {
+        if (keyCode == KeyEvent.KEYCODE_BACK && event.action == KeyEvent.ACTION_UP) cancelModifiers()
+        return super.onKeyPreIme(keyCode, event)
+    }
+
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
         return if (dispatch(event)) true else super.onKeyDown(keyCode, event)
     }

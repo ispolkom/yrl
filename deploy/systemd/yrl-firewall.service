@@ -39,6 +39,8 @@ KillMode=control-group
 ProtectSystem=strict
 ProtectHome=yes
 PrivateTmp=yes
+# Ordinary services must not write managed activation state. Do not hide the path from the startup guard.
+ReadOnlyPaths=-/var/lib/yrl-activation
 PrivateDevices=yes
 ProtectKernelTunables=yes
 ProtectKernelModules=yes

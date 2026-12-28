@@ -19,6 +19,16 @@ name = "yrld"
 path = "src/bin/yrld.rs"
 
 [[bin]]
+name = "yrld-managed-start-probe"
+path = "src/bin/yrld_managed_start_probe.rs"
+required-features = ["managed-start-probe"]
+
+[[bin]]
+name = "yrl-activation-bootstrap"
+path = "src/bin/yrl_activation_bootstrap.rs"
+required-features = ["activation-bootstrap"]
+
+[[bin]]
 name = "yrl"
 path = "src/bin/yrl.rs"
 
@@ -34,6 +44,10 @@ path = "src/bin/yrl_release.rs"
 name = "yrl-update"
 path = "src/bin/yrl_update.rs"
 
+[[bin]]
+name = "yrl-desktop-worker"
+path = "src/bin/yrl_desktop_worker.rs"
+
 [dependencies]
 snow = "0.9"
 tokio = { version = "1.40", features = ["full"] }
@@ -48,7 +62,7 @@ ed25519-dalek = { version = "2.1", features = ["rand_core", "zeroize"] }
 zeroize = "1"
 clatter = { version = "2.3.0", default-features = false, features = ["std", "getrandom", "use-chacha20poly1305", "use-blake2", "use-rust-crypto-ml-kem"], optional = true }
 opaque-ke = { version = "=5.0.0-pre.0", default-features = false, features = ["std", "ristretto255", "argon2"], optional = true }
-sha2 = { version = "0.11", optional = true }
+sha2 = "0.11"
 rand = { version = "0.10", features = ["thread_rng"], optional = true }
 ml-dsa = { version = "0.1.2", default-features = false, features = ["alloc", "getrandom", "zeroize"], optional = true }
 fido2-rs = { version = "0.6.0", optional = true }
@@ -56,16 +70,32 @@ p256 = { version = "0.14", features = ["ecdsa"], optional = true }
 tss-esapi = { version = "=7.7.0", optional = true }
 chacha20poly1305 = { version = "0.10", features = ["std"], optional = true }
 
+[target.'cfg(target_os = "linux")'.dependencies]
+tempfile = "3"
+
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security_Cryptography", "Win32_Storage_FileSystem"] }
 
+[[bin]]
+name = "bsi-audit-closed-lab"
+path = "src/bin/bsi_audit_closed_lab.rs"
+required-features = ["lab-installed-audit"]
+
 [features]
 default = []
+# Test-only negative startup probe; never package as a serving build.
+managed-start-probe = []
+# Explicit packaging only; this component cannot open serving admission.
+activation-bootstrap = []
+# Isolated coordinator/Broker/Firewall preparation exchange; not packaged.
+lab-local-prepare = []
+# Offline single-purpose Debian test package; never a stock serving feature.
+lab-installed-audit = []
 crypto-profiles = []
 pq-hybrid = ["crypto-profiles", "dep:clatter"]
-opaque-rfc9807 = ["dep:opaque-ke", "dep:sha2", "dep:rand"]
+opaque-rfc9807 = ["dep:opaque-ke", "dep:rand"]
 hybrid-signatures = ["pq-hybrid", "dep:ml-dsa"]
-fido2 = ["dep:fido2-rs", "dep:p256", "dep:sha2", "dep:rand"]
+fido2 = ["dep:fido2-rs", "dep:p256", "dep:rand"]
 tpm2 = ["dep:tss-esapi", "dep:chacha20poly1305", "dep:p256"]
 
 [dev-dependencies]

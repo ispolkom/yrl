@@ -49,6 +49,24 @@ class Authoring(unittest.TestCase):
         self.assertEqual(tree.find(".//w:UpgradeVersion", NS).get("OnlyDetect"), "yes")
         self.assertIn("NOT ALLUSERS", {n.text for n in tree.findall(".//w:Condition", NS)})
 
+    def test_start_menu_targets_installed_gui_only(self):
+        tree = ET.parse(self.stage() / "YrlPreview.wxs")
+        menu = tree.find(".//w:Directory[@Id='ProgramMenuFolder']", NS)
+        self.assertIsNotNone(menu)
+        component = menu.find("w:Component[@Id='PreviewStartMenu']", NS)
+        self.assertIsNotNone(component)
+        self.assertEqual(len(tree.findall(".//w:Shortcut", NS)), 1)
+        shortcut = component.find("w:Shortcut", NS)
+        executable = tree.find(".//w:File[@Name='Yrl.Client.exe']", NS)
+        self.assertEqual(shortcut.get("Target"), "[#" + executable.get("Id") + "]")
+        self.assertEqual(shortcut.get("WorkingDirectory"), "INSTALLDIR")
+        self.assertEqual(shortcut.get("Icon"), tree.find(".//w:Icon", NS).get("Id"))
+        self.assertIsNone(shortcut.get("Arguments"))
+        self.assertIsNone(shortcut.get("Advertise"))
+        self.assertEqual(component.find("w:RegistryValue", NS).get("Root"), "HKCU")
+        self.assertIsNotNone(tree.find(".//w:Feature/w:ComponentRef[@Id='PreviewStartMenu']", NS))
+        self.assertEqual(component.findall("w:RemoveFolder", NS), [])
+
     def test_deterministic_and_versioned_product_only(self):
         a = (self.stage() / "YrlPreview.wxs").read_bytes()
         b = (self.stage() / "YrlPreview.wxs").read_bytes()

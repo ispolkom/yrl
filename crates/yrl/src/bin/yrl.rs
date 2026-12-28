@@ -3,6 +3,66 @@ use std::path::PathBuf;
 use std::time::Duration;
 use yrl::{client::Client, keys};
 
+#[cfg(target_os = "linux")]
+fn prepare_cli_download(target: &std::path::Path) -> anyhow::Result<yrl::desktop_save::DesktopSave> {
+    use std::io::ErrorKind;
+    let name = target.file_name().ok_or_else(|| anyhow::anyhow!("expected a local file name"))?;
+    let parent = target.parent().filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or_else(|| std::path::Path::new("."));
+    let destination = parent.canonicalize()?.join(name);
+    match destination.symlink_metadata() {
+        Ok(_) => anyhow::bail!("destination already exists; choose a different name"),
+        Err(e) if e.kind() == ErrorKind::NotFound => {}
+        Err(e) => return Err(e.into()),
+    }
+    // This guard pins the destination directory and publishes atomically,
+    // so the preflight check cannot authorize overwriting a late arrival.
+    Ok(yrl::desktop_save::DesktopSave::new(&destination)?)
+}
+
+#[cfg(target_os = "linux")]
+async fn cli_download(
+    client: &Client, remote: &[u8], target: &std::path::Path, handle_interrupt: bool,
+) -> anyhow::Result<yrl::client::Transfer> {
+    use yrl::client::TransferControl;
+    use yrl::desktop_save::Publication;
+    let save = prepare_cli_download(target)?;
+    let control = TransferControl::new(None);
+    let result = {
+        let transfer = client.get_file_controlled(
+            remote, save.payload(), Duration::from_secs(3600), &control,
+        );
+        tokio::pin!(transfer);
+        if handle_interrupt {
+            // Keep polling after cancellation so FILE_ABORT can be sent and the
+            // downloader has stopped using the staging directory before it drops.
+            tokio::select! {
+                biased;
+                interrupt = tokio::signal::ctrl_c() => {
+                    control.cancel();
+                    let _ = (&mut transfer).await;
+                    interrupt?;
+                    anyhow::bail!("download cancelled");
+                }
+                result = &mut transfer => result?,
+            }
+        } else {
+            (&mut transfer).await?
+        }
+    };
+    if save.publish_verified(|| control.cancelled())? == Publication::DirectorySyncUnconfirmed {
+        eprintln!("warning: file saved, but directory persistence could not be confirmed");
+    }
+    Ok(result)
+}
+
+#[cfg(not(target_os = "linux"))]
+async fn cli_download(
+    _: &Client, _: &[u8], _: &std::path::Path, _: bool,
+) -> anyhow::Result<yrl::client::Transfer> {
+    anyhow::bail!("safe CLI download is not supported on this platform")
+}
+
 #[tokio::main]
 async fn main() {
     let a: Vec<String> = std::env::args().collect();
@@ -89,7 +149,7 @@ async fn run(a: &[String]) -> anyhow::Result<()> {
             let result = if up {
                 c.put_file(std::path::Path::new(from), to.as_bytes(), mode, Duration::from_secs(3600)).await
             } else {
-                c.get_file(from.as_bytes(), std::path::Path::new(to), Duration::from_secs(3600)).await
+                cli_download(&c, from.as_bytes(), std::path::Path::new(to), true).await
             };
             let secs = t.elapsed().as_secs_f64().max(0.001);
             c.close().await;
@@ -468,7 +528,7 @@ async fn visual(c: std::sync::Arc<Client>) -> anyhow::Result<()> {
                             if local.symlink_metadata().is_ok() {
                                 anyhow::bail!("{} already exists here; move it first", local.display());
                             }
-                            let t = c.get_file(&remote, &local, Duration::from_secs(3600)).await?;
+                            let t = cli_download(&c, &remote, &local, false).await?;
                             Done::Note(format!("downloaded {} ({} bytes)", local.display(), t.bytes + t.resumed_from))
                         }
                         Cmd::Upload { local, remote } => {
@@ -500,4 +560,62 @@ async fn visual(c: std::sync::Arc<Client>) -> anyhow::Result<()> {
     }
     c.close().await;
     Ok(())
+}
+
+
+#[cfg(all(test, target_os = "linux"))]
+mod cli_safe_download_tests {
+    use super::*;
+    use std::fs;
+    use std::io::ErrorKind;
+    use std::os::unix::fs::MetadataExt;
+
+    #[test]
+    fn preflight_preserves_existing_file_and_legacy_partial() {
+        let d = tempfile::tempdir().unwrap();
+        let target = d.path().join("existing");
+        let partial = d.path().join("existing.yrl-part");
+        fs::write(&target, b"keep existing").unwrap();
+        fs::write(&partial, b"keep legacy partial").unwrap();
+        let inode = fs::metadata(&target).unwrap().ino();
+        assert!(prepare_cli_download(&target).is_err());
+        assert_eq!(fs::read(&target).unwrap(), b"keep existing");
+        assert_eq!(fs::metadata(&target).unwrap().ino(), inode);
+        assert_eq!(fs::read(&partial).unwrap(), b"keep legacy partial");
+        assert_eq!(fs::read_dir(d.path()).unwrap().count(), 2);
+    }
+
+    #[test]
+    fn late_collision_and_cancellation_leave_no_staging_files() {
+        let d = tempfile::tempdir().unwrap();
+        let target = d.path().join("Файл.txt");
+        let stage = prepare_cli_download(&target).unwrap();
+        fs::write(stage.payload(), b"new bytes").unwrap();
+        fs::write(&target, b"late arrival").unwrap();
+        let inode = fs::metadata(&target).unwrap().ino();
+        assert_eq!(stage.publish_verified(|| false).unwrap_err().kind(), ErrorKind::AlreadyExists);
+        assert_eq!(fs::read(&target).unwrap(), b"late arrival");
+        assert_eq!(fs::metadata(&target).unwrap().ino(), inode);
+        let cancelled = d.path().join("cancelled");
+        let stage = prepare_cli_download(&cancelled).unwrap();
+        fs::write(stage.payload(), b"partial bytes").unwrap();
+        assert_eq!(stage.publish_verified(|| true).unwrap_err().kind(), ErrorKind::Interrupted);
+        assert!(!cancelled.exists());
+        assert_eq!(fs::read_dir(d.path()).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn publishes_to_new_name_and_preserves_a_dangling_symlink() {
+        let d = tempfile::tempdir().unwrap();
+        let link = d.path().join("link");
+        std::os::unix::fs::symlink("missing", &link).unwrap();
+        assert!(prepare_cli_download(&link).is_err());
+        assert_eq!(fs::read_link(link).unwrap(), std::path::Path::new("missing"));
+        let target = d.path().join("new");
+        let stage = prepare_cli_download(&target).unwrap();
+        fs::write(stage.payload(), b"exact bytes").unwrap();
+        assert_eq!(stage.publish_verified(|| false).unwrap(), yrl::desktop_save::Publication::Durable);
+        assert_eq!(fs::read(target).unwrap(), b"exact bytes");
+        assert_eq!(fs::read_dir(d.path()).unwrap().count(), 2);
+    }
 }

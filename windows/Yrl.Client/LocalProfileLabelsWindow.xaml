@@ -1,0 +1,73 @@
+<Window x:Class="Yrl.Client.LocalProfileLabelsWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Style="{DynamicResource NodeWindowStyle}"
+        Icon="Assets/Yrl.ico" Width="560" Height="460" MinWidth="460" MinHeight="360" WindowStartupLocation="CenterOwner">
+  <Window.Resources>
+    <Style TargetType="{x:Type GridViewColumnHeader}">
+      <Setter Property="Background" Value="{DynamicResource NodePanel}"/>
+      <Setter Property="Foreground" Value="{DynamicResource NodeText}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource NodeBorder}"/>
+    </Style>
+    <Style x:Key="LocalLabelFilterCheckBoxStyle" TargetType="{x:Type CheckBox}">
+      <Setter Property="Foreground" Value="{DynamicResource NodeText}"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="{x:Type CheckBox}">
+            <StackPanel Orientation="Horizontal" Background="Transparent">
+              <Border x:Name="FilterCheckBoxBorder" Width="16" Height="16" Margin="0,0,6,0" VerticalAlignment="Center"
+                      CornerRadius="2" BorderThickness="1" Background="{DynamicResource NodePanel}" BorderBrush="{DynamicResource NodeBorder}">
+                <Path x:Name="FilterCheckGlyph" Data="M 2,7 L 6,11 L 12,3" Stroke="{DynamicResource NodeAccent}" StrokeThickness="2" Visibility="Collapsed"/>
+              </Border>
+              <ContentPresenter VerticalAlignment="Center" RecognizesAccessKey="True" TextElement.Foreground="{TemplateBinding Foreground}"/>
+            </StackPanel>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsChecked" Value="True"><Setter TargetName="FilterCheckGlyph" Property="Visibility" Value="Visible"/></Trigger>
+              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="FilterCheckBoxBorder" Property="BorderBrush" Value="{DynamicResource NodeAccent}"/></Trigger>
+              <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="FilterCheckBoxBorder" Property="BorderBrush" Value="{DynamicResource NodeAccent}"/></Trigger>
+              <Trigger Property="IsEnabled" Value="False"><Setter TargetName="FilterCheckBoxBorder" Property="Opacity" Value="0.5"/><Setter Property="Foreground" Value="{DynamicResource NodeMuted}"/></Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+  </Window.Resources>
+  <Grid Margin="12">
+    <Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+    <ScrollViewer x:Name="LabelScroll" Grid.Row="0" VerticalScrollBarVisibility="Auto">
+      <StackPanel Margin="0,0,4,0">
+        <TextBlock x:Name="Notice" TextWrapping="Wrap" Margin="0,0,0,12"/>
+        <TextBlock x:Name="SearchLabel"/>
+        <TextBox x:Name="LabelSearch" MaxLength="128" Margin="0,4,0,6" AutomationProperties.LabeledBy="{Binding ElementName=SearchLabel}"/>
+        <CheckBox x:Name="FavoritesOnly" Style="{DynamicResource LocalLabelFilterCheckBoxStyle}" Margin="0,0,0,4"/>
+        <TextBlock x:Name="FilterStatus" TextWrapping="Wrap" Margin="0,0,0,8" AutomationProperties.LiveSetting="Polite"/>
+        <ListView x:Name="Rows" Height="138" SelectionMode="Single" SelectionChanged="Rows_SelectionChanged" Margin="0,0,0,12">
+          <ListView.ItemContainerStyle><Style TargetType="{x:Type ListViewItem}" BasedOn="{StaticResource NodeDirectoryRowStyle}"/></ListView.ItemContainerStyle>
+          <ListView.View><GridView><GridViewColumn x:Name="NameColumn" Width="210"><GridViewColumn.CellTemplate><DataTemplate>
+              <TextBlock Text="{Binding Name}" ToolTip="{Binding Name}" TextTrimming="CharacterEllipsis" AutomationProperties.Name="{Binding Name}"/>
+            </DataTemplate></GridViewColumn.CellTemplate></GridViewColumn>
+            <GridViewColumn x:Name="FavoriteColumn" Width="100" DisplayMemberBinding="{Binding FavoriteText}"/></GridView></ListView.View>
+        </ListView>
+        <TextBlock x:Name="NameLabel"/><TextBox x:Name="LabelName" MaxLength="128" Margin="0,4,0,8" AutomationProperties.LabeledBy="{Binding ElementName=NameLabel}"/>
+        <Button x:Name="FavoriteButton" Click="Favorite_Click" HorizontalAlignment="Left" Padding="10,5" Margin="0,0,0,8"/>
+        <Expander x:Name="RouteExpander" Style="{DynamicResource NodeAdvancedExpanderStyle}" Margin="0,0,0,6">
+          <StackPanel Margin="0,8,0,0">
+            <CheckBox x:Name="RouteEnabled" Style="{DynamicResource LocalLabelFilterCheckBoxStyle}" Margin="0,0,0,6"/>
+            <StackPanel x:Name="RouteFields">
+              <TextBlock x:Name="RouteHostLabel"/><TextBox x:Name="RouteHost" MaxLength="253" Margin="0,4,0,4" AutomationProperties.LabeledBy="{Binding ElementName=RouteHostLabel}"/>
+              <TextBlock x:Name="RouteTcpLabel"/><TextBox x:Name="RouteTcp" MaxLength="5" Margin="0,4,0,4" AutomationProperties.LabeledBy="{Binding ElementName=RouteTcpLabel}"/>
+              <TextBlock x:Name="RouteUdpLabel"/><TextBox x:Name="RouteUdp" MaxLength="5" Margin="0,4,0,4" AutomationProperties.LabeledBy="{Binding ElementName=RouteUdpLabel}"/>
+              <TextBlock x:Name="RouteSpaLabel"/><TextBox x:Name="RouteSpa" MaxLength="5" Margin="0,4,0,4" AutomationProperties.LabeledBy="{Binding ElementName=RouteSpaLabel}"/>
+            </StackPanel>
+          </StackPanel>
+        </Expander>
+      </StackPanel>
+    </ScrollViewer>
+    <StackPanel Grid.Row="1" Margin="0,8,0,0">
+      <TextBlock x:Name="Result" TextWrapping="Wrap" Margin="0,0,0,8" AutomationProperties.LiveSetting="Polite"/>
+      <WrapPanel><Button x:Name="NewButton" Click="New_Click" Padding="10,5" Margin="0,0,8,4"/>
+        <Button x:Name="SaveButton" Click="Save_Click" Padding="10,5" Margin="0,0,8,4"/>
+        <Button x:Name="RemoveButton" Click="Remove_Click" Padding="10,5" Margin="0,0,8,4"/>
+        <Button x:Name="ApplyButton" Click="Apply_Click" Padding="10,5" Margin="0,0,8,4"/>
+        <Button x:Name="CloseButton" Click="Close_Click" Padding="10,5" Margin="0,0,0,4"/></WrapPanel>
+    </StackPanel>
+  </Grid>
+</Window>

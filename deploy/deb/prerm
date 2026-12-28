@@ -1,7 +1,25 @@
 #!/bin/sh
 set -eu
+
+# BEGIN ordinary-mode guard (kept identical in the three entry points)
+ordinary_mode_guard() {
+  if [ -L /var/lib ] || [ ! -d /var/lib ]; then
+    echo 'YRL ordinary deployment unavailable: cannot determine layout parent.' >&2
+    return 1
+  fi
+  if ! ordinary_layout_entry=$(find -P /var/lib -mindepth 1 -maxdepth 1 -name yrl-activation -printf x -quit); then
+    echo 'YRL ordinary deployment unavailable: cannot determine activation layout.' >&2
+    return 1
+  fi
+  if [ -n "$ordinary_layout_entry" ]; then
+    echo 'YRL ordinary deployment unavailable: managed activation layout exists.' >&2
+    return 1
+  fi
+}
+# END ordinary-mode guard
 case "${1:-}" in
   remove)
+    ordinary_mode_guard
     if [ -e /var/lib/yrl/.deb-managed ] || [ -e /opt/yrl/current ] || [ -L /opt/yrl/current ]; then
       /usr/share/yrl/verify-managed.sh
       /usr/share/yrl/install.sh remove

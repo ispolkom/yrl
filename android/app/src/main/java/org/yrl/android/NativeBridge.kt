@@ -3,11 +3,16 @@ package org.yrl.android
 object NativeBridge {
     external fun buildCapabilities(): String
     external fun loadedModulePath(): String
-    init { System.loadLibrary("yrl_mobile") }
+    // Missing or incompatible native code must not prevent use of the local shell.
+    val available: Boolean = NativeComponentStatus.check(
+        { System.loadLibrary("yrl_mobile") }, { buildCapabilities().isNotBlank() }
+    )
     external fun generateIdentity(): ByteArray
     external fun publicKey(secret: ByteArray): ByteArray?
     external fun connect(host: String, tcpPort: Int, udpPort: Int, spaPort: Int, gateHex: String, executorHex: String, secret: ByteArray, account: String, password: ByteArray, profileStore: String): Long
     external fun disconnect(handle: Long)
+    external fun createSupport(handle: Long): Boolean
+    external fun transportState(handle: Long): Int
     external fun diagnostics(handle: Long): String
     external fun terminalOpen(handle: Long, rows: Int, cols: Int): Long
     external fun terminalRead(terminal: Long): ByteArray?

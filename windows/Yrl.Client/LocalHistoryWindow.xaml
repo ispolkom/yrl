@@ -1,0 +1,15 @@
+<Window x:Class="Yrl.Client.LocalHistoryWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Style="{DynamicResource NodeWindowStyle}"
+        Icon="Assets/Yrl.ico" Width="560" Height="410" MinWidth="400" MinHeight="300" WindowStartupLocation="CenterOwner">
+  <Window.Resources><Style TargetType="{x:Type GridViewColumnHeader}"><Setter Property="Background" Value="{DynamicResource NodePanel}"/><Setter Property="Foreground" Value="{DynamicResource NodeText}"/><Setter Property="BorderBrush" Value="{DynamicResource NodeBorder}"/></Style></Window.Resources>
+  <Grid Margin="12">
+    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+    <TextBlock x:Name="Notice" TextWrapping="Wrap" Margin="0,0,0,10"/>
+    <ListView Grid.Row="1" x:Name="Rows" ItemContainerStyle="{DynamicResource NodeDirectoryRowStyle}" SelectionMode="Single">
+      <ListView.View><GridView><GridViewColumn x:Name="TimeColumn" Width="170" DisplayMemberBinding="{Binding Time}"/><GridViewColumn x:Name="NameColumn" Width="280"><GridViewColumn.CellTemplate><DataTemplate><TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Name}"/></DataTemplate></GridViewColumn.CellTemplate></GridViewColumn></GridView></ListView.View>
+    </ListView>
+    <StackPanel Grid.Row="2" Margin="0,8,0,0"><TextBlock x:Name="Status" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" Margin="0,0,0,8"/>
+      <WrapPanel><Button x:Name="ClearButton" Click="Clear_Click" Padding="10,5" Margin="0,0,8,4"/><Button x:Name="CloseButton" Click="Close_Click" Padding="10,5"/></WrapPanel>
+    </StackPanel>
+  </Grid>
+</Window>

@@ -1,14 +1,35 @@
-//! yrld init <dir> | yrld authorize <dir> <client-public-hex> <label> <rights> | yrld serve <dir> <bind addr:port>
+// yrld init <dir> | yrld authorize <dir> <client-public-hex> <label> <rights> | yrld serve <dir> <bind addr:port>
 use anyhow::Context;
 use std::path::PathBuf;
 use yrl::{keys, server};
 
-#[tokio::main]
-async fn main() {
-    if std::env::args().nth(1).as_deref() == Some("build-capabilities") {
-        println!("{}", yrl::build_capabilities::json(yrl::build_capabilities::ComponentRole::Server));
+fn main() {
+    use yrl::build_capabilities::{json, ComponentRole};
+    let managed_probe = env!("CARGO_BIN_NAME") == "yrld-managed-start-probe";
+    let mut args = std::env::args_os().skip(1);
+    if args.next().is_some_and(|arg| arg == "build-capabilities")
+        && (!managed_probe || args.next().is_none())
+    {
+        let role = if managed_probe {
+            ComponentRole::ManagedStartProbe
+        } else {
+            ComponentRole::Server
+        };
+        println!("{}", json(role));
         return;
     }
+    // This opt-in lab binary has no authority provider. Reject before
+    // constructing Tokio or handing off to any filesystem/IPC entry point.
+    // Keep an allowlist for non-serving diagnostics, not a verb denylist.
+    if managed_probe {
+        eprintln!("CP2 managed startup probe: admission unavailable");
+        std::process::exit(78);
+    }
+    run();
+}
+
+#[tokio::main]
+async fn run() {
     if std::env::args().nth(1).as_deref() == Some("sandbox-selftest") {
         std::process::exit(sandbox_selftest()); // used by the tests: what does the wall really stop?
     }
@@ -201,6 +222,8 @@ async fn fido_revoke(dir: &str, id: &str, root: bool) -> anyhow::Result<()> {
 }
 
 async fn serve(dir: &str, bind: &str, relay: Option<String>) -> anyhow::Result<()> {
+    #[cfg(target_os = "linux")]
+    yrl::activation_lock::require_ordinary_mode()?;
     let dir = PathBuf::from(dir);
     let _key_guard = yrl::keylife::service_guard(&dir)?;
     let me = keys::load(&dir)?;
@@ -253,7 +276,8 @@ fn install_cmd(a: &[String]) -> anyhow::Result<()> {
                 yrl::users::publish_broker_policy(&dir, yrl::ipc::gid_of_group(BROKER)?)?;
             }
             let run = PathBuf::from(run(4));
-            std::fs::create_dir_all(&run)?;
+            // The checked tree creates this directory from its already
+            // opened parent; do not make paths before that validation.
             missing.extend(apply(&run, &run_layout(), &SystemNames)?);
             for m in &missing {
                 println!("still to do: {}", describe(m));
@@ -301,6 +325,8 @@ fn peer_exe(opt: &Option<String>) -> anyhow::Result<Option<PathBuf>> {
 }
 
 async fn executor(dir: &str, a: &[String]) -> anyhow::Result<()> {
+    #[cfg(target_os = "linux")]
+    yrl::activation_lock::require_ordinary_mode()?;
     let dir = PathBuf::from(dir);
     let _key_guard = yrl::keylife::service_guard(&dir)?;
     let opt = |name: &str| {
@@ -348,6 +374,8 @@ async fn gatekeeper(
     relay: Option<String>,
     a: &[String],
 ) -> anyhow::Result<()> {
+    #[cfg(target_os = "linux")]
+    yrl::activation_lock::require_ordinary_mode()?;
     let opt = |name: &str| {
         a.iter()
             .position(|x| x == name)
@@ -467,6 +495,8 @@ fn sandbox_selftest() -> i32 {
 
 /// the smallest part: answers the ROOT step-up and does the few typed things ROOT may ask for; listens only on its local socket
 async fn broker(dir: &str, a: &[String]) -> anyhow::Result<()> {
+    #[cfg(target_os = "linux")]
+    yrl::activation_lock::require_ordinary_mode()?;
     let dir = PathBuf::from(dir);
     let _key_guard = yrl::keylife::service_guard(&dir)?;
     let opt = |name: &str| {
@@ -577,6 +607,8 @@ async fn enroll_enable(dir: &str, a: &[String]) -> anyhow::Result<()> {
 
 /// the audit process: keeps the journals; listens only on its local socket
 async fn audit(dir: &str, a: &[String]) -> anyhow::Result<()> {
+    #[cfg(target_os = "linux")]
+    yrl::activation_lock::require_ordinary_mode()?;
     let dir = PathBuf::from(dir);
     let _key_guard = yrl::keylife::service_guard(&dir)?;
     let opt = |name: &str| {
@@ -791,10 +823,14 @@ async fn unlock(a: &[String]) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// the only part that changes the firewall
-async fn firewall(dir: &str, a: &[String]) -> anyhow::Result<()> {
-    let dir = PathBuf::from(dir);
-    let _key_guard = yrl::keylife::service_guard(&dir)?;
+/// Read installed inputs before any kernel rule changes or IPC listener.
+/// This does not contact Audit or authorize managed PREPARE/SERVE.
+fn firewall_start_inputs(dir: &std::path::Path, a: &[String]) -> anyhow::Result<(
+    yrl::firewall::Policy,
+    Option<String>,
+    std::sync::Arc<yrl::audit::AuditClient>,
+    yrl::ipc::ExecutorIpc,
+)> {
     let opt = |name: &str| {
         a.iter()
             .position(|x| x == name)
@@ -809,7 +845,7 @@ async fn firewall(dir: &str, a: &[String]) -> anyhow::Result<()> {
         .map(|p| p.parse())
         .collect::<Result<_, _>>()?;
     let policy = yrl::firewall::Policy {
-        work_ports: ports.clone(),
+        work_ports: ports,
         max_ttl_secs: opt("--max-ttl")
             .map(|t| t.parse())
             .transpose()?
@@ -817,30 +853,40 @@ async fn firewall(dir: &str, a: &[String]) -> anyhow::Result<()> {
         allow_loopback: a.iter().any(|x| x == "--allow-loopback"),
         ..Default::default()
     };
-    let backend: Box<dyn yrl::firewall::Backend> = match opt("--backend").as_deref() {
+    let audit = yrl::ipc::audit_client(dir, "firewall")?
+        .context("installed Firewall requires Audit")?;
+    let ipc = yrl::ipc::load_firewall(
+        dir,
+        opt("--gate-uid")
+            .map(|u| yrl::ipc::uid_arg(&u))
+            .transpose()?,
+        peer_exe(&opt("--gate-exe"))?,
+    )?;
+    Ok((policy, opt("--backend"), audit, ipc))
+}
+
+/// the only part that changes the firewall
+async fn firewall(dir: &str, a: &[String]) -> anyhow::Result<()> {
+    #[cfg(target_os = "linux")]
+    yrl::activation_lock::require_ordinary_mode()?;
+    let dir = PathBuf::from(dir);
+    let _key_guard = yrl::keylife::service_guard(&dir)?;
+    let (policy, backend_choice, audit, ipc) = firewall_start_inputs(&dir, a)?;
+    let backend: Box<dyn yrl::firewall::Backend> = match backend_choice.as_deref() {
         Some("mock") => Box::new(yrl::firewall::MockKernel::default()),
         _ => {
             let mut b = yrl::firewall::NftBackend {
                 runner: yrl::firewall::RealRunner,
             };
-            b.install(&ports)?; // the permanent rules: the work ports are dropped unless the source is in the set
+            b.install(&policy.work_ports)?; // the permanent rules: the work ports are dropped unless the source is in the set
             Box::new(b)
         }
     };
-    let audit = Some(yrl::ipc::audit_client(&dir, "firewall")?
-        .context("installed Firewall requires Audit")?);
     let svc = yrl::firewall::FirewallService::start(
         backend,
         policy,
         Box::new(yrl::gatenet::now_secs),
-        audit,
-    )?;
-    let ipc = yrl::ipc::load_firewall(
-        &dir,
-        opt("--gate-uid")
-            .map(|u| yrl::ipc::uid_arg(&u))
-            .transpose()?,
-        peer_exe(&opt("--gate-exe"))?,
+        Some(audit),
     )?;
     let listener = yrl::ipc::bind_socket(&ipc.socket)?;
     eprintln!("[yrld] firewall ready on {}", ipc.socket.display());

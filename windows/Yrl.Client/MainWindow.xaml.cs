@@ -10,10 +10,16 @@ public partial class MainWindow : Window
     private bool _busy;
     private bool _identityReady;
     private bool _starting = true;
+    private string? _appliedProfileId;
+    private SavedRouteDraft? _appliedRoute;
 
-    public MainWindow()
+    private readonly UiPreferenceSession _presentation;
+    public MainWindow() : this((Application.Current as App)?.PresentationPreferences ?? new UiPreferenceSession(UiPreferenceStore.Default())) {}
+    internal MainWindow(UiPreferenceSession presentation)
     {
+        _presentation=presentation;
         InitializeComponent();
+        foreach(var field in new[]{Host,TcpPort,UdpPort,SpaPort})field.TextChanged+=(_,_)=>{_appliedProfileId=null;_appliedRoute=null;ProfileDraftNotice.Visibility=Visibility.Collapsed;};
         Busy(false);
         ContentRendered += InitializeDeviceAfterFirstRender;
     }
@@ -43,14 +49,14 @@ public partial class MainWindow : Window
         {
             Status.Text = e2.Win32Code switch
             {
-                126 => "Не найден компонент YRL или его зависимость. Проверьте комплект и Visual C++ x64.",
-                193 => "Компонент YRL не подходит этой сборке. Проверьте комплект Windows x64.",
-                _ => "Не удалось загрузить компонент YRL. Подключение запрещено."
+                126 => LocalUiText.T("Не найден компонент YRL или его зависимость. Проверьте комплект и Visual C++ x64.", "YRL component or dependency not found. Check the package and Visual C++ x64."),
+                193 => LocalUiText.T("Компонент YRL не подходит этой сборке. Проверьте комплект Windows x64.", "YRL component is incompatible with this build. Check the Windows x64 package."),
+                _ => LocalUiText.T("Не удалось загрузить компонент YRL. Подключение запрещено.", "Could not load the YRL component. Connection disabled.")
             };
         }
         catch
         {
-            Status.Text = "Ключ устройства недоступен. Подключение запрещено.";
+            Status.Text = LocalUiText.T("Ключ устройства недоступен. Подключение запрещено.", "Device key unavailable. Connection disabled.");
         }
         finally
         {
@@ -61,9 +67,52 @@ public partial class MainWindow : Window
         }
     }
 
+    internal PreferencesWindow CreatePreferencesWindow()=>new(_presentation){Owner=this};
+    private void Settings_Click(object sender,RoutedEventArgs e)=>CreatePreferencesWindow().ShowDialog();
+
+    internal LocalProfileLabelsWindow CreateLocalProfileLabelsWindow(ProfileMetadataStore? store=null)
+        =>new(store??ProfileMetadataStore.Default(),ApplySavedAddress){Owner=this};
+    internal bool ApplySavedAddress(SavedRouteDraft route,string profileId)
+    {
+        // Explicit local form fill only; preserve the device identity, never
+        // carry old trust pins/sign-in data to another address or connect.
+        if(_starting||_busy||_session!=0)return false;
+        GatePin.Clear();ExecutorPin.Clear();Account.Clear();Password.Clear();
+        Host.Text=route.Host;TcpPort.Text=route.Tcp.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        UdpPort.Text=(route.Udp??0).ToString(System.Globalization.CultureInfo.InvariantCulture);SpaPort.Text=(route.Spa??0).ToString(System.Globalization.CultureInfo.InvariantCulture);
+        AdvancedConnection.IsExpanded=true;
+        ProfileDraftNotice.Text=LocalUiText.T("Сохранённый адрес загружен. Укажите проверенные ключи и данные входа заново. Подключение не выполнено.","Saved address loaded. Re-enter verified keys and sign-in details. Not connected.");
+        ProfileDraftNotice.Visibility=Visibility.Visible;_appliedProfileId=profileId;_appliedRoute=route;return true;
+    }
+    private void ProfileLabels_Click(object sender,RoutedEventArgs e)
+        =>CreateLocalProfileLabelsWindow().ShowDialog();
+
+    internal LocalHistoryWindow CreateLocalHistoryWindow(ProfileMetadataStore? store=null)=>new(store??ProfileMetadataStore.Default()){Owner=this};
+    private void History_Click(object sender,RoutedEventArgs e)=>CreateLocalHistoryWindow().ShowDialog();
+    internal static bool RecordAcceptedHistory(ProfileMetadataStore store,string? profileId,SavedRouteDraft? route,long time)
+    {
+        try{var book=store.Load();store.Save(book.Record(profileId,route,time),book);return true;}
+        catch(ProfileMetadataError){return false;}
+    }
+
     private void About_Click(object sender, RoutedEventArgs e)
     {
         new AboutWindow { Owner = this }.ShowDialog();
+    }
+
+    private void LocalDesktopIllustration_Click(object sender, RoutedEventArgs e)
+    {
+        new LocalDesktopIllustrationWindow { Owner = this }.ShowDialog();
+    }
+
+    private void LocalFilesPreview_Click(object sender, RoutedEventArgs e)
+    {
+        new LocalFilesPreviewWindow { Owner = this }.ShowDialog();
+    }
+
+    private void LocalDigestComparison_Click(object sender, RoutedEventArgs e)
+    {
+        new LocalDigestComparisonWindow { Owner = this }.ShowDialog();
     }
 
     private bool ReadRoute(out ushort tcp, out ushort udp, out ushort spa, out byte[] gate)
@@ -75,13 +124,13 @@ public partial class MainWindow : Window
             !ushort.TryParse(UdpPort.Text, out udp) ||
             !ushort.TryParse(SpaPort.Text, out spa))
         {
-            Status.Text = "Проверьте адрес и порты.";
+            Status.Text = LocalUiText.T("Проверьте адрес и порты.", "Check the address and ports.");
             return false;
         }
         try { gate = Convert.FromHexString(GatePin.Text.Trim()); }
         catch (FormatException) { }
         if (gate.Length == 32) return true;
-        Status.Text = "Введите закреплённый ключ Gatekeeper: 64 шестнадцатеричных символа.";
+        Status.Text = LocalUiText.T("Введите закреплённый ключ Gatekeeper: 64 шестнадцатеричных символа.", "Enter the pinned Gatekeeper key: 64 hex characters.");
         return false;
     }
 
@@ -106,7 +155,7 @@ public partial class MainWindow : Window
         if (!_identityReady || _busy || _session != 0 || !ReadRoute(out var tcp, out var udp, out var spa, out var gate)) return;
         var host = Host.Text.Trim();
         Busy(true);
-        Status.Text = "Проверка Gatekeeper…";
+        Status.Text = LocalUiText.T("Проверка Gatekeeper…", "Checking Gatekeeper…");
         try
         {
             var result = await Task.Run(() =>
@@ -115,10 +164,10 @@ public partial class MainWindow : Window
                 try { return Native.Probe(host, tcp, udp, spa, gate, secret, IdentityStore.ProfilePath); }
                 finally { CryptographicOperations.ZeroMemory(secret); }
             });
-            Status.Text = result == 0 ? "Gatekeeper подтвердил закреплённый ключ. Для проверки Executor войдите в учётную запись."
-                : "Проверка шлюза не прошла. Проверьте маршрут, SPA, допуск устройства и ключ Gatekeeper.";
+            Status.Text = result == 0 ? LocalUiText.T("Gatekeeper подтвердил закреплённый ключ. Для проверки Executor войдите в учётную запись.", "Gatekeeper confirmed the pinned key. Sign in to check Executor.")
+                : LocalUiText.T("Проверка шлюза не прошла. Проверьте маршрут, SPA, допуск устройства и ключ Gatekeeper.", "Gateway check failed. Check the route, SPA, device authorization and Gatekeeper key.");
         }
-        catch { Status.Text = "Проверка шлюза не выполнена."; }
+        catch { Status.Text = LocalUiText.T("Проверка шлюза не выполнена.", "Gateway check not completed."); }
         finally { Busy(false); }
     }
 
@@ -130,17 +179,19 @@ public partial class MainWindow : Window
         catch (FormatException) { executor = Array.Empty<byte>(); }
         if (executor.Length != 32 || string.IsNullOrWhiteSpace(Account.Text) || Account.Text.Length > 64)
         {
-            Status.Text = "Введите закреплённый ключ Executor и учётную запись.";
+            Status.Text = LocalUiText.T("Введите закреплённый ключ Executor и учётную запись.", "Enter the pinned Executor key and account.");
             return;
         }
         var host = Host.Text.Trim();
         var account = Account.Text.Trim();
+        var historyId=_appliedProfileId;var historyRoute=_appliedRoute;
+        if(historyRoute is not null&&(historyRoute.Host!=host||historyRoute.Tcp!=tcp||(historyRoute.Udp??0)!=udp||(historyRoute.Spa??0)!=spa)){historyId=null;historyRoute=null;}
         using SecureString secure = Password.SecurePassword;
         // The worker has an owned copy. Clear the widget before any asynchronous
         // work so even native/keystore exceptions cannot leave the old input.
         Password.Clear();
         Busy(true);
-        Status.Text = "Подключение и проверка ключей…";
+        Status.Text = LocalUiText.T("Подключение и проверка ключей…", "Connecting and verifying keys…");
         try
         {
             var result = await Task.Run(() =>
@@ -149,11 +200,16 @@ public partial class MainWindow : Window
                 try { return Native.Connect(host, tcp, udp, spa, gate, executor, secret, account, secure, IdentityStore.ProfilePath); }
                 finally { CryptographicOperations.ZeroMemory(secret); }
             });
-            if (result > 0) { _session = result; Status.Text = "Подключено. Ключи Gatekeeper и Executor проверены, вход выполнен."; }
-            else Status.Text = result == -3 ? "Сервер отклонил вход. Проверьте данные для входа. Если они верны, обратитесь к администратору сервера."
-                : "Подключение отклонено. Проверьте сеть, SPA и закреплённые ключи.";
+            if (result > 0) {
+                _session = result; Status.Text = LocalUiText.T("Подключено. Ключи Gatekeeper и Executor проверены, вход выполнен.", "Connected. Gatekeeper and Executor keys verified, signed in.");
+                // Optional local presentation metadata, not a server receipt.
+                if(!RecordAcceptedHistory(ProfileMetadataStore.Default(),historyId,historyRoute,DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()))
+                    Status.Text+=" · "+LocalUiText.T("История не подтверждена.","History not confirmed.");
+            }
+            else Status.Text = result == -3 ? LocalUiText.T("Сервер отклонил вход. Проверьте данные для входа. Если они верны, обратитесь к администратору сервера.", "Server refused sign-in. Check credentials; if correct, contact the server administrator.")
+                : LocalUiText.T("Подключение отклонено. Проверьте сеть, SPA и закреплённые ключи.", "Connection refused. Check the network, SPA and pinned keys.");
         }
-        catch { Status.Text = "Подключение не выполнено."; }
+        catch { Status.Text = LocalUiText.T("Подключение не выполнено.", "Connection not completed."); }
         finally
         {
             Busy(false);
@@ -173,8 +229,8 @@ public partial class MainWindow : Window
         var handle = _session;
         _session = 0;
         Busy(true);
-        try { await EndClientSessionAsync(handle); Status.Text = "Отключено."; }
-        catch { Status.Text = "Ошибка при завершении соединения."; }
+        try { await EndClientSessionAsync(handle); Status.Text = LocalUiText.T("Отключено.", "Disconnected."); }
+        catch { Status.Text = LocalUiText.T("Ошибка при завершении соединения.", "Error ending the connection."); }
         finally { Busy(false); }
     }
 
@@ -184,7 +240,7 @@ public partial class MainWindow : Window
         if (_starting)
         {
             e.Cancel = true;
-            StartupStatus.Text = "Подготовка ключа ещё не завершена. Закройте окно после её завершения.";
+            StartupStatus.Text = LocalUiText.T("Подготовка ключа ещё не завершена. Закройте окно после её завершения.", "Key preparation has not finished. Close after it completes.");
             return;
         }
         if (_closedAfterCleanup) return;
@@ -192,14 +248,14 @@ public partial class MainWindow : Window
         e.Cancel = true;
         if (_busy)
         {
-            Status.Text = "Дождитесь завершения текущей операции, затем закройте окно.";
+            Status.Text = LocalUiText.T("Дождитесь завершения текущей операции, затем закройте окно.", "Wait for the current operation to finish, then close the window.");
             return;
         }
         var handle = _session;
         _session = 0;
         Busy(true);
         try { await EndClientSessionAsync(handle); }
-        catch { Status.Text = "Ошибка при завершении соединения."; }
+        catch { Status.Text = LocalUiText.T("Ошибка при завершении соединения.", "Error ending the connection."); }
         finally
         {
             _closedAfterCleanup = true;

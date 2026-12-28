@@ -325,8 +325,11 @@ fn s12_the_real_backend_builds_its_commands_from_typed_values_only() {
     let log2 = Arc::new(std::sync::Mutex::new(vec![]));
     NftBackend { runner: Recorder(log2.clone()) }.install(&[2222]).unwrap();
     let l2 = log2.lock().unwrap().clone();
-    assert_eq!(l2.last().unwrap().0, vec!["-f", "-"]);
-    assert!(l2.last().unwrap().1.as_ref().unwrap().contains("dport { 2222 } drop"));
+    assert_eq!(l2.len(), 1, "there must be no out-of-batch kernel modification");
+    assert_eq!(l2[0].0, vec!["-f", "-"]);
+    let batch = l2[0].1.as_ref().unwrap();
+    assert!(batch.starts_with("add table inet yrl\ndelete table inet yrl\ntable inet yrl {"));
+    assert!(batch.contains("dport { 2222 } drop"));
 }
 
 // ---------------------------------------------------------------- the door of the firewall program

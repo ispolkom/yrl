@@ -1,0 +1,112 @@
+<resources>
+    <string name="local_files_title">YANDI Remote Link\nНа устройстве · без подключения</string>
+    <string name="local_files_entry">Локальные файлы (без подключения)</string>
+    <string name="local_files_empty">Файлы не выбраны. Выберите документы явно.</string>
+    <string name="local_files_selected">Выбрано: %1$d · передача не начата.</string>
+    <string name="local_files_interrupted">Предыдущий выбор сохранён. Операция остановлена при пересоздании окна.</string>
+    <string name="local_files_choose">Выбрать файлы…</string>
+    <string name="local_files_clear">Очистить выбор</string>
+    <string name="local_files_cancel">Отменить операцию</string>
+    <string name="local_files_cancelling">Отмена запрошена…</string>
+    <string name="local_files_hash">Прочитать SHA-256</string>
+    <string name="local_files_compare">Сравнить SHA-256 (вручную)</string>
+    <string name="local_files_find">Найти выбранное имя</string>
+    <string name="local_files_size">%1$d Б</string>
+    <string name="local_files_size_unknown">Размер недоступен</string>
+    <string name="local_files_count">%1$d из %2$d</string>
+    <string name="local_files_back">Назад</string>
+    <string name="local_files_picker_unavailable">Системный выбор документов недоступен.</string>
+    <string name="local_files_limit">Выберите 1–%1$d документов; предыдущий выбор сохранён.</string>
+    <string name="local_files_unavailable">Чтение отменено или недоступно; предыдущий выбор сохранён.</string>
+    <string name="local_files_reading">Чтение только выбранных метаданных…</string>
+    <string name="local_files_hashing">Чтение явно выбранного документа (до 512 МиБ)…</string>
+    <string name="local_files_hash_failed">Проверка отменена, недоступна или превышен лимит. Сумма не получена.</string>
+    <string name="local_files_hash_done">SHA-256 прочитанных %1$d байт. Запись и передача файлов не выполнялись.</string>
+    <string name="local_digest_title">YANDI Remote Link\nЛокальное сравнение SHA-256</string>
+    <string name="local_digest_instruction">Введите две контрольные суммы вручную. Ровно 64 шестнадцатеричных символа, регистр не важен.</string>
+    <string name="local_digest_hint">64 шестнадцатеричных символа</string>
+    <string name="local_digest_obtained">Получено</string>
+    <string name="local_digest_reference">Эталон</string>
+    <string name="local_digest_idle">Сравнение не выполнялось.</string>
+    <string name="local_digest_compare">Сравнить</string>
+    <string name="local_digest_missing">Введите обе контрольные суммы.</string>
+    <string name="local_digest_invalid_first">Полученный SHA-256 имеет неверный формат.</string>
+    <string name="local_digest_invalid_second">Эталонный SHA-256 имеет неверный формат.</string>
+    <string name="local_digest_match">Введённые суммы совпадают.</string>
+    <string name="local_digest_mismatch">Введённые суммы НЕ совпадают.</string>
+    <string name="local_digest_clear">Очистить</string>
+    <string name="local_digest_boundary">Сравниваются только строки. Файлы не читаются, передача и происхождение эталона не подтверждаются.</string>
+    <string name="local_files_sort_picked">Порядок выбора</string>
+    <string name="local_files_sort_name">Имя А–Я</string>
+    <string name="local_files_sort_size_asc">Размер ↑</string>
+    <string name="local_files_sort_size_desc">Размер ↓</string>
+    <string name="local_files_size_display">%1$s %2$s (%3$d Б)</string>
+    <string-array name="local_files_size_units">
+        <item>Б</item>
+        <item>КиБ</item>
+        <item>МиБ</item>
+        <item>ГиБ</item>
+        <item>ТиБ</item>
+        <item>ПиБ</item>
+        <item>ЭиБ</item>
+    </string-array>
+    <string name="local_files_name_unavailable">имя недоступно</string>
+    <string name="local_files_name_shortened">имя сокращено для отображения</string>
+    <string name="local_workspace_show">Локальная рабочая папка · копирование</string>
+    <string name="local_workspace_boundary">Только приватная папка приложения. Исходные документы доступны лишь для чтения; существующие имена не заменяются. Всего до 512 МиБ, нужны известные размеры и допустимые имена.</string>
+    <string name="local_workspace_folder">Имя рабочей папки</string>
+    <string name="local_workspace_open">Открыть папку</string>
+    <string name="local_workspace_create">Создать папку</string>
+    <string name="local_workspace_folder_created">Папка создана и выбрана.</string>
+    <string name="local_workspace_folder_conflict">Имя уже занято. Папка не создана. Текущее назначение не изменено.</string>
+    <string name="local_workspace_browse">Выбрать существующую папку</string>
+    <string name="local_workspace_no_folders">Рабочих папок пока нет. Введите имя для создания.</string>
+    <string name="local_workspace_folders_more">Показан ограниченный список. Введите имя для выбора другой папки.</string>
+    <string name="local_workspace_folder_error">Рабочая папка недоступна или её имя недопустимо.</string>
+    <string name="local_workspace_none">Рабочая папка не выбрана.</string>
+    <string name="local_workspace_contents">%1$s · сохранённых файлов: %2$d</string>
+    <string name="local_workspace_more">Есть другие файлы; показаны первые 64.</string>
+    <string name="local_workspace_copy">Копировать выбранные файлы локально</string>
+    <string name="local_workspace_confirm">Копировать выбранные документы (%1$d) в приватную папку приложения %2$s? Существующие имена не будут заменены.</string>
+    <string name="local_workspace_start">Локальное копирование начато. Сетевой передачи нет.</string>
+    <string name="local_workspace_queue_totals">Проверено и сохранено: %1$d/%2$d файлов · %3$s / %4$s · обработано: %5$d · не начато: %6$d · предупреждения: %7$d · неопределённые: %8$d</string>
+    <string name="local_workspace_file_start">Подготовка локального файла %1$d/%2$d</string>
+    <string name="local_workspace_progress">Подготовка %1$d/%2$d · %3$s / %4$s · %5$s/с · ~%6$s с</string>
+    <string name="local_workspace_verifying">Файл %1$d/%2$d · проверка байтов до сохранения</string>
+    <string name="local_workspace_summary">Сохранено %1$d из %2$d файлов · %3$s. См. результат каждой операции.</string>
+    <string name="local_workspace_saved">Сохранено; SHA-256 проверен</string>
+    <string name="local_workspace_saved_warning">Сохранено; SHA-256 проверен; очистка или синхронизация каталога не подтверждена</string>
+    <string name="local_workspace_conflict">Имя существует; замены нет</string>
+    <string name="local_workspace_cancelled">Отменено до сохранения</string>
+    <string name="local_workspace_no_space">Недостаточно свободного пространства</string>
+    <string name="local_workspace_invalid">Недопустимое имя, размер или папка</string>
+    <string name="local_workspace_failed">Копия не сохранена</string>
+    <string name="local_workspace_cleanup_warning">Копия не сохранена; очистка временного файла не подтверждена</string>
+    <string name="local_workspace_skipped">Не начато — очередь остановлена</string>
+    <string name="local_workspace_no_retry">Проверьте назначение; автоматический повтор не выполняется.</string>
+    <string name="local_workspace_failure_capacity">Не удалось проверить свободное место; копия не сохранена</string>
+    <string name="local_workspace_failure_stage">Не удалось создать временный файл; копия не сохранена</string>
+    <string name="local_workspace_failure_source">Не удалось открыть выбранный документ; копия не сохранена</string>
+    <string name="local_workspace_failure_copy">Ошибка чтения, записи или проверки размера; копия не сохранена</string>
+    <string name="local_workspace_failure_verify">Ошибка проверки SHA-256; копия не сохранена</string>
+    <string name="local_workspace_failure_publish">Безопасное сохранение без замены недоступно; копия не сохранена</string>
+    <string name="local_workspace_pending">Незавершённых или ожидающих записей: %1$d. Не считаются сохранёнными; автоматического удаления нет.</string>
+    <string name="local_workspace_publish_uncertain">Сохранение не подтверждено; проверьте назначение. Приватная незавершённая запись может сохраниться.</string>
+    <string name="local_workspace_manage">Управление папкой</string>
+    <string name="local_workspace_refresh">Обновить содержимое</string>
+    <string name="local_workspace_sort">Сортировка файлов папки</string>
+    <string name="local_workspace_sort_name">По имени</string>
+    <string name="local_workspace_sort_size">По размеру, сначала большие</string>
+    <string name="local_workspace_sort_date">По дате изменения, сначала новые</string>
+    <string name="local_workspace_rename_folder">Переименовать папку</string>
+    <string name="local_workspace_delete_folder">Удалить пустую папку</string>
+    <string name="local_workspace_properties">Свойства</string>
+    <string name="local_workspace_rename">Переименовать</string>
+    <string name="local_workspace_move">Переместить в папку</string>
+    <string name="local_workspace_delete">Удалить</string>
+    <string name="local_workspace_delete_confirm">Удалить %1$s без корзины? Папка должна быть пустой.</string>
+    <string name="local_workspace_changed">Операция завершена.</string>
+    <string name="local_workspace_edit_refused">Операция отклонена. Обновите папку и проверьте выбор.</string>
+    <string name="local_workspace_cancel_queue">Отменить очередь</string>
+    <string name="local_workspace_cancel_current">Отменить текущий файл</string>
+</resources>
