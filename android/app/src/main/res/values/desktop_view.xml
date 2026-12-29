@@ -1,0 +1,6 @@
+<resources>
+    <string name="desktop_view_title">Remote desktop</string>
+    <string name="desktop_view_unavailable">Screen viewing is unavailable on this connection. The server must support sharing with local owner approval.</string>
+    <string name="desktop_view_no_metrics">Video quality: no measurements</string>
+    <string name="desktop_view_close">Close desktop</string>
+</resources>

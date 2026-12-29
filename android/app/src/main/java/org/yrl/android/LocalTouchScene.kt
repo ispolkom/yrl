@@ -1,7 +1,5 @@
 package org.yrl.android
 
-import kotlin.math.max
-
 /** Only an in-memory artificial desktop. Coordinates never leave this model. */
 internal data class ScenePoint(val x: Double, val y: Double)
 internal enum class SceneObjectKind { SAMPLE, FOLDER }
@@ -46,13 +44,9 @@ internal class LocalTouchScene {
     private var gestureRevision=0L
     fun gestureToken():Long=gestureRevision
     fun acceptsGesture(token:Long):Boolean=token==gestureRevision
-    private var viewWidth = 0.0
+    private val viewport = DesktopViewport(maxZoom = 3.0)
     private var viewHeight = 0.0
-    private var imageWidth = 1280.0
-    private var imageHeight = 720.0
-    var zoom = 1.0; private set
-    private var panX = 0.0
-    private var panY = 0.0
+    val zoom get() = viewport.zoom
     var enabled = false; private set
     var pointer: ScenePoint? = null; private set
     var selected: Int? = null; private set
@@ -69,39 +63,25 @@ internal class LocalTouchScene {
     )
     fun configure(width: Double,height: Double,imageW: Double,imageH: Double) {
         gestureRevision+=1
-        viewWidth=width;viewHeight=height;imageWidth=imageW;imageHeight=imageH
-        clampPan();drag=null
+        viewHeight = height
+        viewport.configure(width, height, imageW, imageH)
+        drag = null
     }
     fun reset() {
         gestureRevision+=1
         enabled=false; pointer=null;selected=null;event=SceneEvent.NONE;drag=null
-        zoom=1.0;panX=0.0;panY=0.0;scroll=0.0;note="";objects=defaults();copiedShape=null
+        viewport.reset()
+        scroll=0.0;note="";objects=defaults();copiedShape=null
     }
     fun setInteraction(value: Boolean) {
         if(enabled!=value)gestureRevision+=1
         enabled=value
         if(!value) { pointer=null;selected=null;drag=null;event=SceneEvent.NONE;note="";copiedShape=null }
     }
-    private fun base()=fitPreview(viewWidth,viewHeight,imageWidth,imageHeight)
-    fun bounds(): PreviewRect? {
-        val b=base() ?: return null
-        val w=b.width*zoom;val h=b.height*zoom
-        if(!w.isFinite() || !h.isFinite()) return null
-        return PreviewRect((viewWidth-w)/2+panX,(viewHeight-h)/2+panY,w,h)
-    }
-    private fun clampPan() {
-        val b=base() ?: run {panX=0.0;panY=0.0;return}
-        val excessX=max(0.0,(b.width*zoom-viewWidth)/2)
-        val excessY=max(0.0,(b.height*zoom-viewHeight)/2)
-        panX=panX.coerceIn(-excessX,excessX);panY=panY.coerceIn(-excessY,excessY)
-    }
-    fun map(x:Double,y:Double):ScenePoint? {
-        val b=bounds() ?: return null
-        if(!x.isFinite()||!y.isFinite()||x<0||y<0||x>viewWidth||y>viewHeight) return null
-        val nx=(x-b.x)/b.width;val ny=(y-b.y)/b.height
-        if(nx !in 0.0..1.0 || ny !in 0.0..1.0) return null
-        return ScenePoint(nx,ny)
-    }
+    fun bounds() = viewport.bounds()
+    fun map(x: Double, y: Double): ScenePoint? =
+        viewport.map(x, y)?.let { ScenePoint(it.x, it.y) }
+
     fun tap(x:Double,y:Double,kind:SceneEvent):Boolean {
         if(!enabled || kind !in listOf(SceneEvent.SINGLE,SceneEvent.DOUBLE,SceneEvent.LONG)) return false
         val p=map(x,y) ?: return false
@@ -129,22 +109,19 @@ internal class LocalTouchScene {
     }
     fun endDrag(){drag=null}
     fun scale(factor:Double,focusX:Double,focusY:Double):Boolean {
-        if(!factor.isFinite()||factor<=0)return false
-        val p=map(focusX,focusY)?:return false
-        val b=base()?:return false
-        val next=(zoom*factor).coerceIn(1.0,3.0)
-        if(next==zoom)return false
-        zoom=next
-        panX=focusX-viewWidth/2-(p.x-.5)*b.width*zoom
-        panY=focusY-viewHeight/2-(p.y-.5)*b.height*zoom
-        clampPan();drag=null;event=SceneEvent.ZOOM;return true
+        if (!viewport.scale(factor, focusX, focusY)) return false
+        drag = null
+        event = SceneEvent.ZOOM
+        return true
     }
     /** Two-finger motion pans only the enlarged artificial viewport. At fit,
      * scrolling the synthetic panel is a local interaction and is disabled in view-only mode. */
     fun twoFinger(dx:Double,dy:Double):Boolean {
-        if(!dx.isFinite()||!dy.isFinite()||base()==null)return false
-        if(zoom>1.0) {
-            panX+=dx;panY+=dy;clampPan();drag=null;event=SceneEvent.PAN;return true
+        if (!dx.isFinite() || !dy.isFinite() || bounds() == null) return false
+        if (viewport.pan(dx, dy)) {
+            drag = null
+            event = SceneEvent.PAN
+            return true
         }
         if(!enabled||viewHeight<=0||!viewHeight.isFinite())return false
         scroll=(scroll-dy/viewHeight).coerceIn(0.0,1.0);event=SceneEvent.SCROLL;return true

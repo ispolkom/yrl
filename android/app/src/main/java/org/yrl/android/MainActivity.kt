@@ -473,9 +473,22 @@ class MainActivity : PresentationActivity() {
         label(server.endpoint())
         showTransportStatus(handle)
         button(getString(R.string.main_terminal)) { showTerminal() }
+        button(getString(R.string.desktop_view_title)) { showDesktopStatus() }
         button(getString(R.string.main_transfer_files)) { showFiles() }
         button(getString(R.string.main_disconnect)) { disconnect(); showServers() }
     }
+    private fun showDesktopStatus() {
+        val session = handle
+        val server = sessionOwner.active
+        if (session == 0L || server == null) { showSession(); return }
+        panel(getString(R.string.desktop_view_title))
+        label(server.name)
+        showTransportStatus(session)
+        label(getString(R.string.desktop_view_unavailable))
+        label(getString(R.string.desktop_view_no_metrics))
+        button(getString(R.string.desktop_view_close)) { showSession() }
+    }
+
     private fun disconnect() {
         sessionOwner.clear()
         pickerGate.clear()

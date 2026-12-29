@@ -29,5 +29,27 @@ fun main() {
     state.select(PreviewAspect.CLASSIC)
     checkCase(!state.running && state.aspect.label=="4:3","stop and later orientation never restarts")
     checkCase(!LocalDesktopLayout().running,"recreated activity starts stopped")
+    val viewport = DesktopViewport()
+    viewport.configure(360.0, 800.0, 1280.0, 720.0)
+    checkCase(viewport.map(180.0, 20.0) == null, "letterbox rejects mapping")
+    checkCase(viewport.scale(4.0, 180.0, 400.0) && viewport.zoom == 4.0, "4x zoom")
+    checkCase(viewport.map(180.0, 400.0) == PreviewPoint(.5, .5), "pinch keeps its anchor")
+    viewport.pan(100.0, 0.0)
+    val center = viewport.map(180.0, 400.0)!!
+    viewport.configure(800.0, 360.0, 1280.0, 720.0)
+    val rotated = viewport.map(400.0, 180.0)!!
+    checkCase(abs(center.x - rotated.x) < 1e-10 && abs(center.y - rotated.y) < 1e-10, "rotation retains visible center")
+    for (x in listOf(-1e9, 1e9)) for (y in listOf(-1e9, 1e9)) {
+        viewport.pan(x, y)
+        val crop = viewport.bounds()!!
+        checkCase(crop.x <= 0.0 && crop.y <= 0.0 && crop.x + crop.width >= 800.0 &&
+            crop.y + crop.height >= 360.0, "pan clamps both axes")
+    }
+    viewport.reset()
+    checkCase(viewport.zoom == 1.0 && !viewport.pan(5.0, 5.0) &&
+        viewport.bounds() == fitPreview(800.0, 360.0, 1280.0, 720.0), "reset fits entire surface")
+    checkCase(!viewport.scale(2.0, Double.NaN, 0.0), "invalid gesture is rejected")
+    viewport.configure(0.0, 360.0, 1280.0, 720.0)
+    checkCase(viewport.bounds() == null && !viewport.scale(2.0, 0.0, 0.0), "unavailable surface has no geometry")
     println("ANDROID_LOCAL_DESKTOP_LAYOUT_PASS=$count")
 }
